@@ -34,3 +34,11 @@
 {"id":"C34","text":"Подтверждение приходит синхронно или через webhook.","section":"Формулировка","expect":null,"source":"constructed (пара к C09 без «и/или»)"}
 {"id":"C35","text":"Обработка заявок осуществляется посредством ручного ввода оператором.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (пассивный шаблон)"}
 {"id":"C36","text":"The interface should be modern and easy to use.","section":"Формулировка","expect":"SA-STR-006","source":"constructed EN"}
+{"id":"C37","text":"Как новый пользователь, я хочу зарегистрироваться по email, чтобы получить доступ к сервису.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 1:367"}
+{"id":"C38","text":"Как пользователь, я хочу, чтобы система хорошо работала.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 15:199 (структурные эвристики чисты; ловится только семантикой)"}
+{"id":"C39","text":"Система обеспечивает быстрого оформления заказа без ручных шагов.","section":"Формулировка","expect":"SA-STR-006","source":"constructed (stem form быстрого)"}
+{"id":"C40","text":"The system must create, update and/or delete records.","section":"Формулировка","expect":"SA-STR-017","source":"constructed EN"}
+{"id":"C41","text":"Этот показатель рассчитывается как доля успешных операций.","section":"Общие сведения","expect":null,"source":"constructed (scope SA-STR-018: не нормативный раздел)"}
+{"id":"C42","text":"Данные должны быть обеспечены резервными копиями.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (вариант «должны быть обеспечены»)"}
+{"id":"C43","text":"Количество билетов должно быть не меньше 1.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio FR-02 AC2"}
+{"id":"C44","text":"Данный показатель рассчитывается ежемесячно.","section":"Формулировка","expect":"SA-STR-018","source":"constructed"}
