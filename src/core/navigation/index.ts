@@ -1,5 +1,11 @@
 import type { SaKitConfig } from '../config/index.js';
-import { baseId, collectDeclaredIds, ID_TOKEN_REGEX, patternForType } from '../ids/index.js';
+import {
+  BASE_ID_RE,
+  baseId,
+  collectDeclaredIds,
+  ID_TOKEN_REGEX,
+  patternForType,
+} from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from '../rules/dictionaries.js';
 
@@ -62,9 +68,10 @@ export function buildRequirementIndex(
   return index;
 }
 
-/** Значение поля id во frontmatter (включая кавычки) и ID в заголовке до пунктуации. */
-const FM_ID_RE = /^\s*id:\s*["']?((?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?)["']?/;
-const HEADING_DECL_RE = /^#{1,6}\s+(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}/;
+/** Значение поля id во frontmatter (включая кавычки) и ID в заголовке до пунктуации (P2-7: из BASE_ID_RE). */
+const BASE_ID_BODY = BASE_ID_RE.source.replace(/^\^/, '').replace(/\$$/, '');
+const FM_ID_RE = new RegExp(`^\\s*id:\\s*["']?(${BASE_ID_BODY}(?:\\.AC\\d+)?)["']?`);
+const HEADING_DECL_RE = new RegExp(`^#{1,6}\\s+(?:${BASE_ID_BODY})`);
 
 export function findDeclarationLocations(inputs: NavInput[], token: string): DeclarationLocation[] {
   const targetBase = baseId(token);
@@ -116,7 +123,6 @@ export interface RenamePlan {
   files: { path: string; edits: RenameEdit[] }[];
 }
 
-const BASE_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}$/;
 const TC_BASE_RE = /^TC-\d{2,6}$/;
 
 /**

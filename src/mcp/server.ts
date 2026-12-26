@@ -141,10 +141,55 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_plan_fixes',
+    {
+      description:
+        'План детерминированных авто-фиксов (--fix-аналоги): ничего не пишет, возвращает новый источник',
+      inputSchema: z.object({
+        path: z.string().optional(),
+        content: z.string().optional(),
+        onlyRule: z
+          .string()
+          .optional()
+          .describe('Применять только фикс одного правила, например SA-STR-001'),
+      }),
+    },
+    async (args) => runTool('sa_plan_fixes', args, root),
+  );
+
+  server.registerTool(
+    'sa_apply_fix',
+    {
+      description: 'Применить авто-фиксы к файлу внутри воркспейса и записать результат',
+      inputSchema: z.object({
+        path: z.string(),
+        onlyRule: z.string().optional(),
+      }),
+    },
+    async (args) => runTool('sa_apply_fix', args, root),
+  );
+
+  server.registerTool(
+    'sa_baseline',
+    {
+      description:
+        'Baseline нарушений: create — записать текущий отчёт, apply — подавить известные нарушения',
+      inputSchema: z.object({
+        action: z.enum(['create', 'apply']).optional(),
+        path: z.string().optional().describe('Путь baseline (по умолчанию .sa-kit-baseline.json)'),
+      }),
+    },
+    async (args) => runTool('sa_baseline', args, root),
+  );
+
+  server.registerTool(
     'sa_init_template',
     {
       description: 'Получить шаблон требования (читает, ничего не пишет)',
-      inputSchema: z.object({ type: z.enum(['user-story', 'use-case', 'prd']) }),
+      inputSchema: z.object({
+        type: z.enum(['user-story', 'use-case', 'prd']).optional(),
+        target: z.enum(['speckit', 'openspec', 'gost']).optional(),
+      }),
     },
     async (args) => runTool('sa_init_template', args, root),
   );

@@ -5,6 +5,20 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход 6 (P2-4, P2-7, P2-10, P2-13 колонки+кэш, P2-3.2)
+
+- **P2-7**: единые `HEADING_ID_RE`/`BASE_ID_RE`/`ID_TOKEN_REGEX` в `src/core/ids/index.ts`,
+  все модули переведены на них; политика TC зафиксирована (токены индексируются, секции требований — нет) + тест согласованности.
+- **P2-13 (колонки)**: эмпирически подтверждено, что позиции mdast уже в UTF-16 (как редакторы и fixer) —
+  двойная конверсия откачена, поведение зафиксировано тестами с эмодзи в правилах и quick-fix.
+- **P2-10**: новые MCP-инструменты `sa_plan_fixes`, `sa_apply_fix`, `sa_baseline`;
+  `sa_init_template` принимает `target`; LSP принимает `preset` массивом, `failUnder` задокументирован.
+- **P2-13 (кэш)**: кэш конфига MCP по mtime с инвалидацией; `FileCache` с TTL 7 дней, LRU-eviction (1000 записей / 64MB).
+- **P2-3.2**: кэш `buildConfig()` в LSP по mtime конфига и initialisationOptions.
+- **P2-4**: два режима VS Code (in-process расширение vs внешний `sa-kit-lsp`) честно задокументированы в README расширения.
+
+Проверено: 141 тест, typecheck/lint/build, физические `cli`/`lsp`/`action`/`semantic`/`mcp-http` PASS.
+
 ### Проход 5 (P1-10, P1-14, P1-17, P2-1, P2-2, P2-11, P2-13.3)
 
 - **P1-10**: LSP rename обновляет упоминания ID в коде/тестах через `findCodeReferences`

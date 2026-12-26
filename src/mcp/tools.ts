@@ -1,30 +1,60 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import fg from 'fast-glob';
 import {
+  applyBaseline,
   BATCH_FINDINGS_JSON_SCHEMA,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
   buildWorkspaceIndex,
   configToJsonSchema,
+  createBaseline,
   diagnosticsFromFindings,
   FINDINGS_JSON_SCHEMA,
+  findConfigFile,
+  isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
+  loadBaseline,
   loadConfig,
   mergeDiagnostics,
   parseDocument,
+  planFixes,
   type Report,
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
+  saveBaseline,
+  TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
   validateFindings,
 } from '../core/index.js';
 
 const MAX_DOC_BYTES = 512_000;
+
+/** Кэш конфига по пути и mtime в рамках процесса MCP-сервера (P2-13). */
+const configCache = new Map<string, { mtimeMs: number; config: SaKitConfig }>();
+
+function loadConfigCached(root: string): SaKitConfig {
+  const found = findConfigFile(root);
+  if (found) {
+    let mtimeMs = 0;
+    try {
+      mtimeMs = statSync(found).mtimeMs;
+    } catch {
+      mtimeMs = 0;
+    }
+    const hit = configCache.get(found);
+    if (hit && hit.mtimeMs === mtimeMs) return structuredClone(hit.config);
+    const loaded = loadConfig(root).config;
+    if (configCache.size > 16) configCache.clear();
+    configCache.set(found, { mtimeMs, config: structuredClone(loaded) });
+    return loaded;
+  }
+  return loadConfig(root).config;
+}
 
 function isWithin(root: string, target: string): boolean {
   return target === root || target.startsWith(root + sep);
@@ -169,7 +199,7 @@ export async function callTool(
   args: Record<string, unknown>,
   root: string,
 ): Promise<unknown> {
-  const config: SaKitConfig = loadConfig(root).config;
+  const config: SaKitConfig = loadConfigCached(root);
   switch (name) {
     case 'sa_lint_structural': {
       const doc = resolveDoc(root, args);
@@ -325,7 +355,69 @@ export async function callTool(
         junitFiles,
       });
     }
+    case 'sa_plan_fixes': {
+      const doc = resolveDoc(root, args);
+      const onlyRule = typeof args.onlyRule === 'string' ? args.onlyRule : undefined;
+      const workspace = workspaceInputs(root, config, doc);
+      const [result] = planFixes([doc], config, { onlyRule, workspaceInputs: workspace });
+      return { files: result ? [result] : [] };
+    }
+    case 'sa_apply_fix': {
+      if (typeof args.path !== 'string' || args.path === '') {
+        throw new Error('sa_apply_fix требует path (content-режим не пишет файлы)');
+      }
+      const abs = resolveConfined(root, args.path);
+      const doc = resolveDoc(root, { path: args.path });
+      const onlyRule = typeof args.onlyRule === 'string' ? args.onlyRule : undefined;
+      const workspace = workspaceInputs(root, config, doc);
+      const [result] = planFixes([doc], config, { onlyRule, workspaceInputs: workspace });
+      if (result?.changed) writeFileSync(abs, result.source, 'utf8');
+      return {
+        path: doc.path,
+        changed: result?.changed ?? false,
+        appliedRules: result?.appliedRules ?? [],
+      };
+    }
+    case 'sa_baseline': {
+      const action = typeof args.action === 'string' ? args.action : 'apply';
+      const baselinePath = resolveConfined(
+        root,
+        typeof args.path === 'string' && args.path !== '' ? args.path : '.sa-kit-baseline.json',
+      );
+      const inputs = workspaceInputs(root, config);
+      const report = runStructural(inputs, config, { rootDir: realRoot(root) });
+      if (action === 'create') {
+        const baseline = createBaseline(report);
+        saveBaseline(baselinePath, baseline);
+        const applied = applyBaseline(report, baseline, config);
+        return {
+          action,
+          path: relative(realRoot(root), baselinePath),
+          entries: baseline.entries.length,
+          suppressed: applied.suppressed,
+          report: applied.report,
+        };
+      }
+      if (action !== 'apply') throw new Error(`Неизвестный action baseline: ${action}`);
+      if (!existsSync(baselinePath)) {
+        return { action, path: relative(realRoot(root), baselinePath), suppressed: 0, report };
+      }
+      const applied = applyBaseline(report, loadBaseline(baselinePath), config);
+      return {
+        action,
+        path: relative(realRoot(root), baselinePath),
+        suppressed: applied.suppressed,
+        report: applied.report,
+      };
+    }
     case 'sa_init_template': {
+      const target = typeof args.target === 'string' ? args.target : undefined;
+      if (target !== undefined) {
+        if (!isTargetTemplateType(target)) {
+          throw new Error(`Неизвестный target "${target}": ожидается speckit|openspec|gost`);
+        }
+        return { target, template: TARGET_TEMPLATES[target] };
+      }
       const type = typeof args.type === 'string' ? args.type : '';
       if (!isTemplateType(type)) throw new Error(`Неизвестный тип "${type}"`);
       return { type, template: TEMPLATES[type] };

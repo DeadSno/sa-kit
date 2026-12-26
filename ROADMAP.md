@@ -24,11 +24,6 @@
 
 ## Деталь: Ядро — фиксер
 
-### Задача P2-13 (часть): Колонки mdast vs UTF-16 в точечных заменах
-Источник: `src/core/fixer/index.ts:180-192` (`offsetOf` считает `lines[i].length` в UTF-16),
-`vscode-extension/src/extension.ts:221`, `src/lsp/server.ts:296`.
-- Подзадача: Приводить колонки mdast (кодовые точки) к UTF-16-смещениям редактора либо использовать позиции из mdast-узла для замен; тест с эмодзи перед заменяемым фрагментом.
-
 ---
 
 ## Деталь: Ядро — семантика, промпты, кэш
@@ -41,12 +36,6 @@
 
 ## Деталь: Ядро — навигация и конфиг
 
-### Задача P2-7: ID-регулярки расползлись по модулям и расходятся
-Источник: `src/core/parser/index.ts:67` (без TC), `src/core/ids/index.ts:4,47` (TC в `ID_TOKEN_REGEX`, нет в `HEADING_ID_RE`), `src/core/navigation/index.ts:111`, `src/core/fixer/index.ts:36,109`.
-- Подзадача P2-7.1: Вынести единые `HEADING_ID_RE`, `BASE_ID_RE`, `ID_TOKEN_REGEX` в `src/core/ids/index.ts` и перевести все модули на них.
-- Подзадача P2-7.2: Определить и зафиксировать политику TC в заголовках (индексировать или явно исключить).
-- Подзадача P2-7.3: Тест согласованности регулярок.
-
 ---
 
 ## Деталь: CLI
@@ -55,34 +44,19 @@
 
 ## Деталь: MCP
 
-### Задача P2-10: Паритет MCP-инструментов и `initializationOptions` с CLI/LSP
-Источник: `src/mcp/server.ts:33-157`, `src/lsp/server.ts:117-121,140-149`, `src/cli/index.ts:161-165`.
-- Подзадача P2-10.1: Добавить `sa_plan_fixes`/`sa_apply_fix`, `sa_baseline`, `target` в `sa_init_template`, batch-prompt.
-- Подзадача P2-10.2: Согласовать `preset` (массив в CLI, строка в LSP/initOptions); явно задокументировать/убрать неработающий `failUnder` в LSP `initializationOptions` (LSP не использует `exitCode`).
-
-### Задача P2-13 (часть): `loadConfig` на каждый MCP-вызов и кэш без eviction/TTL
-Источник: `src/mcp/tools.ts:63`, `src/core/cache/index.ts:23-45`.
-- Подзадача P2-13.1: Кэшировать конфиг по mtime/path в рамках процесса MCP-сервера с инвалидацией.
-- Подзадача P2-13.2: Добавить LRU/TTL и ограничение размера для `FileCache`.
-
 ---
 
 ## Деталь: LSP
 
 ### Задача P2-3: LSP пересчитывает весь корпус на каждый ввод
 Источник: `src/lsp/server.ts:131-150,162-203,236-247,324-333`.
+П.3.2 закрыта: `buildConfig()` кэшируется по mtime конфига и `initializationOptions`.
 - Подзадача P2-3.1: Кэш парсинга по версии документа и инкрементальная валидация затронутых файлов.
-- Подзадача P2-3.2: Кэш `buildConfig()` (не синхронный `loadConfig` на каждый hover/codeAction).
 - Подзадача P2-3.3: Инкрементальный индекс требований для `hoverForPosition` (сейчас полный `buildRequirementIndex` на каждый hover).
 
 ---
 
 ## Деталь: VS Code extension
-
-### Задача P2-4: Расширение и LSP — два независимых провайдера
-Источник: `vscode-extension/src/extension.ts:1-14,360-432` (реализует все провайдеры in-process),
-`README.md:70` («VS Code через расширение выше» про `sa-kit-lsp`).
-- Подзадача P2-4.1: Перевести расширение на `vscode-languageclient` (один источник правды) либо честно документировать два режима в README и `package.json`.
 
 ---
 

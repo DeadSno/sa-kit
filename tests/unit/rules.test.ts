@@ -156,6 +156,18 @@ status: draft
     expect(link?.message).toContain('50%off.md');
   });
 
+  it('P2-13: колонки диагностик в UTF-16 (эмодзи перед словом-туманом)', () => {
+    const source = doc('US-720').replace(
+      'Как пользователь, я хочу действие, чтобы была польза.',
+      '**😀** быстро работает.',
+    );
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    const vague = report.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-006');
+    // UTF-16: **(2) + emoji(2) + **(2) + пробел(1) → «быстро» с колонки 8 (1-based).
+    expect(vague?.range.start.column).toBe(8);
+    expect(vague?.range.end.column).toBe(14);
+  });
+
   it('P1-5: кастомный ids.patterns анкорится целиком', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.ids.patterns = { 'user-story': 'US-\\d{3}' };

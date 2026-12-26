@@ -2,6 +2,7 @@ import type { Heading, Link, Root, Text, Yaml } from 'mdast';
 import { remark } from 'remark';
 import remarkFrontmatter from 'remark-frontmatter';
 import { parse as parseYaml } from 'yaml';
+import { HEADING_ID_RE } from '../ids/index.js';
 import type {
   Frontmatter,
   HeadingRef,
@@ -14,8 +15,18 @@ import type {
 
 const processor = remark().use(remarkFrontmatter, ['yaml']);
 
+/**
+ * Позиции mdast (micromark) уже в UTF-16 code units — как JS-строки, LSP/редакторы
+ * и fixer (offsetOf). Проверено на эмодзи (P2-13): конверсия не нужна, единицу
+ * фиксируют регрессионные тесты с эмодзи перед заменяемым фрагментом.
+ */
 function rangeOf(node: { position?: { start: TextPosition; end: TextPosition } }): SourceRange {
-  return node.position ?? { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } };
+  const pos = node.position;
+  if (!pos) return { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } };
+  return {
+    start: { line: pos.start.line, column: pos.start.column },
+    end: { line: pos.end.line, column: pos.end.column },
+  };
 }
 
 function descendantText(node: unknown): string {
@@ -64,8 +75,6 @@ const PREFIX_TYPE: Record<string, string> = {
   FR: 'prd',
   NFR: 'nfr',
 };
-const HEADING_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
-
 function typeByIdPrefix(id: string): string | undefined {
   const m = id.match(/^(US|UC|FR|NFR)/);
   return m?.[1] ? PREFIX_TYPE[m[1]] : undefined;

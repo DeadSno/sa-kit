@@ -28,6 +28,7 @@ import {
   DEFAULT_CONFIG,
   type Diagnostic,
   findCodeReferences,
+  findConfigFile,
   findDeclarationLocations as findDeclarationLocationsCore,
   hoverForPosition,
   ID_TOKEN_REGEX,
@@ -117,8 +118,13 @@ function toLspDiagnostic(d: Diagnostic): LspDiagnostic {
 }
 
 interface InitOptions {
-  preset?: string;
+  /** Пресет как в CLI: строка или массив строк (`preset: "zooticket" | ["zooticket"]`). */
+  preset?: string | string[];
   collections?: boolean;
+  /**
+   * Порог score в конфиге: влияет только на summary.exitCode, который LSP не использует
+   * (диагностики от порога не зависят). Оставлен для паритета с CLI, задокументирован в README.
+   */
   failUnder?: number;
 }
 
@@ -143,7 +149,21 @@ export function createLspServer() {
   let shutdownRequested = false;
   const scanned = new Map<string, string>();
 
+  let configCache: { key: string; cfg: SaKitConfig } | undefined;
+
   function buildConfig(): SaKitConfig {
+    // P2-3.2: кэш по mtime конфиг-файла и initializationOptions (hover/codeAction не перечитывают диск).
+    const found = findConfigFile(rootPath);
+    let mtimeMs = 0;
+    if (found) {
+      try {
+        mtimeMs = statSync(found).mtimeMs;
+      } catch {
+        mtimeMs = 0;
+      }
+    }
+    const cacheKey = `${found ?? 'default'}|${mtimeMs}|${JSON.stringify(initOptions)}`;
+    if (configCache?.key === cacheKey) return structuredClone(configCache.cfg);
     let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
     try {
       cfg = loadConfig(rootPath).config;
@@ -152,15 +172,22 @@ export function createLspServer() {
         `SA-Kit LSP: конфиг не загрузился, дефолты (${err instanceof Error ? err.message : String(err)})`,
       );
     }
-    if (initOptions.preset) {
+    const presets =
+      initOptions.preset === undefined
+        ? []
+        : Array.isArray(initOptions.preset)
+          ? initOptions.preset
+          : [initOptions.preset];
+    for (const preset of presets) {
       try {
-        cfg = applySaKitPreset(cfg, initOptions.preset);
+        cfg = applySaKitPreset(cfg, preset);
       } catch (err) {
-        connection.console.log(`SA-Kit LSP: пресет "${initOptions.preset}": ${String(err)}`);
+        connection.console.log(`SA-Kit LSP: пресет "${preset}": ${String(err)}`);
       }
     }
     if (initOptions.collections) cfg.collections.enabled = true;
     if (typeof initOptions.failUnder === 'number') cfg.thresholds.failUnder = initOptions.failUnder;
+    configCache = { key: cacheKey, cfg: structuredClone(cfg) };
     return cfg;
   }
 

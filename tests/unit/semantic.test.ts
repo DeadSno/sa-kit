@@ -134,6 +134,22 @@ describe('assessDocument + FileCache', () => {
   });
 });
 
+describe('FileCache TTL/LRU (P2-13)', () => {
+  it('удаляет просроченные записи при следующей записи', async () => {
+    const { utimesSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-cache-ttl-'));
+    const old = new FileCache({ enabled: true, dir });
+    old.set('old-key', '{"old":true}');
+    const oldPath = join(dir, 'old-key.json');
+    const longAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    utimesSync(oldPath, longAgo, longAgo);
+    const fresh = new FileCache({ enabled: true, dir });
+    fresh.set('new-key', '{"new":true}');
+    expect(fresh.get('old-key')).toBeNull();
+    expect(fresh.get('new-key')).toBe('{"new":true}');
+  });
+});
+
 describe('createAgentProvider', () => {
   it('P0-10: несуществующая команда — reject с сообщением, без uncaught exception', async () => {
     const provider = createAgentProvider({

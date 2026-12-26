@@ -1,5 +1,5 @@
 import type { SaKitConfig } from '../config/index.js';
-import { patternForType, TYPE_PREFIX } from '../ids/index.js';
+import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument } from '../parser/index.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
@@ -127,9 +127,7 @@ function nextIdForType(
 function titleFromDoc(doc: ParsedDocument): string {
   const h1 = doc.headings.find((h) => h.depth === 1);
   if (!h1) return 'Новое требование';
-  const stripped = h1.text
-    .replace(/^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\s*[—–-]?\s*/, '')
-    .trim();
+  const stripped = h1.text.replace(new RegExp(`${HEADING_ID_RE.source}\\s*[—–-]?\\s*`), '').trim();
   return stripped || h1.text;
 }
 
@@ -240,7 +238,7 @@ export function planFixes(
     const doc = parseDocument(f.path, f.source);
     if (doc.frontmatter?.id) usedIds.add(doc.frontmatter.id);
     for (const h of doc.headings) {
-      const m = h.text.match(/^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/);
+      const m = h.text.match(HEADING_ID_RE);
       if (m?.[0]) usedIds.add(m[0]);
     }
   };

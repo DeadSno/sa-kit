@@ -300,6 +300,76 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('P2-10: sa_plan_fixes/sa_apply_fix/sa_baseline/sa_init_template target', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-parity-'));
+    try {
+      const { readFileSync } = await import('node:fs');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(join(root, 'doc.md'), '# Без fm\n\nТекст.\n', 'utf8');
+      const planned = (await callTool('sa_plan_fixes', { path: 'doc.md' }, root)) as {
+        files: { changed: boolean; source: string }[];
+      };
+      expect(planned.files[0]?.changed).toBe(true);
+      expect(planned.files[0]?.source).toContain('id: US-001');
+
+      const created = (await callTool('sa_baseline', { action: 'create' }, root)) as {
+        entries: number;
+        report: { summary: { errors: number } };
+      };
+      expect(created.entries).toBeGreaterThan(0);
+      const appliedBaseline = (await callTool('sa_baseline', { action: 'apply' }, root)) as {
+        suppressed: number;
+      };
+      expect(appliedBaseline.suppressed).toBe(created.entries);
+
+      const applied = (await callTool('sa_apply_fix', { path: 'doc.md' }, root)) as {
+        changed: boolean;
+      };
+      expect(applied.changed).toBe(true);
+      expect(readFileSync(join(root, 'doc.md'), 'utf8')).toContain('id: US-001');
+
+      const tpl = (await callTool('sa_init_template', { target: 'gost' }, root)) as {
+        template: string;
+      };
+      expect(tpl.template).toContain('FR-01');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P2-13: кэш конфига MCP инвалидируется по mtime', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-cfg-cache-'));
+    try {
+      const { utimesSync } = await import('node:fs');
+      const cfgPath = join(root, 'sa-kit.config.json');
+      const doc =
+        '---\nid: US-500\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nСистема должна быстро работать.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+      writeFileSync(join(root, 'doc.md'), doc, 'utf8');
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ include: ['*.md'], rules: { 'SA-STR-006': 'off' } }),
+        'utf8',
+      );
+      const first = (await callTool('sa_lint_structural', { path: 'doc.md' }, root)) as {
+        files: { diagnostics: { ruleId: string }[] }[];
+      };
+      expect(first.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-006');
+      writeFileSync(cfgPath, JSON.stringify({ include: ['*.md'] }), 'utf8');
+      const future = new Date(Date.now() + 5000);
+      utimesSync(cfgPath, future, future);
+      const second = (await callTool('sa_lint_structural', { path: 'doc.md' }, root)) as {
+        files: { diagnostics: { ruleId: string }[] }[];
+      };
+      expect(second.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-006');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('неизвестный инструмент отклоняется', async () => {
     await expect(client.callTool({ name: 'sa_nope', arguments: {} })).rejects.toThrow();
   });

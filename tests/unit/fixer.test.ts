@@ -233,6 +233,24 @@ describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
     expect(planQuickFixForDiagnostic({ path: 'a.md', source }, config, d)).toBeNull();
   });
 
+  it('P2-13: quick-fix с эмодзи перед заменяемым фрагментом не сдвигает замену', () => {
+    const source = '# T\n\n**😀** работать быстро.\n';
+    const plan = planQuickFixForDiagnostic(
+      { path: 'a.md', source },
+      structuredClone(DEFAULT_CONFIG),
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'Неизмеримо',
+        // UTF-16 колонки из diagnosticsFromFindings: «работать» после «**😀** » (7 единиц).
+        range: { start: { line: 3, column: 8 }, end: { line: 3, column: 16 } },
+        source: 'semantic',
+        suggestion: 'отвечать за 2 с',
+      },
+    );
+    expect(plan?.newSource).toBe('# T\n\n**😀** отвечать за 2 с быстро.\n');
+  });
+
   it('semantic suggestion: точечная замена только цитаты', () => {
     const source = '# T\n\nСистема должна работать быстро.\n';
     const idx = source.indexOf('работать быстро');

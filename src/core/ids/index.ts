@@ -1,7 +1,19 @@
 import { locateInSegment } from '../parser/index.js';
 import type { IdReference, ParsedDocument } from '../types/index.js';
 
+/** Токены ID в тексте (включая TC и суффиксы .ACn). */
 export const ID_TOKEN_REGEX = /\b(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?\b/g;
+
+/** Полный базовый ID (без .ACn), якоря по краям. */
+export const BASE_ID_RE = /^(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}$/;
+
+/**
+ * ID требования в начале заголовка секции/документа (для splitCollection и индекса).
+ * Политика TC (P2-7.2): TC — токены тест-кейсов; они индексируются как объявления
+ * навигацией (findDeclarationLocations через ID_TOKEN_REGEX), но НЕ являются
+ * секциями требований, поэтому здесь TC намеренно исключён.
+ */
+export const HEADING_ID_RE = /^(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
 
 export const TYPE_PREFIX: Record<string, string> = {
   'user-story': 'US',
@@ -52,8 +64,6 @@ export function extractReferences(doc: ParsedDocument): IdReference[] {
 }
 
 export type WorkspaceIndex = Map<string, ParsedDocument[]>;
-
-const HEADING_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
 
 /** Единый источник объявлений ID документа: frontmatter + ID-заголовки. */
 export function collectDeclaredIds(doc: ParsedDocument): string[] {

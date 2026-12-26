@@ -84,6 +84,20 @@ try {
     !linkedIds.includes('SA-STR-010'),
     `rules=${linkedIds.join(', ')}`,
   );
+  const planned = await client.callTool({
+    name: 'sa_plan_fixes',
+    arguments: { content: '# Без fm\n\nТекст.\n' },
+  });
+  check(
+    'P2-10: sa_plan_fixes по HTTP возвращает план с новым ID',
+    planned.isError !== true && String(planned.structuredContent?.files?.[0]?.source ?? '').includes('id: US-'),
+    `isError=${planned.isError}`,
+  );
+  const tpl = await client.callTool({ name: 'sa_init_template', arguments: { target: 'gost' } });
+  check(
+    'P2-10: sa_init_template target=gost по HTTP',
+    tpl.isError !== true && String(tpl.structuredContent?.template ?? '').includes('FR-01'),
+  );
   const escaped = await client.callTool({
     name: 'sa_lint_structural',
     arguments: { content: '# T\n', path: '../../etc/passwd' },

@@ -1,5 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 export interface CacheKeyParts {
@@ -20,15 +29,84 @@ export interface FileCacheOptions {
   dir: string;
 }
 
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 1000;
+const CACHE_MAX_BYTES = 64 * 1024 * 1024;
+
+interface CacheEntryMeta {
+  at: number;
+  size: number;
+}
+
 export class FileCache {
+  private index: Map<string, CacheEntryMeta> | undefined;
+
   constructor(private readonly opts: FileCacheOptions) {}
+
+  private loadIndex(): Map<string, CacheEntryMeta> {
+    if (this.index) return this.index;
+    const index = new Map<string, CacheEntryMeta>();
+    try {
+      for (const name of readdirSync(this.opts.dir)) {
+        if (!name.endsWith('.json')) continue;
+        try {
+          const st = statSync(join(this.opts.dir, name));
+          index.set(name.slice(0, -'.json'.length), { at: st.mtimeMs, size: st.size });
+        } catch {
+          // пропускаем недоступные записи
+        }
+      }
+    } catch {
+      // каталога ещё нет
+    }
+    this.index = index;
+    return index;
+  }
+
+  /** Удаляет просроченные и самые старые записи до лимитов entries/bytes (P2-13). */
+  private prune(): void {
+    const index = this.loadIndex();
+    const now = Date.now();
+    for (const [key, meta] of [...index.entries()]) {
+      if (now - meta.at > CACHE_TTL_MS) {
+        try {
+          unlinkSync(join(this.opts.dir, `${key}.json`));
+        } catch {
+          // уже удалён
+        }
+        index.delete(key);
+      }
+    }
+    let total = [...index.values()].reduce((s, m) => s + m.size, 0);
+    while (index.size > CACHE_MAX_ENTRIES || total > CACHE_MAX_BYTES) {
+      let oldestKey: string | undefined;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [key, meta] of index) {
+        if (meta.at < oldestAt) {
+          oldestAt = meta.at;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey === undefined) break;
+      total -= index.get(oldestKey)?.size ?? 0;
+      try {
+        unlinkSync(join(this.opts.dir, `${oldestKey}.json`));
+      } catch {
+        // уже удалён
+      }
+      index.delete(oldestKey);
+    }
+  }
 
   get(key: string): string | null {
     if (!this.opts.enabled) return null;
     const path = join(this.opts.dir, `${key}.json`);
     if (!existsSync(path)) return null;
     try {
-      return readFileSync(path, 'utf8');
+      const value = readFileSync(path, 'utf8');
+      const index = this.loadIndex();
+      index.set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });
+      return value;
     } catch {
       return null;
     }
@@ -41,5 +119,7 @@ export class FileCache {
     const tmp = join(this.opts.dir, `.tmp-${process.pid}-${randomUUID()}`);
     writeFileSync(tmp, value, 'utf8');
     renameSync(tmp, path);
+    this.loadIndex().set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });
+    this.prune();
   }
 }
