@@ -26,3 +26,22 @@ jobs:
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"
           node scripts/pack-smoke.mjs "$RUNNER_TEMP"/sa-kit-*.tgz
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: vscode-extension/pnpm-lock.yaml
+      - working-directory: vscode-extension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+          pnpm package:vsix
+          ls -la *.vsix

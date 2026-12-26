@@ -3,4 +3,5 @@ dist/
 coverage/
 .sa-kit/
 *.tgz
+*.vsix
 .DS_Store

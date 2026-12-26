@@ -1,0 +1,247 @@
+import * as vscode from 'vscode';
+import {
+  applySaKitPreset,
+  DEFAULT_CONFIG,
+  loadConfig,
+  runStructural,
+  type Diagnostic,
+  type SaKitConfig,
+} from '../../src/core/index.js';
+
+const LANGUAGE_ID = 'markdown';
+
+let collection: vscode.DiagnosticCollection;
+let output: vscode.OutputChannel;
+let statusBar: vscode.StatusBarItem;
+const codeLensEmitter = new vscode.EventEmitter<void>();
+const lastScores = new Map<string, number>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function buildConfig(folderPath: string, settingsUri: vscode.Uri): SaKitConfig {
+  let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
+  try {
+    cfg = loadConfig(folderPath).config;
+  } catch (err) {
+    output.appendLine(
+      `sa-kit: не загрузился конфиг, использованы дефолты (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  const vs = vscode.workspace.getConfiguration('saKit', settingsUri);
+  const preset = vs.get<string>('preset', '');
+  if (preset) {
+    try {
+      cfg = applySaKitPreset(cfg, preset);
+    } catch (err) {
+      output.appendLine(`sa-kit: пресет "${preset}": ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (vs.get<boolean>('collections', false)) cfg.collections.enabled = true;
+  const failUnder = vs.get<number>('failUnder', 70);
+  if (typeof failUnder === 'number') cfg.thresholds.failUnder = failUnder;
+  return cfg;
+}
+
+function toVsDiagnostic(d: Diagnostic): vscode.Diagnostic {
+  const range = new vscode.Range(
+    Math.max(0, d.range.start.line - 1),
+    Math.max(0, d.range.start.column - 1),
+    Math.max(0, d.range.end.line - 1),
+    Math.max(0, d.range.end.column - 1),
+  );
+  const severity =
+    d.severity === 'error'
+      ? vscode.DiagnosticSeverity.Error
+      : d.severity === 'warn'
+        ? vscode.DiagnosticSeverity.Warning
+        : vscode.DiagnosticSeverity.Information;
+  const vd = new vscode.Diagnostic(range, d.message, severity);
+  vd.source = 'sa-kit';
+  vd.code = d.ruleId;
+  return vd;
+}
+
+function isLintable(doc: vscode.TextDocument): boolean {
+  return doc.languageId === LANGUAGE_ID && doc.uri.scheme === 'file';
+}
+
+function updateStatusBar(doc: vscode.TextDocument | undefined, errors: number | undefined): void {
+  if (!doc || !isLintable(doc)) {
+    statusBar.hide();
+    return;
+  }
+  const score = lastScores.get(doc.uri.toString());
+  if (score === undefined) {
+    statusBar.text = '$(check) SA-Kit';
+  } else if (errors !== undefined && errors > 0) {
+    statusBar.text = `$(error) SA-Kit: ${score}`;
+  } else {
+    statusBar.text = `$(check) SA-Kit: ${score}`;
+  }
+  statusBar.show();
+}
+
+function lintDocument(doc: vscode.TextDocument, notify = false): void {
+  if (!isLintable(doc)) return;
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  const report = runStructural([{ path: relPath, source: doc.getText() }], cfg);
+
+  const diagnostics: vscode.Diagnostic[] = [];
+  for (const file of report.files) {
+    for (const d of file.diagnostics) diagnostics.push(toVsDiagnostic(d));
+  }
+  collection.set(doc.uri, diagnostics);
+  lastScores.set(doc.uri.toString(), report.summary.score);
+  codeLensEmitter.fire();
+  updateStatusBar(doc, report.summary.errors);
+
+  output.appendLine(
+    `${relPath}: score=${report.summary.score} errors=${report.summary.errors} warnings=${report.summary.warnings}`,
+  );
+  if (notify) {
+    void vscode.window.showInformationMessage(
+      `SA-Kit: score ${report.summary.score}, ошибок ${report.summary.errors}, предупреждений ${report.summary.warnings}`,
+    );
+  }
+}
+
+async function lintWorkspace(): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    void vscode.window.showErrorMessage('SA-Kit: рабочая папка не открыта');
+    return;
+  }
+  const uris = await vscode.workspace.findFiles('**/*.md', '**/node_modules/**');
+  const byFolder = new Map<string, vscode.Uri[]>();
+  for (const uri of uris) {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (!folder) continue;
+    const key = folder.uri.fsPath;
+    const list = byFolder.get(key) ?? [];
+    list.push(uri);
+    byFolder.set(key, list);
+  }
+
+  collection.clear();
+  lastScores.clear();
+  let filesCount = 0;
+  let errors = 0;
+  let warnings = 0;
+
+  for (const [folderPath, folderUris] of byFolder) {
+    const first = folderUris[0];
+    if (!first) continue;
+    const cfg = buildConfig(folderPath, first);
+    const inputs: { path: string; source: string }[] = [];
+    const uriByPath = new Map<string, vscode.Uri>();
+    for (const uri of folderUris) {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      const rel = vscode.workspace.asRelativePath(uri, false);
+      inputs.push({ path: rel, source: new TextDecoder('utf-8').decode(bytes) });
+      uriByPath.set(rel, uri);
+    }
+    const report = runStructural(inputs, cfg);
+    filesCount += report.files.length;
+    errors += report.summary.errors;
+    warnings += report.summary.warnings;
+
+    const diagsByUri = new Map<string, vscode.Diagnostic[]>();
+    for (const file of report.files) {
+      const base = file.path.split('#')[0] ?? file.path;
+      const uri = uriByPath.get(base);
+      if (!uri) continue;
+      const list = diagsByUri.get(uri.toString()) ?? [];
+      for (const d of file.diagnostics) list.push(toVsDiagnostic(d));
+      diagsByUri.set(uri.toString(), list);
+      const prev = lastScores.get(uri.toString());
+      lastScores.set(uri.toString(), prev === undefined ? file.score : Math.min(prev, file.score));
+    }
+    for (const [key, diagnostics] of diagsByUri) {
+      const uri = folderUris.find((u) => u.toString() === key);
+      if (uri) collection.set(uri, diagnostics);
+    }
+  }
+  codeLensEmitter.fire();
+  const active = vscode.window.activeTextEditor?.document;
+  if (active) updateStatusBar(active, errors);
+  void vscode.window.showInformationMessage(
+    `SA-Kit workspace: файлов ${filesCount}, ошибок ${errors}, предупреждений ${warnings}`,
+  );
+}
+
+function scheduleLint(doc: vscode.TextDocument): void {
+  const key = doc.uri.toString();
+  const existing = timers.get(key);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    timers.delete(key);
+    lintDocument(doc);
+  }, 500);
+  timers.set(key, timer);
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  collection = vscode.languages.createDiagnosticCollection('sa-kit');
+  output = vscode.window.createOutputChannel('SA-Kit');
+  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBar.command = 'saKit.lintFile';
+  statusBar.text = '$(check) SA-Kit';
+
+  const lensProvider: vscode.CodeLensProvider = {
+    onDidChangeCodeLenses: codeLensEmitter.event,
+    provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
+      const score = lastScores.get(doc.uri.toString());
+      if (score === undefined) return [];
+      return [
+        new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
+          command: 'saKit.lintFile',
+          title: `SA-Kit: score ${score}`,
+        }),
+      ];
+    },
+  };
+
+  context.subscriptions.push(
+    collection,
+    output,
+    statusBar,
+    codeLensEmitter,
+    vscode.languages.registerCodeLensProvider({ language: LANGUAGE_ID, scheme: 'file' }, lensProvider),
+    vscode.commands.registerCommand('saKit.lintFile', () => {
+      const doc = vscode.window.activeTextEditor?.document;
+      if (!doc || !isLintable(doc)) {
+        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+        return;
+      }
+      lintDocument(doc, true);
+    }),
+    vscode.commands.registerCommand('saKit.lintWorkspace', () => lintWorkspace()),
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      if (isLintable(doc)) lintDocument(doc);
+    }),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      if (isLintable(doc)) lintDocument(doc);
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (isLintable(e.document)) scheduleLint(e.document);
+    }),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      collection.delete(doc.uri);
+      lastScores.delete(doc.uri.toString());
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      updateStatusBar(editor?.document, undefined);
+    }),
+  );
+
+  for (const doc of vscode.workspace.textDocuments) {
+    if (isLintable(doc)) lintDocument(doc);
+  }
+  statusBar.show();
+}
+
+export function deactivate(): void {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+}

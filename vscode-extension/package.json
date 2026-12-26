@@ -1,0 +1,71 @@
+{
+  "name": "sa-kit",
+  "displayName": "SA-Kit — requirements linter",
+  "description": "Структурная проверка требований (diagnostics, score, трассировка) прямо в редакторе",
+  "version": "0.0.1",
+  "publisher": "deadsno",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DeadSno/sa-kit.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "package:vsix": "vsce package --no-dependencies"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "saKit.lintFile",
+        "title": "SA-Kit: Lint Current File"
+      },
+      {
+        "command": "saKit.lintWorkspace",
+        "title": "SA-Kit: Lint Workspace"
+      }
+    ],
+    "configuration": {
+      "title": "SA-Kit",
+      "properties": {
+        "saKit.preset": {
+          "type": "string",
+          "enum": ["", "zooticket", "speckit", "openspec", "gost"],
+          "default": "",
+          "description": "Пресет конвенций (поверх sa-kit.config.json)"
+        },
+        "saKit.collections": {
+          "type": "boolean",
+          "default": false,
+          "description": "Режим документов-коллекций (несколько требований в файле)"
+        },
+        "saKit.failUnder": {
+          "type": "number",
+          "default": 70,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Порог score (для статус-бара и сводки)"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.7.0"
+  }
+}
