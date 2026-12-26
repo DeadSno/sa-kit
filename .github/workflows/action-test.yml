@@ -27,7 +27,7 @@ jobs:
       - name: Good fixture must pass
         uses: ./action
         with:
-          tarball: ${{ runner.temp }}/sa-kit-0.0.1.tgz
+          tarball: ${{ runner.temp }}/sa-kit-0.0.2.tgz
           paths: spec/examples/good/auth-login.md
           format: text
           upload-sarif: 'false'
@@ -35,7 +35,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         with:
-          tarball: ${{ runner.temp }}/sa-kit-0.0.1.tgz
+          tarball: ${{ runner.temp }}/sa-kit-0.0.2.tgz
           paths: spec/examples/bad/auth-login.md
           format: text
           upload-sarif: 'false'
