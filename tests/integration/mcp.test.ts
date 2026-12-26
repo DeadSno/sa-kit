@@ -221,6 +221,24 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
             structured(dup) as unknown as { files: { diagnostics: { ruleId: string }[] }[] }
           ).files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
         expect(dupIds).toContain('SA-STR-003');
+
+        // P1-11.3: TOCTOU — документ изменился после sa_semantic_start → submit отклоняется
+        const start = await cli.callTool({
+          name: 'sa_semantic_start',
+          arguments: { path: 'ref.md' },
+        });
+        const docHash = String(structured(start).docHash);
+        const stale = await cli.callTool({
+          name: 'sa_semantic_submit',
+          arguments: {
+            path: 'ref.md',
+            content: `${refSource}\n\nИзменено после ревью.\n`,
+            docHash,
+            findings: [],
+          },
+        });
+        expect(stale.isError).toBe(true);
+        expect(JSON.stringify(stale.content?.[0])).toContain('docHash');
       } finally {
         await cli.close();
         await srv.close();

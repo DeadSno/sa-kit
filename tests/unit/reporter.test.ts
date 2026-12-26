@@ -1,4 +1,4 @@
-import { formatSarif } from '../../src/core/reporter/index.js';
+import { DEFAULT_CONFIG, formatSarif } from '../../src/core/index.js';
 import type { Report } from '../../src/core/types/index.js';
 
 describe('formatSarif', () => {
@@ -35,5 +35,66 @@ describe('formatSarif', () => {
     expect(fixes?.[0]?.artifactChanges[0]?.replacements[0]?.insertedContent.text).toBe(
       'отвечать за p95 < 300 мс',
     );
+  });
+
+  it('P1-8: полный реестр правил, чистый URI без фрагмента и partialFingerprints', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-001',
+        title: 'Запрет',
+        kind: 'pattern',
+        pattern: 'TODO',
+        message: 'Нельзя',
+        severity: 'warn',
+      },
+    ];
+    const report: Report = {
+      schemaVersion: 1,
+      files: [
+        {
+          path: 'fr.md#FR-01',
+          id: 'FR-01',
+          score: 90,
+          diagnostics: [
+            {
+              ruleId: 'SA-STR-006',
+              severity: 'warn',
+              message: 'Слово-туман «быстро»',
+              range: { start: { line: 3, column: 1 }, end: { line: 3, column: 10 } },
+              source: 'structural',
+            },
+            {
+              ruleId: 'SA-CUS-001',
+              severity: 'warn',
+              message: 'Нельзя',
+              range: { start: { line: 4, column: 1 }, end: { line: 4, column: 10 } },
+              source: 'structural',
+            },
+          ],
+        },
+      ],
+      summary: { errors: 0, warnings: 2, infos: 0, score: 90 },
+      exitCode: 0,
+    };
+    const sarif = formatSarif(report, config) as {
+      runs: {
+        tool: { driver: { rules: { id: string }[] } };
+        results: { partialFingerprints: Record<string, string>; locations: unknown[] }[];
+      }[];
+    };
+    const ruleIds = sarif.runs[0]?.tool.driver.rules.map((r) => r.id) ?? [];
+    expect(ruleIds).toContain('SA-STR-006');
+    expect(ruleIds).toContain('SA-SEM-003');
+    expect(ruleIds).toContain('SA-CUS-001');
+    const results = sarif.runs[0]?.results ?? [];
+    expect(results[0]?.partialFingerprints['sa-kit/v2']).toHaveLength(64);
+    expect(results[0]?.partialFingerprints['sa-kit/v2']).not.toBe(
+      results[1]?.partialFingerprints['sa-kit/v2'],
+    );
+    const loc = results[0]?.locations[0] as {
+      physicalLocation: { artifactLocation: { uri: string } };
+    };
+    expect(loc.physicalLocation.artifactLocation.uri).toBe('fr.md');
   });
 });

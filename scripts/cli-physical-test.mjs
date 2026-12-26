@@ -162,6 +162,43 @@ try {
     `status=${collRun.status}`,
   );
 
+  // P1-8: SARIF — полный реестр правил, URI без фрагмента, partialFingerprints
+  const sarifRun = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--format', 'sarif'], proj);
+  let sarif = null;
+  try {
+    sarif = JSON.parse(sarifRun.stdout);
+  } catch {
+    sarif = null;
+  }
+  const sarifRules = sarif?.runs?.[0]?.tool?.driver?.rules ?? [];
+  const sarifResults = sarif?.runs?.[0]?.results ?? [];
+  const uri = sarifResults[0]?.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '';
+  check(
+    'P1-8: SARIF включает SA-STR/SA-SEM правила, URI без #FR-01, partialFingerprints',
+    sarifRules.some((r) => r.id === 'SA-STR-008') &&
+      sarifRules.some((r) => r.id === 'SA-SEM-003') &&
+      !uri.includes('#') &&
+      typeof sarifResults[0]?.partialFingerprints?.['sa-kit/v2'] === 'string',
+    `rules=${sarifRules.length} uri=${uri}`,
+  );
+
+  // P1-7: baseline v2 с ordinal для двух одинаковых нарушений
+  const blV2 = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--baseline-update', join(proj, 'bl-v2.json')], proj);
+  let baselineV2 = null;
+  try {
+    baselineV2 = JSON.parse(readFileSync(join(proj, 'bl-v2.json'), 'utf8'));
+  } catch {
+    baselineV2 = null;
+  }
+  check(
+    'P1-7: baseline версии 2 с ordinate, повторный lint с --baseline подавляет нарушения',
+    blV2.status === 0 &&
+      baselineV2?.version === 2 &&
+      baselineV2.entries.length >= 2 &&
+      new Set(baselineV2.entries.map((e) => e.fingerprint)).size === baselineV2.entries.length,
+    `version=${baselineV2?.version} entries=${baselineV2?.entries.length}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

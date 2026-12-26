@@ -1,6 +1,7 @@
 import type { SaKitConfig } from '../config/index.js';
 import { patternForType, TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument } from '../parser/index.js';
+import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
 
@@ -364,20 +365,28 @@ export function planQuickFixForDiagnostic(
   };
 }
 
-/** Применяет replacement из semantic findings к тексту (первое вхождение каждой цитаты, от конца документа). */
+/**
+ * Применяет replacement из semantic findings к тексту. Каждая находка занимает
+ * первое свободное (не перекрывающееся с уже занятыми) вхождение цитаты —
+ * с нормализацией пробелов; дубликаты и перекрывающиеся замены пропускаются.
+ * Замены применяются от конца документа, чтобы индексы не сдвигались.
+ */
 export function applySemanticReplacements(source: string, findings: SemanticFinding[]): string {
-  const reps = findings
-    .filter((f) => f.replacement)
-    .map((f) => ({
-      quote: f.evidenceQuote,
-      replacement: f.replacement as string,
-      index: source.indexOf(f.evidenceQuote),
-    }))
-    .filter((r) => r.index >= 0)
-    .sort((a, b) => b.index - a.index);
+  const claimed: { start: number; end: number }[] = [];
+  const reps: { start: number; end: number; replacement: string }[] = [];
+  for (const f of findings) {
+    if (!f.replacement) continue;
+    const occ = findQuoteOccurrences(source, f.evidenceQuote).find(
+      (o) => !claimed.some((c) => o.start < c.end && c.start < o.end),
+    );
+    if (!occ) continue;
+    claimed.push(occ);
+    reps.push({ start: occ.start, end: occ.end, replacement: f.replacement });
+  }
+  reps.sort((a, b) => b.start - a.start);
   let out = source;
   for (const r of reps) {
-    out = out.slice(0, r.index) + r.replacement + out.slice(r.index + r.quote.length);
+    out = out.slice(0, r.start) + r.replacement + out.slice(r.end);
   }
   return out;
 }

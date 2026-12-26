@@ -65,6 +65,10 @@ export function createServer(deps: McpDeps = {}): McpServer {
         findings: z
           .unknown()
           .describe('Массив {ruleId, severity, message, evidenceQuote} или {"findings":[...]}'),
+        docHash: z
+          .string()
+          .optional()
+          .describe('Хеш из sa_semantic_start; при несовпадении submit отклоняется (TOCTOU)'),
         allowErrorSeverity: z.boolean().optional(),
       }),
     },
@@ -93,6 +97,7 @@ export function createServer(deps: McpDeps = {}): McpServer {
             z.object({
               path: z.string().optional(),
               content: z.string().optional(),
+              docHash: z.string().optional(),
               findings: z.unknown(),
             }),
           )

@@ -1,4 +1,7 @@
+import { fingerprintDiagnostic } from '../baseline/index.js';
+import type { SaKitConfig } from '../config/index.js';
 import { listRuleDefinitions } from '../rules/index.js';
+import { SEMANTIC_RULES } from '../semantic/index.js';
 import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
 
 export type ReportFormat = 'text' | 'json' | 'sarif';
@@ -31,61 +34,92 @@ export function formatText(report: Report): string {
   return lines.join('\n');
 }
 
-export function formatSarif(report: Report): unknown {
-  const rules = listRuleDefinitions();
+export function formatSarif(report: Report, config?: SaKitConfig): unknown {
+  const allRules = [
+    ...listRuleDefinitions(),
+    ...SEMANTIC_RULES.map((r) => ({
+      id: r.id,
+      title: r.title,
+      defaultSeverity: 'warn' as const,
+    })),
+    ...(config?.customRules.map((r) => ({
+      id: r.id,
+      title: r.title,
+      defaultSeverity: r.severity,
+    })) ?? []),
+  ];
   const ruleIds = new Set(report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId)));
-  const sarifRules = rules
-    .filter((r) => ruleIds.has(r.id))
+  const sarifRules = allRules
+    .filter((r) => ruleIds.has(r.id) || r.id.startsWith('SA-STR-') || r.id.startsWith('SA-SEM-'))
     .map((r) => ({
       id: r.id,
       name: r.id.replace(/[^A-Za-z0-9_]/g, '_'),
       shortDescription: { text: r.title },
       fullDescription: { text: r.title },
+      defaultConfiguration: { level: r.defaultSeverity === 'error' ? 'error' : 'warning' },
       helpUri: 'https://github.com/DeadSno/sa-kit#readme',
     }));
+  // SARIF artifactLocation.uri не допускает фрагмент (#FR-01); диапазон строки
+  // сохраняется через region/partialFingerprints.
+  const uriOf = (path: string): string => (path.split('#')[0] ?? path).replace(/\\/g, '/');
+  const ordinals = new Map<string, number>();
+  const fingerprintOf = (path: string, ruleId: string, message: string): string => {
+    const key = `${ruleId}|${path}|${message.replace(/\s+/g, ' ').trim()}`;
+    const ordinal = ordinals.get(key) ?? 0;
+    ordinals.set(key, ordinal + 1);
+    return fingerprintDiagnostic(
+      path,
+      { ruleId, message } as Report['files'][number]['diagnostics'][number],
+      ordinal,
+    );
+  };
   const results = report.files.flatMap((f) =>
-    f.diagnostics.map((d) => ({
-      ruleId: d.ruleId,
-      level: d.severity === 'error' ? 'error' : d.severity === 'warn' ? 'warning' : 'note',
-      message: { text: d.message },
-      ...(d.suggestion
-        ? {
-            fixes: [
-              {
-                artifactChanges: [
-                  {
-                    artifactLocation: { uri: f.path.replace(/\\/g, '/') },
-                    replacements: [
-                      {
-                        deletedRegion: {
-                          startLine: d.range.start.line,
-                          startColumn: d.range.start.column,
-                          endLine: d.range.end.line,
-                          endColumn: d.range.end.column,
+    f.diagnostics.map((d) => {
+      const uri = uriOf(f.path);
+      return {
+        ruleId: d.ruleId,
+        level: d.severity === 'error' ? 'error' : d.severity === 'warn' ? 'warning' : 'note',
+        message: { text: d.message },
+        partialFingerprints: { 'sa-kit/v2': fingerprintOf(f.path, d.ruleId, d.message) },
+        ...(d.suggestion
+          ? {
+              fixes: [
+                {
+                  artifactChanges: [
+                    {
+                      artifactLocation: { uri },
+                      replacements: [
+                        {
+                          deletedRegion: {
+                            startLine: d.range.start.line,
+                            startColumn: d.range.start.column,
+                            endLine: d.range.end.line,
+                            endColumn: d.range.end.column,
+                          },
+                          insertedContent: { text: d.suggestion },
                         },
-                        insertedContent: { text: d.suggestion },
-                      },
-                    ],
-                  },
-                ],
+                      ],
+                    },
+                  ],
+                },
+              ],
+            }
+          : {}),
+        locations: [
+          {
+            physicalLocation: {
+              artifactLocation: { uri },
+              region: {
+                startLine: d.range.start.line,
+                startColumn: d.range.start.column,
+                endLine: d.range.end.line,
+                endColumn: d.range.end.column,
               },
-            ],
-          }
-        : {}),
-      locations: [
-        {
-          physicalLocation: {
-            artifactLocation: { uri: f.path.replace(/\\/g, '/') },
-            region: {
-              startLine: d.range.start.line,
-              startColumn: d.range.start.column,
-              endLine: d.range.end.line,
-              endColumn: d.range.end.column,
             },
           },
-        },
-      ],
-    })),
+        ],
+      };
+    }),
   );
   return {
     $schema:
@@ -107,12 +141,12 @@ export function formatSarif(report: Report): unknown {
   };
 }
 
-export function formatReport(report: Report, format: ReportFormat): string {
+export function formatReport(report: Report, format: ReportFormat, config?: SaKitConfig): string {
   switch (format) {
     case 'json':
       return JSON.stringify(report, null, 2);
     case 'sarif':
-      return JSON.stringify(formatSarif(report), null, 2);
+      return JSON.stringify(formatSarif(report, config), null, 2);
     default:
       return formatText(report);
   }

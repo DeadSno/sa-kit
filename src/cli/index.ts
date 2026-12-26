@@ -299,7 +299,7 @@ program
           console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
         }
       }
-      console.log(formatReport(report, parseFormat(opts.format as string)));
+      console.log(formatReport(report, parseFormat(opts.format as string), config));
       process.exitCode = report.exitCode;
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

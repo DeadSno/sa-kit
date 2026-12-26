@@ -5,6 +5,28 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход 3 (P0-12, P1-7, P1-8, P1-11, P1-16, P1-20)
+
+Проверено: unit-тесты `semantic`, `fixer`, `baseline`, `reporter`, `tests/integration/mcp.test.ts`;
+физические прогоны `scripts/cli-physical-test.mjs` (SARIF + baseline v2), новый
+`scripts/action-physical-test.mjs` (реальный bash-блок из `action/action.yml`),
+`lsp`/`semantic`/`mcp-http`-physical; все добавлены в CI.
+
+- **P0-12**: GitHub Action больше не раскрывает `$INPUT_PATHS` в shell (`set -f` + массив строк —
+  пути с пробелами и `spec/**/*.md` доходят до fast-glob как есть); SARIF загружается только при
+  `exit_code ≠ 2` и валидном JSON (`jq`, с фолбэком на `node`), иначе `sarif_valid=false`.
+- **P1-7**: fingerprint baseline учитывает порядковый номер вхождению (`ruleId|path|message|ordinal`),
+  схема повышена до `version: 2` с сохранением совместимости с baseline v1 при чтении.
+- **P1-8**: SARIF включает полный реестр SA-STR-*, SA-SEM-* и SA-CUS-* из конфига, убирает
+  `#FR-01` из `artifactLocation.uri` и добавляет `partialFingerprints['sa-kit/v2']`.
+- **P1-11**: `findQuoteOccurrences` нормализует пробелы с маппингом обратно на оригинал и находит
+  все вхождения; `diagnosticsFromFindings` не перекрывает диапазоны; `applySemanticReplacements`
+  применяет все неперекрывающиеся замены; `sa_semantic_submit` / batch проверяют `docHash` (TOCTOU).
+- **P1-16**: одноразовые nonce-разделители `<<<SAKIT_<nonce>:DOCUMENT>>>` в промптах и
+  экранирование `<<<` в тексте/path/id; при сопоставлении `evidenceQuote` экранирование снимается.
+- **P1-20**: retry с backoff и `Retry-After` на 429/5xx, лимит 2MB на HTTP-ответ и stdout агента
+  с завершением процесса, понятная ошибка `extractJson` при битом JSON с фигурными скобками.
+
 ### Проход 2 (P0-1, P0-2, P0-8, P0-14, P1-22; частично P1-7, P1-13)
 
 Проверено: `tests/integration/mcp.test.ts` (P0-1), `tests/unit/semantic.test.ts` (P0-14),

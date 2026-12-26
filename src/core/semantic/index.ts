@@ -31,6 +31,66 @@ export interface ValidateResult {
  * Валидирует находки от LLM (любой моды): схема Zod, цитата обязана встречаться
  * в документе, severity по умолчанию ограничивается warn (ADR-8).
  */
+export interface QuoteOccurrence {
+  start: number;
+  end: number;
+}
+
+function normalizeWithMap(text: string): { text: string; spans: QuoteOccurrence[] } {
+  let out = '';
+  const spans: QuoteOccurrence[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i] ?? '';
+    if (/\s/.test(ch)) {
+      let j = i;
+      while (j < text.length && /\s/.test(text[j] ?? '')) j++;
+      out += ' ';
+      spans.push({ start: i, end: j });
+      i = j;
+    } else {
+      out += ch;
+      spans.push({ start: i, end: i + 1 });
+      i++;
+    }
+  }
+  return { text: out, spans };
+}
+
+/**
+ * Все вхождения цитаты в источнике: сначала точные, затем с нормализацией
+ * пробелов (переносы/табы/схлопнутые пробелы) с маппингом обратно на оригинал.
+ */
+export function findQuoteOccurrences(sourceText: string, quote: string): QuoteOccurrence[] {
+  if (!quote) return [];
+  // Промпт экранирует <<< нулевой шириной символом (P1-16): цитата модели
+  // может прийти в экранированном виде — приводим её к исходному тексту.
+  quote = quote.replaceAll('<\u200B<<', '<<<');
+  const exact: QuoteOccurrence[] = [];
+  let from = 0;
+  for (;;) {
+    const idx = sourceText.indexOf(quote, from);
+    if (idx < 0) break;
+    exact.push({ start: idx, end: idx + quote.length });
+    from = idx + 1;
+  }
+  if (exact.length > 0) return exact;
+  const normalizedQuote = normalizeWithMap(quote).text.trim();
+  if (!normalizedQuote) return [];
+  const normalized = normalizeWithMap(sourceText);
+  const occurrences: QuoteOccurrence[] = [];
+  let pos = 0;
+  for (;;) {
+    const idx = normalized.text.indexOf(normalizedQuote, pos);
+    if (idx < 0) break;
+    const first = normalized.spans[idx];
+    const last = normalized.spans[idx + normalizedQuote.length - 1];
+    if (first && last) occurrences.push({ start: first.start, end: last.end });
+    pos = idx + 1;
+  }
+  return occurrences;
+}
+
 export function validateFindings(
   raw: unknown,
   sourceText: string,
@@ -51,7 +111,7 @@ export function validateFindings(
       continue;
     }
     const f = parsed.data;
-    if (!sourceText.includes(f.evidenceQuote)) {
+    if (findQuoteOccurrences(sourceText, f.evidenceQuote).length === 0) {
       dropped++;
       continue;
     }
@@ -75,10 +135,13 @@ export function diagnosticsFromFindings(
   findings: SemanticFinding[],
   sourceText: string,
 ): Diagnostic[] {
+  const claimed = new Set<string>();
   return findings.map((f) => {
-    const idx = sourceText.indexOf(f.evidenceQuote);
-    const pos = idx >= 0 ? positionAtSourceIndex(sourceText, idx) : { line: 1, column: 1 };
-    const endPos = idx >= 0 ? positionAtSourceIndex(sourceText, idx + f.evidenceQuote.length) : pos;
+    const occurrences = findQuoteOccurrences(sourceText, f.evidenceQuote);
+    const occ = occurrences.find((o) => !claimed.has(`${o.start}:${o.end}`)) ?? occurrences[0];
+    if (occ) claimed.add(`${occ.start}:${occ.end}`);
+    const pos = occ ? positionAtSourceIndex(sourceText, occ.start) : { line: 1, column: 1 };
+    const endPos = occ ? positionAtSourceIndex(sourceText, occ.end) : pos;
     return {
       ruleId: f.ruleId,
       severity: f.severity,
@@ -108,7 +171,13 @@ export function extractJson(text: string): unknown {
   const start = Math.min(...[trimmed.indexOf('{'), trimmed.indexOf('[')].filter((i) => i >= 0));
   const end = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'));
   if (start >= 0 && end > start) {
-    return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+    } catch (err) {
+      throw new Error(
+        `Не удалось извлечь JSON из ответа модели: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
   throw new Error('Не удалось извлечь JSON из ответа модели');
 }
@@ -150,27 +219,89 @@ export function assertEgressAllowed(baseUrl: string, privacy: string): void {
   }
 }
 
+const MAX_RESPONSE_BYTES = 2_000_000;
+const MAX_RETRIES = 2;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
+function retryDelayMs(retryAfter: string | null, attempt: number): number {
+  if (retryAfter !== null) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 10_000);
+    const date = Date.parse(retryAfter);
+    if (!Number.isNaN(date)) return Math.min(Math.max(0, date - Date.now()), 10_000);
+  }
+  return Math.min(500 * 2 ** attempt, 4000);
+}
+
+async function readTextWithLimit(res: Response, maxBytes: number): Promise<string> {
+  const len = Number(res.headers.get('content-length'));
+  if (Number.isFinite(len) && len > maxBytes) {
+    throw new Error(`Ответ провайдера превысил лимит ${maxBytes} байт`);
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return res.text();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value?.byteLength ?? 0;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Ответ провайдера превысил лимит ${maxBytes} байт`);
+      }
+      if (value) chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new TextDecoder('utf-8').decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+}
+
 async function fetchJson(
   url: string,
   init: RequestInit,
   timeoutMs: number,
   privacy: 'local-only' | 'standard',
 ): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    // local-only: не допускаем редиректы на внешний host (fetch по умолчанию идёт за 3xx).
-    const res = await fetch(url, {
-      ...init,
-      redirect: privacy === 'local-only' ? 'error' : 'follow',
-      signal: controller.signal,
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Провайдер вернул ${res.status}: ${text.slice(0, 500)}`);
-    return JSON.parse(text) as unknown;
-  } finally {
-    clearTimeout(timer);
+  let lastError: Error | undefined;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      // local-only: не допускаем редиректы на внешний host (fetch по умолчанию идёт за 3xx).
+      const res = await fetch(url, {
+        ...init,
+        redirect: privacy === 'local-only' ? 'error' : 'follow',
+        signal: controller.signal,
+      });
+      const text = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
+      if (!res.ok) {
+        const error = new Error(`Провайдер вернул ${res.status}: ${text.slice(0, 500)}`);
+        if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
+          lastError = error;
+          await sleep(retryDelayMs(res.headers.get('retry-after'), attempt));
+          continue;
+        }
+        throw error;
+      }
+      return JSON.parse(text) as unknown;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('превысил лимит')) throw err;
+      if (attempt < MAX_RETRIES && err instanceof Error && err.name === 'AbortError') {
+        lastError = err;
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastError ?? new Error('Провайдер не ответил после повторов');
 }
 
 /** OpenAI-совместимые API: OpenAI, DeepSeek, OpenRouter, Azure, Ollama (localhost). */
@@ -269,20 +400,39 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
         const child = spawn(opts.command, opts.args, { cwd: opts.cwd, shell: false });
         let stdout = '';
         let stderr = '';
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL');
-          rejectPromise(new Error(`Agent ${opts.command} превысил timeout ${opts.timeoutMs}ms`));
-        }, opts.timeoutMs);
-        child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-        child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-        child.on('error', (err) => {
+        let stdoutBytes = 0;
+        let settled = false;
+        const fail = (err: Error): void => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           rejectPromise(err);
+        };
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          fail(new Error(`Agent ${opts.command} превысил timeout ${opts.timeoutMs}ms`));
+        }, opts.timeoutMs);
+        child.stdout.on('data', (chunk: Buffer) => {
+          stdoutBytes += chunk.byteLength;
+          if (stdoutBytes > MAX_RESPONSE_BYTES) {
+            child.kill('SIGKILL');
+            fail(
+              new Error(`Agent ${opts.command}: stdout превысил лимит ${MAX_RESPONSE_BYTES} байт`),
+            );
+            return;
+          }
+          stdout += chunk.toString('utf8');
+        });
+        child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+        child.on('error', (err) => {
+          fail(err);
         });
         child.on('close', (code) => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           if (code !== 0) {
-            rejectPromise(
+            fail(
               new Error(
                 `Agent ${opts.command} завершился с кодом ${code}: ${stderr.slice(0, 500)}`,
               ),
@@ -296,8 +446,7 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
           }
         });
         child.stdin.on('error', (err) => {
-          clearTimeout(timer);
-          rejectPromise(
+          fail(
             new Error(
               `Agent ${opts.command}: ошибка записи в stdin (${err instanceof Error ? err.message : String(err)})`,
             ),

@@ -2,6 +2,7 @@ import {
   applyBaseline,
   createBaseline,
   fingerprintDiagnostic,
+  legacyFingerprintDiagnostic,
 } from '../../src/core/baseline/index.js';
 import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
 
@@ -50,7 +51,50 @@ describe('baseline', () => {
       range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
       source: 'structural' as const,
     };
-    expect(fingerprintDiagnostic('a.md', d)).toBe(fingerprintDiagnostic('a.md', d));
-    expect(fingerprintDiagnostic('a.md', d)).not.toBe(fingerprintDiagnostic('b.md', d));
+    expect(fingerprintDiagnostic('a.md', d, 0)).toBe(fingerprintDiagnostic('a.md', d, 0));
+    expect(fingerprintDiagnostic('a.md', d, 0)).toBe(fingerprintDiagnostic('a.md', d, 0));
+    expect(fingerprintDiagnostic('a.md', d, 0)).not.toBe(fingerprintDiagnostic('b.md', d, 0));
+    expect(fingerprintDiagnostic('a.md', d, 0)).not.toBe(fingerprintDiagnostic('a.md', d, 1));
+  });
+
+  it('P1-7: два одинаковых «быстро» в одном файле получают разные ordinal и подавляются по одному', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const source =
+      '---\nid: US-900\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nСистема должна быстро работать и быстро отвечать.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+    const report = runStructural([{ path: 'a.md', source }], config);
+    const vague = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-006') ?? [];
+    expect(vague.length).toBeGreaterThanOrEqual(2);
+    const baseline = createBaseline(report);
+    expect(baseline.version).toBe(2);
+    const countSame = baseline.entries.filter((e) => e.ruleId === 'SA-STR-006').length;
+    expect(countSame).toBe(vague.length);
+    expect(applyBaseline(report, baseline, config).suppressed).toBe(
+      report.summary.errors + report.summary.warnings + report.summary.infos,
+    );
+    // Удаляем одно из двух «быстро» — второе остаётся подавленным, новое нарушение всплывает.
+    const changed = runStructural(
+      [{ path: 'a.md', source: source.replace(' и быстро отвечать', ' и отвечать') }],
+      config,
+    );
+    expect(applyBaseline(changed, baseline, config).suppressed).toBeGreaterThan(0);
+  });
+
+  it('P1-7: baseline версии 1 сохраняет совместимость', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const report = runStructural([{ path: 'bad.md', source: BAD }], config);
+    const d = report.files[0]?.diagnostics[0];
+    if (!d) throw new Error('нет диагностики');
+    const v1 = {
+      version: 1 as const,
+      entries: [
+        {
+          fingerprint: legacyFingerprintDiagnostic('bad.md', d),
+          ruleId: d.ruleId,
+          path: 'bad.md',
+          message: d.message,
+        },
+      ],
+    };
+    expect(applyBaseline(report, v1, config).suppressed).toBe(1);
   });
 });

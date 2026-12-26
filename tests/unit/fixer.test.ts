@@ -250,6 +250,33 @@ describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
     expect(plan?.newSource).toBe('# T\n\nСистема должна отвечать за p95 < 300 мс.\n');
   });
 
+  it('P1-11: applySemanticReplacements — все вхождения, перекрытия и нормализация пробелов', () => {
+    const source = 'быстро и быстро';
+    const mk = (evidenceQuote: string, replacement: string) => ({
+      ruleId: 'SA-SEM-003',
+      severity: 'warn' as const,
+      message: 'm',
+      evidenceQuote,
+      replacement,
+    });
+    expect(
+      applySemanticReplacements(source, [mk('быстро', 'за 2 с'), mk('быстро', 'за 3 с')]),
+    ).toBe('за 2 с и за 3 с');
+    // Перекрывающиеся замены: вторая не перезаписывает первую.
+    expect(
+      applySemanticReplacements('Systems must work fast', [
+        mk('Systems must work', 'Платформа должна'),
+        mk('must work fast', 'работать за 2 с'),
+      ]),
+    ).toBe('Платформа должна fast');
+    // Перенос строки в цитате заменяется на весь оригинальный фрагмент.
+    expect(
+      applySemanticReplacements('система\nдолжно быстро\nработать', [
+        mk('система должно быстро работать', 'система работает'),
+      ]),
+    ).toBe('система работает');
+  });
+
   it('applySemanticReplacements: несколько замен без сдвига, отсутствующая цитата игнорируется', () => {
     const source = 'Система должна работать быстро и надёжно.';
     const out = applySemanticReplacements(source, [

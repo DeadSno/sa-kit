@@ -123,6 +123,17 @@ function lintAgainstWorkspace(root: string, config: SaKitConfig, target: DocInpu
   };
 }
 
+/** Проверка docHash из sa_semantic_start: документ не должен был измениться (TOCTOU). */
+function assertDocHash(source: string, expected: unknown, path: string): void {
+  if (typeof expected !== 'string' || expected === '') return;
+  const actual = createHash('sha256').update(source).digest('hex');
+  if (actual !== expected) {
+    throw new Error(
+      `docHash не совпадает для ${path}: документ изменился после sa_semantic_start, повторите ревью`,
+    );
+  }
+}
+
 export async function callTool(
   name: string,
   args: Record<string, unknown>,
@@ -151,6 +162,7 @@ export async function callTool(
     }
     case 'sa_semantic_submit': {
       const doc = resolveDoc(root, args);
+      assertDocHash(doc.source, args.docHash, doc.path);
       const parsed = parseDocument(doc.path, doc.source);
       const validated = validateFindings(args.findings, doc.source, {
         allowErrorSeverity: args.allowErrorSeverity === true,
@@ -226,6 +238,7 @@ export async function callTool(
         dropped: number;
       }[] = [];
       for (const { entry, doc } of items) {
+        assertDocHash(doc.source, entry.docHash, doc.path);
         const validated = validateFindings(entry.findings, doc.source, {
           allowErrorSeverity: args.allowErrorSeverity === true,
         });
