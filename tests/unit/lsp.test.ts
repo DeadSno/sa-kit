@@ -4,6 +4,7 @@ import {
   computeDiagnosticsByPath,
   computeFoldingRanges,
   findDeclarationLocations,
+  safeCodeActions,
 } from '../../src/lsp/server.js';
 
 describe('computeFoldingRanges', () => {
@@ -71,6 +72,25 @@ describe('computeDiagnosticsByPath (LSP grouping)', () => {
     const frDecls = findDeclarationLocations(inputs, 'FR-07');
     expect(frDecls).toHaveLength(1);
     expect(frDecls[0]?.range.start.line).toBe(0);
+  });
+
+  it('P1-21: safeCodeActions перехватывает падение quick-fix, логирует и возвращает null', () => {
+    const logs: string[] = [];
+    expect(
+      safeCodeActions(
+        () => {
+          throw new Error('boom');
+        },
+        (m) => logs.push(m),
+      ),
+    ).toBeNull();
+    expect(logs.join('\n')).toContain('boom');
+    expect(
+      safeCodeActions(
+        () => [],
+        (m) => logs.push(m),
+      ),
+    ).toEqual([]);
   });
 
   it('обычный документ без ID даёт SA-STR-001 под своим путём', () => {

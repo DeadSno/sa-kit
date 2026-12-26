@@ -1,5 +1,5 @@
 import type { SaKitConfig } from '../config/index.js';
-import { baseId, ID_TOKEN_REGEX, patternForType } from '../ids/index.js';
+import { baseId, collectDeclaredIds, ID_TOKEN_REGEX, patternForType } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from '../rules/dictionaries.js';
 
@@ -33,18 +33,19 @@ export function buildRequirementIndex(
     const doc = parseDocument(input.path, input.source);
     const docs = config.collections.enabled && !doc.frontmatter?.id ? splitCollection(doc) : [doc];
     for (const d of docs) {
-      const id = d.frontmatter?.id;
-      if (!id) continue;
-      const base = baseId(id);
-      if (!index.has(base)) {
-        index.set(base, {
-          id,
-          path: d.path.split('#')[0] ?? d.path,
-          refs: 0,
-          ...(d.frontmatter?.title ? { title: d.frontmatter.title } : {}),
-          ...(d.frontmatter?.type ? { type: d.frontmatter.type } : {}),
-          ...(d.frontmatter?.status ? { status: d.frontmatter.status } : {}),
-        });
+      const declared = collectDeclaredIds(d);
+      for (const id of declared) {
+        const base = baseId(id);
+        if (!index.has(base)) {
+          index.set(base, {
+            id,
+            path: d.path.split('#')[0] ?? d.path,
+            refs: 0,
+            ...(d.frontmatter?.title ? { title: d.frontmatter.title } : {}),
+            ...(d.frontmatter?.type ? { type: d.frontmatter.type } : {}),
+            ...(d.frontmatter?.status ? { status: d.frontmatter.status } : {}),
+          });
+        }
       }
     }
   }
@@ -60,14 +61,20 @@ export function buildRequirementIndex(
   return index;
 }
 
+/** Значение поля id во frontmatter (включая кавычки) и ID в заголовке до пунктуации. */
+const FM_ID_RE = /^\s*id:\s*["']?((?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?)["']?/;
+const HEADING_DECL_RE = /^#{1,6}\s+(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}/;
+
 export function findDeclarationLocations(inputs: NavInput[], token: string): DeclarationLocation[] {
   const targetBase = baseId(token);
   const locations: DeclarationLocation[] = [];
   for (const input of inputs) {
     input.source.split('\n').forEach((line, lineIdx) => {
-      const fm = line.match(/^\s*id:\s*(\S+)/);
-      const heading = line.match(/^#{1,6}\s+(\S+)/);
-      const candidate = fm?.[1] ?? heading?.[1];
+      const fm = FM_ID_RE.exec(line);
+      const heading = HEADING_DECL_RE.test(line)
+        ? new RegExp(ID_TOKEN_REGEX.source).exec(line)
+        : null;
+      const candidate = fm?.[1] ?? heading?.[0];
       if (!candidate || baseId(candidate) !== targetBase) return;
       const ch = line.indexOf(candidate);
       if (ch < 0) return;

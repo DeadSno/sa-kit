@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import {
@@ -22,6 +23,14 @@ export interface RunningHttpServer {
   close: () => Promise<void>;
 }
 
+/** Сравнение Bearer-токена без утечки длины/времени. */
+export function tokenMatches(provided: string | undefined, expected: string): boolean {
+  if (provided === undefined) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** Streamable HTTP MCP на loopback (DNS-rebinding guards из SDK), опциональный Bearer-токен. */
 export async function startHttpServer(opts: HttpServerOptions): Promise<RunningHttpServer> {
   const host = opts.host ?? '127.0.0.1';
@@ -33,7 +42,7 @@ export async function startHttpServer(opts: HttpServerOptions): Promise<RunningH
   const server = createServer((req, res) => {
     if (opts.token) {
       const auth = req.headers.authorization;
-      if (auth !== `Bearer ${opts.token}`) {
+      if (!auth?.startsWith('Bearer ') || !tokenMatches(auth.slice(7), opts.token)) {
         res.writeHead(401, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'unauthorized' }));
         return;

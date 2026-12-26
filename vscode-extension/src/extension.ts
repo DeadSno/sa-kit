@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import {
   applySaKitPreset,
@@ -66,8 +68,17 @@ function toVsDiagnostic(d: Diagnostic): vscode.Diagnostic {
   return vd;
 }
 
+const EXCLUDE_GLOB = '**/{node_modules,.git,dist,coverage,.sa-kit}/**';
+
+/** Расширение активно только в проектах с sa-kit.config.json или при явном saKit.enabled=true. */
 function isLintable(doc: vscode.TextDocument): boolean {
-  return doc.languageId === LANGUAGE_ID && doc.uri.scheme === 'file';
+  if (doc.languageId !== LANGUAGE_ID || doc.uri.scheme !== 'file') return false;
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const folderPath = folder?.uri.fsPath ?? '';
+  const explicit = vscode.workspace.getConfiguration('saKit', doc.uri).get<boolean | undefined>('enabled');
+  if (explicit === true) return true;
+  if (explicit === false) return false;
+  return folderPath !== '' && existsSync(join(folderPath, 'sa-kit.config.json'));
 }
 
 function updateStatusBar(doc: vscode.TextDocument | undefined, errors: number | undefined): void {
@@ -105,7 +116,7 @@ async function workspaceInputsForLint(
   }
   const uris = await vscode.workspace.findFiles(
     '**/*.md',
-    '**/{node_modules,.git,dist,coverage}/**',
+    EXCLUDE_GLOB,
     500,
   );
   const inputs: { path: string; source: string }[] = [];
@@ -168,7 +179,7 @@ async function lintWorkspace(): Promise<void> {
     void vscode.window.showErrorMessage('SA-Kit: рабочая папка не открыта');
     return;
   }
-  const uris = await vscode.workspace.findFiles('**/*.md', '**/node_modules/**');
+  const uris = await vscode.workspace.findFiles('**/*.md', EXCLUDE_GLOB);
   const byFolder = new Map<string, vscode.Uri[]>();
   for (const uri of uris) {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
@@ -220,7 +231,7 @@ async function lintWorkspace(): Promise<void> {
   }
   codeLensEmitter.fire();
   const active = vscode.window.activeTextEditor?.document;
-  if (active) updateStatusBar(active, errors);
+  if (active) updateStatusBar(active, undefined);
   void vscode.window.showInformationMessage(
     `SA-Kit workspace: файлов ${filesCount}, ошибок ${errors}, предупреждений ${warnings}`,
   );

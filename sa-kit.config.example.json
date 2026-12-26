@@ -10,6 +10,15 @@
   "cache": { "enabled": true, "dir": ".sa-kit/cache" },
   "collections": { "enabled": false },
   "presets": [],
-  "customRules": [],
-  "packs": ["spec/packs/example.json"]
+  "customRules": [
+    {
+      "id": "SA-CUS-001",
+      "title": "Запрет ручной обработки данных",
+      "kind": "pattern",
+      "pattern": "обрабатывается в ручном режиме|ручной ввод данных",
+      "message": "Ручная операция «{match}» запрещена",
+      "severity": "warn"
+    }
+  ],
+  "packs": []
 }

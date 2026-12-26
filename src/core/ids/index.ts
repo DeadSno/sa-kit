@@ -55,18 +55,23 @@ export type WorkspaceIndex = Map<string, ParsedDocument[]>;
 
 const HEADING_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
 
+/** Единый источник объявлений ID документа: frontmatter + ID-заголовки. */
+export function collectDeclaredIds(doc: ParsedDocument): string[] {
+  const ids = new Set<string>();
+  if (doc.frontmatter?.id) ids.add(doc.frontmatter.id);
+  // Реальные корпуса (например, ZooTicket) держат ID в заголовках вида «# FR-01 — …»:
+  // такие документы тоже являются источниками ссылок, а не только frontmatter.
+  for (const heading of doc.headings) {
+    const m = heading.text.match(HEADING_ID_RE);
+    if (m) ids.add(m[0]);
+  }
+  return [...ids];
+}
+
 export function buildWorkspaceIndex(docs: ParsedDocument[]): WorkspaceIndex {
   const index: WorkspaceIndex = new Map();
   for (const doc of docs) {
-    const ids = new Set<string>();
-    if (doc.frontmatter?.id) ids.add(doc.frontmatter.id);
-    // Реальные корпуса (например, ZooTicket) держат ID в заголовках вида «# FR-01 — …»:
-    // такие документы тоже являются источниками ссылок, а не только frontmatter.
-    for (const heading of doc.headings) {
-      const m = heading.text.match(HEADING_ID_RE);
-      if (m) ids.add(m[0]);
-    }
-    for (const id of ids) {
+    for (const id of collectDeclaredIds(doc)) {
       const list = index.get(id) ?? [];
       if (!list.includes(doc)) list.push(doc);
       index.set(id, list);

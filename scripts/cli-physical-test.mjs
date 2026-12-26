@@ -356,6 +356,22 @@ try {
     `calls=${collSemCalls} occurrences=${semOccurrences} status=${collSemRun.status} stderr=${collSemRun.stderr.trim().split('\n')[0] ?? ''}`,
   );
 
+  // P1-18: копия sa-kit.config.example.json работает в чистом каталоге
+  const exProj = join(tmp, 'example-clean');
+  mkdirSync(join(exProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(exProj, 'sa-kit.config.json'),
+    readFileSync(join(repoRoot, 'sa-kit.config.example.json'), 'utf8'),
+    'utf8',
+  );
+  writeFileSync(join(exProj, 'spec', 'a.md'), GOOD_DOC, 'utf8');
+  const exRun = await runCli(['lint'], exProj);
+  check(
+    'P1-18: пример конфига самодостаточен в чистом каталоге (без spec/packs/example.json)',
+    exRun.status !== 2 && !exRun.stderr.includes('rule-pack'),
+    `status=${exRun.status} stderr=${exRun.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
   // P0-15: SA_KIT_PRIVACY=standard разрешает внешний baseUrl (ошибка уже не privacy)
   const privOff = await runCli(
     ['lint', 'spec/a.md', '--semantic', 'direct', '--model', 'm', '--base-url', 'http://nonexistent.invalid:9/v1'],

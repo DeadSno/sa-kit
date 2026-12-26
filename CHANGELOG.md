@@ -5,6 +5,29 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход 4 (P1-9, P1-12, P1-13, P1-15, P1-18, P1-21)
+
+Проверено: unit-тесты `navigation`, `lsp`, `tests/integration/mcp.test.ts`;
+физические прогоны `cli-physical-test.mjs` (пример конфига), `lsp-physical-test.mjs`
+(`didChangeWatchedFiles`, `includeDeclaration=false`), `mcp-http-physical-test.mjs`
+(неверный токен, `content+path`), `semantic`/`action`-physical; typecheck и build расширения.
+
+- **P1-9**: `findDeclarationLocations` распознаёт `id: "US-001"` и `## US-001: Title`;
+  `collectDeclaredIds` в `src/core/ids/index.ts` — единый источник для `buildWorkspaceIndex`
+  и `buildRequirementIndex`, поэтому `planRename` видит heading-объявления.
+- **P1-12**: `workspace/didChangeWatchedFiles` инвалидирует скан и перевалидирует; лимит
+  повышен 500 → 5000 с явным предупреждением в лог при обрезке; `allInputs()` корректно строит
+  URI для абсолютных путей; `onReferences` уважает `context.includeDeclaration`.
+- **P1-13**: активация расширения ограничена `workspaceContains:sa-kit.config.json` (плюс
+  явный `saKit.enabled`); статус-бар больше не смешивает workspace-ошибки со score файла;
+  единый `EXCLUDE_GLOB` для всех `findFiles`.
+- **P1-15**: `resolveConfined` проверяет `realpathSync` (защита от symlink наружу);
+  `content`-режим с непустым `path` тоже ограничен корнем; SA-STR-011 не ходит за корень
+  воркспейса (`runStructural(..., { rootDir })`); Bearer-токен сравнивается через `timingSafeEqual`.
+- **P1-18**: `sa-kit.config.example.json` самодостаточен — inline `SA-CUS-001` вместо внешнего
+  `spec/packs/example.json`; проверено копированием в чистый каталог.
+- **P1-21**: `onCodeAction` обёрнут в `safeCodeActions` с логированием и возвратом `null`.
+
 ### Проход 3 (P0-12, P1-7, P1-8, P1-11, P1-16, P1-20)
 
 Проверено: unit-тесты `semantic`, `fixer`, `baseline`, `reporter`, `tests/integration/mcp.test.ts`;

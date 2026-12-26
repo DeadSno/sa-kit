@@ -1,10 +1,11 @@
 import { readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fg from 'fast-glob';
 import {
   type CodeAction,
   CodeActionKind,
+  type CodeActionParams,
   createConnection,
   DiagnosticSeverity,
   type DocumentLink,
@@ -120,6 +121,19 @@ interface InitOptions {
   failUnder?: number;
 }
 
+/** Защита обработчика codeAction от исключений внутри planQuickFixForDiagnostic (P1-21). */
+export function safeCodeActions(
+  run: () => CodeAction[] | null,
+  log: (message: string) => void,
+): CodeAction[] | null {
+  try {
+    return run();
+  } catch (err) {
+    log(`SA-Kit LSP: codeAction не удался (${err instanceof Error ? err.message : String(err)})`);
+    return null;
+  }
+}
+
 export function createLspServer() {
   const connection = createConnection(process.stdin, process.stdout);
   const documents = new TextDocuments(TextDocument);
@@ -168,11 +182,17 @@ export function createLspServer() {
         onlyFiles: true,
       });
       scanned.clear();
-      for (const rel of files.slice(0, 500)) {
+      const MAX_FILES = 5000;
+      if (files.length > MAX_FILES) {
+        connection.console.log(
+          `SA-Kit LSP: воркспейс обрезан до ${MAX_FILES} файлов из ${files.length} — индекс неполный`,
+        );
+      }
+      for (const rel of files.slice(0, MAX_FILES)) {
         try {
           const abs = join(rootPath, rel);
           if (statSync(abs).size > 512_000) continue;
-          scanned.set(rel, readFileSync(abs, 'utf8'));
+          scanned.set(rel.replaceAll('\\', '/'), readFileSync(abs, 'utf8'));
         } catch {
           // недоступный файл пропускаем
         }
@@ -186,7 +206,7 @@ export function createLspServer() {
     const merged = new Map<string, string>(scanned);
     for (const doc of documents.all()) merged.set(relPathForUri(doc.uri), doc.getText());
     return [...merged.entries()].map(([path, source]) => ({
-      uri: pathToFileURL(join(rootPath, path)).href,
+      uri: isAbsolute(path) ? pathToFileURL(path).href : pathToFileURL(join(rootPath, path)).href,
       path,
       source,
     }));
@@ -233,6 +253,11 @@ export function createLspServer() {
     validateAll();
   });
 
+  connection.onDidChangeWatchedFiles(async () => {
+    await scanWorkspace();
+    validateAll();
+  });
+
   let validateTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleValidate = (): void => {
     if (validateTimer) clearTimeout(validateTimer);
@@ -254,7 +279,14 @@ export function createLspServer() {
     validateAll();
   });
 
-  connection.onCodeAction((params): CodeAction[] | null => {
+  connection.onCodeAction((params): CodeAction[] | null =>
+    safeCodeActions(
+      () => codeActionsFor(params),
+      (msg) => connection.console.log(msg),
+    ),
+  );
+
+  function codeActionsFor(params: CodeActionParams): CodeAction[] | null {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
     const cfg = buildConfig();
@@ -304,7 +336,7 @@ export function createLspServer() {
       });
     }
     return actions.length > 0 ? actions : null;
-  });
+  }
 
   function tokenAtPosition(
     doc: TextDocument,
@@ -406,11 +438,20 @@ export function createLspServer() {
     const targetBase = baseId(found.token);
     const locations: Location[] = [];
     for (const input of allInputs()) {
+      const declKeys =
+        params.context.includeDeclaration === false
+          ? new Set(
+              findDeclarationLocations([input], found.token).map(
+                (d) => `${d.range.start.line}:${d.range.start.character}`,
+              ),
+            )
+          : undefined;
       const lines = input.source.split('\n');
       lines.forEach((line, lineIdx) => {
         const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
         for (const m of line.matchAll(re)) {
           if (baseId(m[0]) !== targetBase || m.index === undefined) continue;
+          if (declKeys?.has(`${lineIdx}:${m.index}`)) continue;
           locations.push({
             uri: input.uri,
             range: {

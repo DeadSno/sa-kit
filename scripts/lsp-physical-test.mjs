@@ -312,6 +312,36 @@ try {
     `diagnostics=${afterChange.params.diagnostics.length}`,
   );
 
+  // P1-12.4: includeDeclaration=false убирает объявления из references
+  const noDeclId = request('textDocument/references', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+    context: { includeDeclaration: false },
+  });
+  const noDeclResp = await waitFor((m) => m.id === noDeclId, 'references without declarations');
+  check(
+    'P1-12.4: includeDeclaration=false исключает объявление US-001 из references',
+    (noDeclResp.result ?? []).length < locations.length &&
+      (noDeclResp.result ?? []).every(
+        (l) => !String(l.uri).includes('US-001-timeslot') || l.range.start.line !== 10,
+      ),
+    `withDecl=${locations.length} withoutDecl=${(noDeclResp.result ?? []).length}`,
+  );
+
+  // P1-12.1: workspace/didChangeWatchedFiles инвалидирует просканированный индекс
+  const watchedMark = messages.length;
+  notify('workspace/didChangeWatchedFiles', { changes: [] });
+  const watchedResp = await waitFor(
+    (m) =>
+      m.method === 'textDocument/publishDiagnostics' && m.params?.uri === badUri,
+    'publishDiagnostics after didChangeWatchedFiles',
+    watchedMark,
+  );
+  check(
+    'P1-12.1: didChangeWatchedFiles вызывает перевалидацию',
+    (watchedResp.params.diagnostics ?? []).length > 0,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);

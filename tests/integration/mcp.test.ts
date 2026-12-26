@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { tokenMatches } from '../../src/mcp/http.js';
 import { createServer } from '../../src/mcp/server.js';
+import { callTool } from '../../src/mcp/tools.js';
 
 const BAD_DOC = `---
 id: US-777
@@ -243,6 +245,56 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         await cli.close();
         await srv.close();
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-15: timing-safe сравнение токена', () => {
+    expect(tokenMatches('secret', 'secret')).toBe(true);
+    expect(tokenMatches('secrex', 'secret')).toBe(false);
+    expect(tokenMatches('short', 'secret')).toBe(false);
+    expect(tokenMatches('secret!', 'secret')).toBe(false);
+    expect(tokenMatches(undefined, 'secret')).toBe(false);
+  });
+
+  it('P1-15: content+path с ../, абсолютный путь и symlink наружу отклоняются', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-confine-'));
+    const outside = mkdtempSync(join(tmpdir(), 'sa-kit-outside-'));
+    try {
+      writeFileSync(join(outside, 'secret.md'), '# Секретно\n', 'utf8');
+      symlinkSync(outside, join(root, 'escape'), 'junction');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      await expect(
+        callTool('sa_lint_structural', { content: '# T\n', path: '../outside/a.md' }, root),
+      ).rejects.toThrow(/вне корня/);
+      await expect(
+        callTool('sa_lint_structural', { content: '# T\n', path: outside }, root),
+      ).rejects.toThrow(/Абсолютный путь/);
+      await expect(
+        callTool('sa_lint_structural', { path: 'escape/secret.md' }, root),
+      ).rejects.toThrow(/Симлинк вне корня/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-18: пример конфига самодостаточен в чистом каталоге', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-example-'));
+    try {
+      const { loadConfig } = await import('../../src/core/index.js');
+      const example = JSON.parse(
+        (await import('node:fs')).readFileSync('sa-kit.config.example.json', 'utf8'),
+      ) as unknown;
+      const { config } = loadConfig(root, join(process.cwd(), 'sa-kit.config.example.json'));
+      expect(config.packs).toEqual([]);
+      expect(config.customRules.length).toBeGreaterThan(0);
+      expect(JSON.stringify(example)).not.toContain('spec/packs/example.json');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

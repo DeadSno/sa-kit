@@ -45,7 +45,16 @@ export interface InputFile {
   source: string;
 }
 
-export function runStructural(files: InputFile[], config: SaKitConfig): Report {
+export interface RunStructuralOptions {
+  /** Корень воркспейса для/confinement проверок ссылок. */
+  rootDir?: string;
+}
+
+export function runStructural(
+  files: InputFile[],
+  config: SaKitConfig,
+  opts: RunStructuralOptions = {},
+): Report {
   const parsed = files.map((f) => parseDocument(f.path, f.source));
   const docs: ParsedDocument[] = [];
   for (const doc of parsed) {
@@ -60,7 +69,9 @@ export function runStructural(files: InputFile[], config: SaKitConfig): Report {
   }
   const index = buildWorkspaceIndex(docs);
   const fileReports: FileReport[] = docs.map((doc) => {
-    const diagnostics = sortDiagnostics(runStructuralRules({ doc, config, index }));
+    const diagnostics = sortDiagnostics(
+      runStructuralRules({ doc, config, index, rootDir: opts.rootDir }),
+    );
     return {
       path: doc.path,
       id: doc.frontmatter?.id ?? null,

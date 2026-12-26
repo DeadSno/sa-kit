@@ -50,6 +50,13 @@ try {
   });
   check('без токена: 401', unauth.status === 401, `status=${unauth.status}`);
 
+  const wrongToken = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}x`, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  check('P1-15: неверный токен другой длины: 401', wrongToken.status === 401, `status=${wrongToken.status}`);
+
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${PORT}/mcp`), {
     requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
   });
@@ -76,6 +83,15 @@ try {
     'P0-1: MCP по HTTP видит US-001 из corpus — нет ложного SA-STR-010',
     !linkedIds.includes('SA-STR-010'),
     `rules=${linkedIds.join(', ')}`,
+  );
+  const escaped = await client.callTool({
+    name: 'sa_lint_structural',
+    arguments: { content: '# T\n', path: '../../etc/passwd' },
+  });
+  check(
+    'P1-15: content + path ../../etc/passwd отклоняется по HTTP',
+    escaped.isError === true && String(escaped.content?.[0]?.text ?? '').includes('вне корня'),
+    String(escaped.content?.[0]?.text ?? '').slice(0, 100),
   );
   await client.close();
 } catch (err) {

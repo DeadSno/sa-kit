@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG } from '../../src/core/index.js';
+import { DEFAULT_CONFIG, planRename } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
   computeDocumentLinks,
@@ -99,5 +99,35 @@ describe('navigation core', () => {
     );
     expect(index.get('US-001')?.refs).toBe(4);
     expect(index.get('US-001')?.type).toBe('user-story');
+  });
+
+  it('P1-9: альтернативные объявления id в кавычках и ## US-002: Title', () => {
+    const inputs = [
+      {
+        path: 'quoted.md',
+        source: '---\nid: "US-002"\ntype: user-story\ntitle: Q\nstatus: draft\n---\n\n# Q\n',
+      },
+      {
+        path: 'heading.md',
+        source: '# T\n\n## FR-07: Заголовок через двоеточие\n\nСсылка на US-002.\n',
+      },
+    ];
+    const decls = findDeclarationLocations(inputs, 'US-002');
+    expect(decls.map((d) => `${d.path}:${d.line}`)).toEqual(['quoted.md:1']);
+    const frDecls = findDeclarationLocations(inputs, 'FR-07');
+    expect(frDecls.map((d) => `${d.path}:${d.line}`)).toEqual(['heading.md:2']);
+  });
+
+  it('P1-9: buildRequirementIndex и planRename видят heading-объявление (нет дубля при rename)', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const inputs = [
+      { path: 'a.md', source: '# FR-07 — Слоты\n\nТекст требования.\n' },
+      { path: 'b.md', source: '# T\n\nСм. FR-07.\n' },
+    ];
+    const index = buildRequirementIndex(inputs, config);
+    expect(index.get('FR-07')?.path).toBe('a.md');
+    expect(() => planRename(inputs, 'FR-07', 'FR-07', config)).toThrow(/совпадает/);
+    const plan = planRename(inputs, 'FR-07', 'FR-08', config);
+    expect(plan.files.map((f) => f.path).sort()).toEqual(['a.md', 'b.md']);
   });
 });

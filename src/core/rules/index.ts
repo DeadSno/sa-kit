@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import type { CustomRuleConfig, SaKitConfig } from '../config/index.js';
 import type { WorkspaceIndex } from '../ids/index.js';
 import {
@@ -17,6 +17,8 @@ export interface RuleContext {
   doc: ParsedDocument;
   config: SaKitConfig;
   index: WorkspaceIndex;
+  /** Корень воркспейса для ограничения проверок локальных ссылок (MCP content-режим). */
+  rootDir?: string;
 }
 
 export interface RuleDef {
@@ -353,9 +355,12 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-011',
     title: 'Битая локальная ссылка в Markdown',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
+    check: ({ doc, rootDir }) => {
       const out: Diagnostic[] = [];
       const docDir = dirname(resolve(doc.path));
+      const root = rootDir ? resolve(rootDir) : undefined;
+      const within = (p: string): boolean =>
+        !root || p === root || p.startsWith(root + sep) || p.startsWith(`${root}/`);
       for (const link of doc.links) {
         const url = link.url.trim();
         if (!url || /^(https?:|mailto:|#|\/\/|data:)/i.test(url)) continue;
@@ -367,7 +372,10 @@ export const RULES: RuleDef[] = [
         } catch {
           decoded = target;
         }
-        if (!existsSync(join(docDir, decoded))) {
+        const resolved = resolve(docDir, decoded);
+        // При заданном корне не проверяем существование файлов вне воркспейса.
+        if (root && !within(resolved)) continue;
+        if (!existsSync(resolved)) {
           out.push(
             diag('SA-STR-011', 'warn', `Локальный файл по ссылке не найден: ${url}`, link.range),
           );

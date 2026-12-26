@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import fg from 'fast-glob';
 import {
   BATCH_FINDINGS_JSON_SCHEMA,
@@ -30,10 +30,35 @@ function isWithin(root: string, target: string): boolean {
   return target === root || target.startsWith(root + sep);
 }
 
+function realRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch {
+    return resolve(root);
+  }
+}
+
 function resolveConfined(root: string, rel: string): string {
-  const abs = resolve(root, rel);
-  if (!isWithin(root, abs)) throw new Error(`Путь вне корня воркспейса запрещён: ${rel}`);
-  return abs;
+  if (isAbsolute(rel)) throw new Error(`Абсолютный путь вне корня воркспейса запрещён: ${rel}`);
+  const base = realRoot(root);
+  const abs = resolve(base, rel);
+  if (!isWithin(base, abs)) throw new Error(`Путь вне корня воркспейса запрещён: ${rel}`);
+  // Защита от symlink внутри root, указывающего наружу.
+  try {
+    const real = realpathSync(abs);
+    if (isWithin(base, real)) return real;
+  } catch {
+    // Файл ещё не существует — проверяем ближайший существующий предок.
+    let parent = dirname(abs);
+    while (isWithin(base, parent)) {
+      try {
+        if (isWithin(base, realpathSync(parent))) return abs;
+      } catch {
+        parent = dirname(parent);
+      }
+    }
+  }
+  throw new Error(`Симлинк вне корня воркспейса запрещён: ${rel}`);
 }
 
 interface DocInput {
@@ -44,7 +69,12 @@ interface DocInput {
 function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
   if (typeof args.content === 'string') {
     if (args.content.length > MAX_DOC_BYTES) throw new Error('Документ превышает лимит 512KB');
-    return { path: typeof args.path === 'string' ? args.path : '<mcp>', source: args.content };
+    if (typeof args.path === 'string' && args.path !== '') {
+      // content-режим не читает файл, но путь всё равно обязан быть внутри воркспейса.
+      const abs = resolveConfined(root, args.path);
+      return { path: relative(realRoot(root), abs).replaceAll('\\', '/'), source: args.content };
+    }
+    return { path: '<mcp>', source: args.content };
   }
   if (typeof args.path === 'string') {
     const abs = resolveConfined(root, args.path);
@@ -90,7 +120,7 @@ function workspaceInputs(root: string, config: SaKitConfig, target?: DocInput): 
 /** Линтует целевой документ против полного индекса воркспейса, оставляя только его диагностики. */
 function lintAgainstWorkspace(root: string, config: SaKitConfig, target: DocInput): Report {
   const inputs = workspaceInputs(root, config, target);
-  const report = runStructural(inputs, config);
+  const report = runStructural(inputs, config, { rootDir: realRoot(root) });
   const targetKey = target.path.replaceAll('\\', '/');
   const isVirtualTarget = target.path.includes('#');
   const files = isVirtualTarget
@@ -230,6 +260,7 @@ export async function callTool(
           ? workspace
           : [...workspace, ...items.map((i) => ({ path: i.doc.path, source: i.doc.source }))],
         config,
+        { rootDir: realRoot(root) },
       );
       const perDocument: {
         path: string;

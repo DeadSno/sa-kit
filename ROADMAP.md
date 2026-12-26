@@ -60,12 +60,6 @@
 
 ## Деталь: Ядро — навигация и конфиг
 
-### Задача P1-9: Навигация не видит альтернативные объявления ID; индексы расходятся
-Источник: `src/core/navigation/index.ts:36-38,68-70,111`, `src/core/ids/index.ts:47-65`.
-- Подзадача P1-9.1: `findDeclarationLocations`: распознавать `id: "US-001"` (кавычки) и `## US-001: Title` (пунктуация после ID).
-- Подзадача P1-9.2: Согласовать `buildRequirementIndex` и `buildWorkspaceIndex` (один источник объявлений), чтобы rename не создавал дубликат, не заметив heading-объявление.
-- Подзадача P1-9.3: Регрессионные тесты на оба формата объявлений и на конфликт при rename.
-
 ### Задача P1-10: Rename молча рвёт трассировку в коде и тестах
 Источник: `src/core/navigation/index.ts:118-183` (`inputs` — только markdown),
 `src/core/tracer/index.ts:133-235`.
@@ -97,13 +91,6 @@
 
 ## Деталь: MCP
 
-### Задача P1-15: Обход confinement в MCP и не timing-safe сравнение токена
-Источник: `src/mcp/tools.ts:28-56`, `src/core/rules/index.ts:295,302`, `src/mcp/http.ts:36`.
-- Подзадача P1-15.1: В `content`-режиме при непустом `path` применять `resolveConfined` и не допускать абсолютных/выходных путей; для link-проверок ограничить `docDir` корнем воркспейса.
-- Подзадача P1-15.2: `resolveConfined`: проверять `realpathSync` (защита от symlink внутри root).
-- Подзадача P1-15.3: Сравнение Bearer-токена через `timingSafeEqual` с проверкой длины.
-- Подзадача P1-15.4: Регрессионные тесты: `../` в `path`, symlink наружу, `content` + `path: ../../etc/passwd`, неверный токен.
-
 ### Задача P2-10: Паритет MCP-инструментов и `initializationOptions` с CLI/LSP
 Источник: `src/mcp/server.ts:33-157`, `src/lsp/server.ts:117-121,140-149`, `src/cli/index.ts:161-165`.
 - Подзадача P2-10.1: Добавить `sa_plan_fixes`/`sa_apply_fix`, `sa_baseline`, `target` в `sa_init_template`, batch-prompt.
@@ -118,18 +105,6 @@
 
 ## Деталь: LSP
 
-### Задача P1-12: Устаревший индекс, обрезка корпуса и битые URI в LSP
-Источник: `src/lsp/server.ts:152-193,171,189,399-423`.
-- Подзадача P1-12.1: Зарегистрировать `workspace/didChangeWatchedFiles` с инвалидацией `scanned` и перевалидацией.
-- Подзадача P1-12.2: Снять молчаливый `files.slice(0, 500)` (или выдавать явное предупреждение о неполном индексе).
-- Подзадача P1-12.3: В `allInputs()` использовать `pathToFileURL(p).href` для абсолютных путей вне root вместо `join(rootPath, path)`.
-- Подзадача P1-12.4: `onReferences` учитывать `params.context.includeDeclaration`.
-
-### Задача P1-21: Нет try-catch в `onCodeAction` LSP
-Источник: `src/lsp/server.ts:257-305` (исключение из `planQuickFixForDiagnostic` роняет обработчик/сервер).
-- Подзадача P1-21.1: Обернуть тело `onCodeAction` в try/catch с логированием в `connection.console` и возвратом `null`.
-- Подзадача P1-21.2: Регрессионный тест на падающий quick-fix.
-
 ### Задача P2-3: LSP пересчитывает весь корпус на каждый ввод
 Источник: `src/lsp/server.ts:131-150,162-203,236-247,324-333`.
 - Подзадача P2-3.1: Кэш парсинга по версии документа и инкрементальная валидация затронутых файлов.
@@ -139,12 +114,6 @@
 ---
 
 ## Деталь: VS Code extension
-
-### Задача P1-13: Расширение срабатывает на чужие README и утекает таймеры
-Источник: `vscode-extension/package.json:19-21`, `vscode-extension/src/extension.ts:68-112,172,349-358,419-422,120,237-241`.
-- Подзадача P1-13.1: Ограничить активацию/диагностики проектами с `sa-kit.config.json` (или явным настройкой включения) вместо `onLanguage:markdown` без конфига.
-- Подзадача P1-13.3: Не смешивать workspace-errors с file-score в статус-баре (`lintWorkspace` передаёт `errors` всего корпуса при score отдельного файла).
-- Подзадача P1-13.4: Согласовать exclude-паттерны `lintWorkspace` (`**/node_modules/**`) и `collectWorkspaceInputs` (`**/{node_modules,.git,dist,coverage}/**`), учитывать `config.exclude`.
 
 ### Задача P2-4: Расширение и LSP — два независимых провайдера
 Источник: `vscode-extension/src/extension.ts:1-14,360-432` (реализует все провайдеры in-process),
@@ -170,12 +139,6 @@
 ---
 
 ## Деталь: Документация и примеры
-
-### Задача P1-18: `sa-kit.config.example.json` несамодостаточен
-Источник: `sa-kit.config.example.json:14` (`"packs": ["spec/packs/example.json"]`).
-Файл `spec/packs/example.json` есть в этом репозитории, но отсутствует у пользователя, скопировавшего пример в свой проект → exit 2 «Не читается rule-pack».
-- Подзадача P1-18.1: Убрать `packs` из примера по умолчанию или добавить самодостаточный inline `customRules` / отдельный комментарий-инструкцию.
-- Подзадача P1-18.2: Проверить копирование примера в чистый каталог (`pack-smoke`-подобный тест).
 
 ### Задача P2-11: Дрейф документации
 Источник: `docs/ARCHITECTURE.md:1,16,31`, `docs/BENCHMARK.md:3`, `CONTRIBUTING.md:8`, `README.md:70`.
