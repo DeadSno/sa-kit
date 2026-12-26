@@ -200,6 +200,34 @@ try {
     `error=${clashResp.error?.message ?? '(нет)'}`,
   );
 
+  const foldId = request('textDocument/foldingRange', {
+    textDocument: { uri: portfolioUri },
+  });
+  const foldResp = await waitFor((m) => m.id === foldId, 'foldingRange result');
+  check(
+    'foldingRange: разделы документа сворачиваются',
+    (foldResp.result ?? []).some((r) => r.startLine === 10),
+    `ranges=${(foldResp.result ?? []).length}`,
+  );
+
+  const tcPath = join(repoRoot, 'tests', 'fixtures', 'test-cases.md');
+  const tcUri = pathToFileURL(tcPath).href;
+  notify('textDocument/didOpen', {
+    textDocument: { uri: tcUri, languageId: 'markdown', version: 1, text: readFileSync(tcPath, 'utf8') },
+  });
+  const tcRenameId = request('textDocument/rename', {
+    textDocument: { uri: tcUri },
+    position: { line: 13, character: 5 },
+    newName: 'TC-099',
+  });
+  const tcResp = await waitFor((m) => m.id === tcRenameId, 'TC rename result');
+  const tcEdits = tcResp.result?.changes?.[tcUri] ?? [];
+  check(
+    'rename TC-001→TC-099: правки в файле тест-кейсов',
+    tcEdits.length >= 2 && tcEdits.every((e) => e.newText === 'TC-099'),
+    `edits=${tcEdits.length} error=${tcResp.error?.message ?? '(нет)'}`,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);

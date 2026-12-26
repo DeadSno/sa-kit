@@ -8,6 +8,7 @@ import {
   createConnection,
   DiagnosticSeverity,
   type DocumentSymbol,
+  type FoldingRange,
   type Hover,
   type InitializeParams,
   type Location,
@@ -71,6 +72,19 @@ export function findDeclarationLocations(inputs: LspInput[], token: string): Loc
       end: { line: d.line, character: d.endCharacter },
     },
   }));
+}
+
+export function computeFoldingRanges(source: string): FoldingRange[] {
+  const doc = parseDocument('<folding>', source);
+  const lines = source.split('\n');
+  const ranges: FoldingRange[] = [];
+  doc.headings.forEach((h, i) => {
+    const next = doc.headings.slice(i + 1).find((x) => x.depth <= h.depth);
+    const startLine = h.line - 1;
+    const endLine = next ? next.line - 2 : lines.length - 1;
+    if (endLine > startLine) ranges.push({ startLine, endLine });
+  });
+  return ranges;
 }
 
 function toLspDiagnostic(d: Diagnostic): LspDiagnostic {
@@ -204,6 +218,7 @@ export function createLspServer() {
         definitionProvider: true,
         hoverProvider: true,
         documentSymbolProvider: true,
+        foldingRangeProvider: true,
         renameProvider: { prepareProvider: true },
       },
       serverInfo: { name: 'sa-kit-lsp', version: CORE_VERSION },
@@ -434,6 +449,13 @@ export function createLspServer() {
       }));
     }
     return { changes };
+  });
+
+  connection.onFoldingRanges((params): FoldingRange[] | null => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) return null;
+    const ranges = computeFoldingRanges(doc.getText());
+    return ranges.length > 0 ? ranges : null;
   });
 
   connection.onShutdown(() => {

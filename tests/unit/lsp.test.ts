@@ -2,8 +2,20 @@ import { DEFAULT_CONFIG } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
   computeDiagnosticsByPath,
+  computeFoldingRanges,
   findDeclarationLocations,
 } from '../../src/lsp/server.js';
+
+describe('computeFoldingRanges', () => {
+  it('диапазоны по заголовкам не выходят за секции', () => {
+    const ranges = computeFoldingRanges('# T\n\nтекст\n\n## A\n\nстрока\n\n## B\n\nстрока\n');
+    expect(ranges).toEqual([
+      { startLine: 0, endLine: 11 },
+      { startLine: 4, endLine: 7 },
+      { startLine: 8, endLine: 11 },
+    ]);
+  });
+});
 
 const COLLECTION = `# Требования
 

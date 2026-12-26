@@ -109,6 +109,7 @@ export interface RenamePlan {
 }
 
 const BASE_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}$/;
+const TC_BASE_RE = /^TC-\d{2,6}$/;
 
 /**
  * План переименования ID требования по всему корпусу: объявления и все упоминания,
@@ -121,25 +122,45 @@ export function planRename(
   config: SaKitConfig,
 ): RenamePlan {
   const oldBase = baseId(oldToken);
-  const index = buildRequirementIndex(inputs, config);
-  const info = index.get(oldBase);
-  if (!info) throw new Error(`Требование ${oldBase} не найдено в воркспейсе`);
-  if (!BASE_ID_RE.test(newId)) {
-    throw new Error(`Новый ID «${newId}» не соответствует формату (префикс + номер, без .AC)`);
+  if (oldBase.startsWith('TC-')) {
+    if (!TC_BASE_RE.test(newId)) {
+      throw new Error(`Новый TC-ID «${newId}» не соответствует формату TC-NN`);
+    }
+    if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
+    if (findDeclarationLocations(inputs, oldBase).length === 0) {
+      throw new Error(`Тест-кейс ${oldBase} не объявлен заголовком ни в одном документе`);
+    }
+    for (const input of inputs) {
+      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      for (const m of input.source.matchAll(re)) {
+        if (baseId(m[0]) === newId) {
+          throw new Error(`ID ${newId} уже существует (${input.path})`);
+        }
+      }
+    }
+  } else {
+    const index = buildRequirementIndex(inputs, config);
+    const info = index.get(oldBase);
+    if (!info) throw new Error(`Требование ${oldBase} не найдено в воркспейсе`);
+    if (!BASE_ID_RE.test(newId)) {
+      throw new Error(`Новый ID «${newId}» не соответствует формату (префикс + номер, без .AC)`);
+    }
+    const oldPrefix = oldBase.match(/^(US|UC|FR|NFR)/)?.[1];
+    const newPrefix = newId.match(/^(US|UC|FR|NFR)/)?.[1];
+    if (!oldPrefix || oldPrefix !== newPrefix) {
+      throw new Error(
+        `Префикс ID менять нельзя: ${oldBase} → ${newId} (это другой тип требования)`,
+      );
+    }
+    const pattern = patternForType(info.type, config.ids.patterns);
+    if (!pattern.test(newId)) {
+      throw new Error(
+        `Новый ID «${newId}» не проходит паттерн типа ${info.type ?? '?'}: ${pattern.source}`,
+      );
+    }
+    if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
+    if (index.has(newId)) throw new Error(`ID ${newId} уже существует (${index.get(newId)?.path})`);
   }
-  const oldPrefix = oldBase.match(/^(US|UC|FR|NFR)/)?.[1];
-  const newPrefix = newId.match(/^(US|UC|FR|NFR)/)?.[1];
-  if (!oldPrefix || oldPrefix !== newPrefix) {
-    throw new Error(`Префикс ID менять нельзя: ${oldBase} → ${newId} (это другой тип требования)`);
-  }
-  const pattern = patternForType(info.type, config.ids.patterns);
-  if (!pattern.test(newId)) {
-    throw new Error(
-      `Новый ID «${newId}» не проходит паттерн типа ${info.type ?? '?'}: ${pattern.source}`,
-    );
-  }
-  if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
-  if (index.has(newId)) throw new Error(`ID ${newId} уже существует (${index.get(newId)?.path})`);
 
   const files: RenamePlan['files'] = [];
   for (const input of inputs) {

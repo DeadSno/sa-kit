@@ -45,6 +45,26 @@ describe('planRename (core)', () => {
     );
   });
 
+  it('TC-id: переименовывает тест-кейс по заголовку, коллизии запрещены', () => {
+    const tcInputs = [
+      {
+        path: 'tc.md',
+        source:
+          '# Тест-кейсы\n\n### TC-001 — Покупка\n\n- **ID**: TC-001\n\n### TC-002 — Возврат\n',
+      },
+      { path: 'ref.md', source: 'Покрывает TC-001 полностью.\n' },
+    ];
+    const plan = planRename(tcInputs, 'TC-001', 'TC-099', structuredClone(DEFAULT_CONFIG));
+    const texts = plan.files.flatMap((f) => f.edits.map((e) => e.newText));
+    expect(texts).toEqual(['TC-099', 'TC-099', 'TC-099']);
+    expect(() => planRename(tcInputs, 'TC-001', 'TC-002', structuredClone(DEFAULT_CONFIG))).toThrow(
+      /уже существует/,
+    );
+    expect(() => planRename(tcInputs, 'TC-777', 'TC-099', structuredClone(DEFAULT_CONFIG))).toThrow(
+      /не объявлен/,
+    );
+  });
+
   it('невалидный формат и несуществующий ID отклоняются', () => {
     expect(() => planRename(inputs, 'US-001', 'US-9', structuredClone(DEFAULT_CONFIG))).toThrow(
       /формату/,
