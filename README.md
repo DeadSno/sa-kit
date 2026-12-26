@@ -74,6 +74,8 @@ Neovim, Helix, Zed): diagnostics SA-STR-*, QuickFix-исправления и re
 
 ## Разработка
 
+Нужны мейнтейнеры и помощники по всем направлениям — см. [`MAINTAINERS.md`](MAINTAINERS.md).
+
 ```bash
 pnpm install
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
