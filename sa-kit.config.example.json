@@ -9,5 +9,7 @@
   "privacy": "local-only",
   "cache": { "enabled": true, "dir": ".sa-kit/cache" },
   "collections": { "enabled": false },
-  "presets": []
+  "presets": [],
+  "customRules": [],
+  "packs": ["spec/packs/example.json"]
 }

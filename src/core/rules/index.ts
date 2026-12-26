@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { SaKitConfig } from '../config/index.js';
+import type { CustomRuleConfig, SaKitConfig } from '../config/index.js';
 import type { WorkspaceIndex } from '../ids/index.js';
 import {
   baseId,
@@ -515,6 +515,33 @@ export function listRuleDefinitions(): { id: string; title: string; defaultSever
   return RULES.map((r) => ({ id: r.id, title: r.title, defaultSeverity: r.defaultSeverity }));
 }
 
+function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagnostic[] {
+  const { doc } = ctx;
+  if (rule.kind === 'required-heading') {
+    return hasHeading(doc, new RegExp(rule.pattern, 'iu'))
+      ? []
+      : [diag(rule.id, rule.severity, rule.message, topRange())];
+  }
+  const out: Diagnostic[] = [];
+  absorb: for (const segment of doc.segments) {
+    const re = new RegExp(rule.pattern, 'giu');
+    let m = re.exec(segment.text);
+    while (m !== null) {
+      out.push(
+        diag(
+          rule.id,
+          rule.severity,
+          rule.message.replaceAll('{match}', m[0]),
+          locateInSegment(segment, m.index, m[0].length),
+        ),
+      );
+      if (out.length >= 20) break absorb;
+      m = re.exec(segment.text);
+    }
+  }
+  return out;
+}
+
 export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
   const disabled = new Set(ctx.doc.frontmatter?.lint?.disable ?? []);
   const out: Diagnostic[] = [];
@@ -533,6 +560,20 @@ export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
       severity: override ?? d.severity,
     }));
     out.push(...diags);
+  }
+  for (const rule of ctx.config.customRules) {
+    if (disabled.has(rule.id)) continue;
+    if (rule.types && !rule.types.some((t) => t === ctx.doc.frontmatter?.type)) {
+      continue;
+    }
+    const override = ctx.config.rules[rule.id];
+    if (override === 'off') continue;
+    out.push(
+      ...customRuleDiagnostics(rule, ctx).map((d) => ({
+        ...d,
+        severity: override ?? d.severity,
+      })),
+    );
   }
   return out;
 }

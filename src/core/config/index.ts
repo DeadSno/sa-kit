@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 export const RuleSeverityOverride = z.enum(['error', 'warn', 'info', 'off']);
@@ -7,6 +7,72 @@ export type RuleSeverityOverride = z.infer<typeof RuleSeverityOverride>;
 
 export const SemanticMode = z.enum(['off', 'host', 'direct', 'agent']);
 export type SemanticMode = z.infer<typeof SemanticMode>;
+
+/** Декларативное кастомное правило (rule-пак): без кода, только regex/заголовок. */
+export const CustomRuleSchema = z.object({
+  id: z.string().regex(/^SA-CUS-\d{3}$/, 'ID кастомного правила: SA-CUS-NNN'),
+  title: z.string().min(1),
+  kind: z.enum(['pattern', 'required-heading']).default('pattern'),
+  pattern: z.string().min(1),
+  message: z.string().min(1),
+  severity: z.enum(['error', 'warn', 'info']).default('warn'),
+  types: z.array(z.enum(['user-story', 'use-case', 'prd', 'nfr'])).optional(),
+});
+export type CustomRuleConfig = z.infer<typeof CustomRuleSchema>;
+
+export const PackFileSchema = z.object({
+  name: z.string().optional(),
+  rules: z.array(CustomRuleSchema),
+});
+export type PackFile = z.infer<typeof PackFileSchema>;
+
+export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: string): void {
+  const seen = new Set<string>();
+  for (const rule of rules) {
+    if (seen.has(rule.id)) {
+      throw new Error(`Дубликат кастомного правила ${rule.id} в ${sourcePath}`);
+    }
+    seen.add(rule.id);
+    try {
+      new RegExp(rule.pattern, 'iu');
+    } catch (err) {
+      throw new Error(
+        `Правило ${rule.id} в ${sourcePath}: некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+}
+
+export function loadPacksIntoConfig(config: SaKitConfig, baseDir: string): SaKitConfig {
+  for (const rel of config.packs) {
+    const abs = resolve(baseDir, rel);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
+    } catch (err) {
+      throw new Error(
+        `Не читается rule-pack ${abs}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const parsed = PackFileSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issues = parsed.error.issues
+        .map((i) => `  ${i.path.join('.')}: ${i.message}`)
+        .join('\n');
+      throw new Error(`Некорректный rule-pack ${abs}:\n${issues}`);
+    }
+    validateCustomRules(parsed.data.rules, abs);
+    const existing = new Set(config.customRules.map((r) => r.id));
+    for (const rule of parsed.data.rules) {
+      if (existing.has(rule.id)) {
+        throw new Error(`Дубликат кастомного правила ${rule.id} при загрузке пака ${abs}`);
+      }
+      existing.add(rule.id);
+    }
+    config.customRules.push(...parsed.data.rules);
+  }
+  return config;
+}
 
 export const SaKitConfigSchema = z.object({
   include: z
@@ -67,6 +133,8 @@ export const SaKitConfigSchema = z.object({
     .object({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
+  customRules: z.array(CustomRuleSchema).default([]),
+  packs: z.array(z.string()).default([]),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
@@ -177,7 +245,10 @@ export function loadConfig(
       `Cannot read config ${path}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  return { config: applyEnvOverrides(withPresets(parseConfig(raw, path))), path };
+  const parsed = parseConfig(raw, path);
+  validateCustomRules(parsed.customRules, path);
+  const withPacks = loadPacksIntoConfig(parsed, dirname(path));
+  return { config: applyEnvOverrides(withPresets(withPacks)), path };
 }
 
 export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {

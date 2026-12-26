@@ -1,0 +1,134 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  type CustomRuleConfig,
+  DEFAULT_CONFIG,
+  loadConfig,
+  runStructural,
+  validateCustomRules,
+} from '../../src/core/index.js';
+
+const wrap = (body: string, type = 'user-story'): string => `---
+id: US-900
+type: ${type}
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Проверяемо.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+const MANUAL_RULE: CustomRuleConfig = {
+  id: 'SA-CUS-001',
+  title: 'Запрет ручной обработки',
+  kind: 'pattern',
+  pattern: 'обрабатывается в ручном режиме|ручной ввод данных',
+  message: 'Ручная операция «{match}» запрещена',
+  severity: 'warn',
+};
+
+describe('custom declarative rules (rule-паки)', () => {
+  it('pattern-правило срабатывает и подставляет {match}', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [MANUAL_RULE];
+    const report = runStructural(
+      [{ path: 'a.md', source: wrap('Заказ обрабатывается в ручном режиме.') }],
+      config,
+    );
+    const d = report.files[0]?.diagnostics.find((x) => x.ruleId === 'SA-CUS-001');
+    expect(d?.message).toContain('«обрабатывается в ручном режиме»');
+    expect(d?.severity).toBe('warn');
+  });
+
+  it('required-heading: нет раздела — диагностика, раздел есть — чисто', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-002',
+        title: 'История изменений обязательна',
+        kind: 'required-heading',
+        pattern: 'история изменений',
+        message: 'Нет раздела «История изменений»',
+        severity: 'error',
+      },
+    ];
+    const missing = runStructural(
+      [{ path: 'a.md', source: wrap('Текст.') }],
+      structuredClone(config),
+    );
+    expect(missing.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-CUS-002');
+
+    const present = runStructural(
+      [
+        {
+          path: 'a.md',
+          source: wrap('Текст.\n\n## История изменений\n\n| Версия |\n|---|\n| 1 |'),
+        },
+      ],
+      structuredClone(config),
+    );
+    expect(present.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-CUS-002');
+  });
+
+  it('types-фильтр и отключение через config.rules', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [{ ...MANUAL_RULE, types: ['prd'] }];
+    const report = runStructural(
+      [{ path: 'a.md', source: wrap('Заказ обрабатывается в ручном режиме.') }],
+      structuredClone(config),
+    );
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-CUS-001');
+
+    config.customRules = [MANUAL_RULE];
+    config.rules['SA-CUS-001'] = 'off';
+    const offReport = runStructural(
+      [{ path: 'a.md', source: wrap('Заказ обрабатывается в ручном режиме.') }],
+      config,
+    );
+    expect(offReport.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-CUS-001');
+  });
+
+  it('некорректная регулярка и дубликаты валидируются с именем правила', () => {
+    expect(() => validateCustomRules([{ ...MANUAL_RULE, pattern: '([' }], 'config.json')).toThrow(
+      /SA-CUS-001.*регулярка/,
+    );
+    expect(() => validateCustomRules([MANUAL_RULE, MANUAL_RULE], 'config.json')).toThrow(
+      /Дубликат.*SA-CUS-001/,
+    );
+  });
+
+  it('packs: JSON-пак рядом с конфигом подгружается, дубли с inline запрещены', () => {
+    const base = mkdtempSync(join(tmpdir(), 'sa-kit-pack-'));
+    mkdirSync(join(base, 'packs'), { recursive: true });
+    writeFileSync(
+      join(base, 'packs', 'team.json'),
+      JSON.stringify({ name: 'team', rules: [MANUAL_RULE] }),
+      'utf8',
+    );
+    const configPath = join(base, 'sa-kit.config.json');
+    writeFileSync(configPath, JSON.stringify({ packs: ['packs/team.json'] }), 'utf8');
+
+    const { config } = loadConfig(tmpdir(), configPath);
+    expect(config.customRules.map((r) => r.id)).toEqual(['SA-CUS-001']);
+
+    writeFileSync(
+      configPath,
+      JSON.stringify({ packs: ['packs/team.json'], customRules: [MANUAL_RULE] }),
+      'utf8',
+    );
+    expect(() => loadConfig(tmpdir(), configPath)).toThrow(/Дубликат.*SA-CUS-001/);
+  });
+});
