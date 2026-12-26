@@ -1,7 +1,7 @@
 import { locateInSegment } from '../parser/index.js';
 import type { IdReference, ParsedDocument } from '../types/index.js';
 
-export const ID_TOKEN_REGEX = /\b(?:US|UC|FR|NFR)-\d{3,6}(?:\.AC\d+)?\b/g;
+export const ID_TOKEN_REGEX = /\b(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?\b/g;
 
 export const TYPE_PREFIX: Record<string, string> = {
   'user-story': 'US',
@@ -17,11 +17,12 @@ export function patternForType(type: string | undefined, custom: Record<string, 
     try {
       return new RegExp(custom[type]);
     } catch {
-      return new RegExp(`^${TYPE_PREFIX[type] ?? '(?:US|UC|FR|NFR)'}-\\d{3,6}$`);
+      return new RegExp(`^${TYPE_PREFIX[type] ?? '(?:US|UC|FR|NFR|TC)'}(?:-[A-Z]{2,4})?-\\d{2,6}$`);
     }
   }
-  const prefix = (type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR)';
-  return new RegExp(`^${prefix}-\\d{3,6}$`);
+  if (type === 'use-case') return /^UC(?:-[A-Z]{2,4})?-\d{2,6}$/;
+  const prefix = (type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)';
+  return new RegExp(`^${prefix}(?:-[A-Z]{2,4})?-\\d{2,6}$`);
 }
 
 export function baseId(id: string): string {
@@ -43,14 +44,24 @@ export function extractReferences(doc: ParsedDocument): IdReference[] {
 
 export type WorkspaceIndex = Map<string, ParsedDocument[]>;
 
+const HEADING_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
+
 export function buildWorkspaceIndex(docs: ParsedDocument[]): WorkspaceIndex {
   const index: WorkspaceIndex = new Map();
   for (const doc of docs) {
-    const id = doc.frontmatter?.id;
-    if (!id) continue;
-    const list = index.get(id) ?? [];
-    list.push(doc);
-    index.set(id, list);
+    const ids = new Set<string>();
+    if (doc.frontmatter?.id) ids.add(doc.frontmatter.id);
+    // Реальные корпуса (например, ZooTicket) держат ID в заголовках вида «# FR-01 — …»:
+    // такие документы тоже являются источниками ссылок, а не только frontmatter.
+    for (const heading of doc.headings) {
+      const m = heading.text.match(HEADING_ID_RE);
+      if (m) ids.add(m[0]);
+    }
+    for (const id of ids) {
+      const list = index.get(id) ?? [];
+      if (!list.includes(doc)) list.push(doc);
+      index.set(id, list);
+    }
   }
   return index;
 }

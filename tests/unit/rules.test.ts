@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_CONFIG, runStructural, scoreFor } from '../../src/core/index.js';
+import { DEFAULT_CONFIG, runStructural, scoreFor, validateFindings } from '../../src/core/index.js';
 
 const fixture = (rel: string): string =>
   readFileSync(join(process.cwd(), 'spec', 'examples', rel), 'utf8');
@@ -82,6 +82,64 @@ status: draft
     expect(report.exitCode).toBe(1);
   });
 
+  it('ID из заголовка «# FR-07 — …» разрешает ссылку без frontmatter', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const frDoc = `---
+type: prd
+title: Выбор слота
+status: draft
+---
+
+# FR-07 — Выбор слота
+
+Система должна показывать свободные слоты.
+
+## Критерии приёмки
+
+- AC1: Только свободные слоты.
+
+## Негативный сценарий
+
+Нет мест.
+`;
+    const report = runStructural(
+      [
+        { path: 'fr07.md', source: frDoc },
+        { path: 'us.md', source: doc('US-700', 'Реализует FR-07.') },
+      ],
+      config,
+    );
+    const allIds = report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
+    expect(allIds).not.toContain('SA-STR-010');
+  });
+
+  it('триада через перевод строки в абзаце (живой US-001 ZooTicket)', () => {
+    const source = `---
+id: US-701
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как посетитель платформы,
+я хочу выбирать слот онлайн,
+чтобы планировать день.
+
+## Критерии приёмки
+
+- AC1: done
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const report = runStructural([{ path: 'us701.md', source }], structuredClone(DEFAULT_CONFIG));
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-005');
+  });
+
   it('отключение правила через конфиг', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.rules['SA-STR-006'] = 'off';
@@ -90,6 +148,105 @@ status: draft
       config,
     );
     expect(report.files[0]?.diagnostics.some((d) => d.ruleId === 'SA-STR-006')).toBe(false);
+  });
+});
+
+describe('portfolio-derived fixtures (DeadSno/sa-portfolio, ZooTicket)', () => {
+  const portfolio = (rel: string): string =>
+    readFileSync(join(process.cwd(), 'spec', 'examples', 'portfolio', rel), 'utf8');
+
+  it('US-001, FR-01, UC-OP-01 вместе: нет ошибок (постусловия UC засчитываются как критерии)', () => {
+    const report = runStructural(
+      [
+        { path: 'portfolio/US-001-timeslot.md', source: portfolio('US-001-timeslot.md') },
+        { path: 'portfolio/FR-01-timeslot.md', source: portfolio('FR-01-timeslot.md') },
+        { path: 'portfolio/UC-OP-01-purchase.md', source: portfolio('UC-OP-01-purchase.md') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.files.map((f) => f.id)).toEqual(['US-001', 'FR-01', 'UC-OP-01']);
+    expect(report.summary.errors).toBe(0);
+  });
+
+  it('US-001 оригинала честно ловится словарём туманных слов (удобный/удобно)', () => {
+    const report = runStructural(
+      [{ path: 'portfolio/US-001-timeslot.md', source: portfolio('US-001-timeslot.md') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const vague = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-006') ?? [];
+    expect(vague.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('theory-derived fixtures (DeadSno/system-analysis-theory)', () => {
+  const theory = (rel: string): string =>
+    readFileSync(join(process.cwd(), 'spec', 'examples', 'theory', rel), 'utf8');
+
+  it('good: оплата, перевод и NFR проходят структурно вместе', () => {
+    const report = runStructural(
+      [
+        { path: 'theory/good-payment.md', source: theory('good-payment.md') },
+        { path: 'theory/good-transfer.md', source: theory('good-transfer.md') },
+        { path: 'theory/good-nfr.md', source: theory('good-nfr.md') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.files.map((f) => f.id)).toEqual(['US-011', 'US-012', 'NFR-02']);
+    expect(report.summary.errors).toBe(0);
+    expect(report.exitCode).toBe(0);
+  });
+
+  it('bad-theory: структурно чист, но семантически неизмерим — SA-SEM-003 от хоста принимается', () => {
+    const source = theory('bad-theory.md');
+    const report = runStructural(
+      [{ path: 'theory/bad-theory.md', source }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.errors).toBe(0);
+    const validated = validateFindings(
+      [
+        {
+          ruleId: 'SA-SEM-003',
+          severity: 'error',
+          message: '«хорошо работала» нельзя проверить',
+          evidenceQuote: 'система хорошо работала',
+        },
+      ],
+      source,
+    );
+    expect(validated.findings).toHaveLength(1);
+    expect(validated.findings[0]?.severity).toBe('warn');
+  });
+
+  it('форматы теории: FR-03 и UC-OP-01 проходят SA-STR-002', () => {
+    const mk = (id: string, type: string): string => `---
+id: ${id}
+type: ${type}
+title: T
+status: draft
+---
+
+# T
+
+Текст требования.
+
+## Критерии приёмки
+
+- AC1: Проверяемо.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const report = runStructural(
+      [
+        { path: 'fr.md', source: mk('FR-03', 'prd') },
+        { path: 'uc.md', source: mk('UC-OP-01', 'use-case') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const ids = report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
+    expect(ids).not.toContain('SA-STR-002');
   });
 });
 

@@ -140,7 +140,7 @@ export const RULES: RuleDef[] = [
     types: ['user-story'],
     check: ({ doc }) => {
       const text = joinedText(doc);
-      const roleGoal = /(как|as)\s+[^.\n]{0,120}?(хочу|want)/iu.test(text);
+      const roleGoal = /(как|as)\s+[^.]{0,120}?(хочу|want)/iu.test(text);
       const benefit = /(чтобы|so that)/iu.test(text);
       if (roleGoal && benefit) return [];
       const missing = [
@@ -192,7 +192,10 @@ export const RULES: RuleDef[] = [
     title: 'Нет раздела критериев приёмки',
     defaultSeverity: 'error',
     check: ({ doc }) =>
-      hasHeading(doc, /(критер|acceptance|условия приёмки|условия выполнения|definition of done)/i)
+      hasHeading(
+        doc,
+        /(критер|acceptance|условия приёмки|условия выполнения|definition of done|постуслов|postcondition)/i,
+      )
         ? []
         : [
             diag(
@@ -208,7 +211,7 @@ export const RULES: RuleDef[] = [
     title: 'Критерии приёмки без пунктов списка',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
-      const section = sectionText(doc, /(критер|acceptance)/i);
+      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
       if (!section) return [];
       const items = section.split('\n').filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
       return items.length > 0
@@ -250,6 +253,7 @@ export const RULES: RuleDef[] = [
     check: ({ doc, index }) => {
       const own = doc.frontmatter?.id;
       return extractReferences(doc)
+        .filter((ref) => /^(?:US|UC|FR|NFR)-/.test(baseId(ref.id)))
         .filter((ref) => baseId(ref.id) !== own && !index.has(baseId(ref.id)))
         .map((ref) =>
           diag('SA-STR-010', 'error', `Ссылка на отсутствующее требование ${ref.id}`, ref.range),
@@ -376,7 +380,10 @@ export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const rule of RULES) {
     if (disabled.has(rule.id)) continue;
-    if (rule.types && ctx.doc.frontmatter?.type && !rule.types.includes(ctx.doc.frontmatter.type)) {
+    if (
+      rule.types &&
+      !(ctx.doc.frontmatter?.type && rule.types.includes(ctx.doc.frontmatter.type))
+    ) {
       continue;
     }
     const override = ctx.config.rules[rule.id];
