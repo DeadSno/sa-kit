@@ -34,6 +34,10 @@ inputs:
     description: Загрузить SARIF в GitHub code scanning
     required: false
     default: 'true'
+  tarball:
+    description: Путь к локальному tarball пакета (приоритет над version; для тестов монорепозитория)
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -51,7 +55,14 @@ runs:
         INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
         INPUT_PRESET: ${{ inputs.preset }}
         INPUT_COLLECTIONS: ${{ inputs.collections }}
+        INPUT_TARBALL: ${{ inputs.tarball }}
       run: |
+        if [ -n "$INPUT_TARBALL" ]; then
+          npm install -g "$INPUT_TARBALL"
+          cmd=(sa-kit)
+        else
+          cmd=(npx -y "sa-kit@$INPUT_VERSION")
+        fi
         args=(lint --format "$INPUT_FORMAT")
         if [ -n "$INPUT_FAIL_UNDER" ]; then args+=(--fail-under "$INPUT_FAIL_UNDER"); fi
         if [ -n "$INPUT_PRESET" ]; then args+=(--preset "$INPUT_PRESET"); fi
@@ -59,10 +70,10 @@ runs:
         set +e
         if [ "$INPUT_FORMAT" = "sarif" ]; then
           # shellcheck disable=SC2086
-          npx -y "sa-kit@$INPUT_VERSION" "${args[@]}" $INPUT_PATHS > sa-kit.sarif
+          "${cmd[@]}" "${args[@]}" $INPUT_PATHS > sa-kit.sarif
         else
           # shellcheck disable=SC2086
-          npx -y "sa-kit@$INPUT_VERSION" "${args[@]}" $INPUT_PATHS
+          "${cmd[@]}" "${args[@]}" $INPUT_PATHS
         fi
         code=$?
         set -e

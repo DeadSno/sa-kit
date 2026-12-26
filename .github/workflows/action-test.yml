@@ -1,0 +1,46 @@
+name: Action self-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    name: Composite action on packed tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack tarball
+        run: pnpm pack --pack-destination "$RUNNER_TEMP"
+      - name: Good fixture must pass
+        uses: ./action
+        with:
+          tarball: ${{ runner.temp }}/sa-kit-0.0.1.tgz
+          paths: spec/examples/good/auth-login.md
+          format: text
+          upload-sarif: 'false'
+      - id: bad
+        continue-on-error: true
+        uses: ./action
+        with:
+          tarball: ${{ runner.temp }}/sa-kit-0.0.1.tgz
+          paths: spec/examples/bad/auth-login.md
+          format: text
+          upload-sarif: 'false'
+      - name: Bad fixture must fail the action
+        if: steps.bad.outcome != 'failure'
+        run: |
+          echo "Ожидался failure от action на bad-фикстуре, outcome=${{ steps.bad.outcome }}"
+          exit 1

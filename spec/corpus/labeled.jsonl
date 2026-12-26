@@ -42,3 +42,5 @@
 {"id":"C42","text":"Данные должны быть обеспечены резервными копиями.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (вариант «должны быть обеспечены»)"}
 {"id":"C43","text":"Количество билетов должно быть не меньше 1.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio FR-02 AC2"}
 {"id":"C44","text":"Данный показатель рассчитывается ежемесячно.","section":"Формулировка","expect":"SA-STR-018","source":"constructed"}
+{"id":"C45","text":"The data will be stored in the database.","section":"Формулировка","expect":"SA-STR-019","source":"constructed EN passive"}
+{"id":"C46","text":"The system stores data in the database.","section":"Формулировка","expect":null,"source":"constructed EN active"}
