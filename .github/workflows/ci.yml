@@ -38,6 +38,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: vscode-extension/pnpm-lock.yaml
+      - name: Root deps (типы ядра для бандла расширения)
+        run: pnpm install --frozen-lockfile
       - working-directory: vscode-extension
         run: |
           pnpm install --frozen-lockfile
