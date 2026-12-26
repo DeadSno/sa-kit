@@ -26,4 +26,20 @@ export default defineConfig([
     external: ['@modelcontextprotocol/server', '@modelcontextprotocol/server/*'],
     banner: { js: '#!/usr/bin/env node' },
   },
+  {
+    entry: { 'lsp/server': 'src/lsp/server.ts' },
+    format: ['esm'],
+    dts: true,
+    splitting: false,
+    sourcemap: true,
+    clean: false,
+    target: 'node22',
+    outDir: 'dist',
+    external: [
+      'vscode-languageserver',
+      'vscode-languageserver/*',
+      'vscode-languageserver-textdocument',
+    ],
+    banner: { js: '#!/usr/bin/env node' },
+  },
 ]);

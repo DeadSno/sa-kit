@@ -60,6 +60,13 @@ Baseline (`--baseline-update` / `--baseline`) фиксирует текущие 
 (см. [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 Цифры прогонов на живых корпусах ZooTicket и теории — [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
+## LSP
+
+`sa-kit-lsp` — language server для любых LSP-клиентов (VS Code через расширение выше,
+Neovim, Helix, Zed): diagnostics SA-STR-*, QuickFix-исправления и references по ID
+требований. Конфиг — `sa-kit.config.json` папки проекта; пресет/режим коллекций
+можно передать в `initializationOptions` (`preset`, `collections`, `failUnder`).
+
 ## Разработка
 
 ```bash

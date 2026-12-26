@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+/**
+ * Физический тест LSP: НАСТОЯЩИЙ процесс dist/lsp/server.js по stdio,
+ * настоящий JSON-RPC с Content-Length framing (initialize → didOpen →
+ * publishDiagnostics → codeAction → references → shutdown/exit).
+ * Использование: pnpm build && node scripts/lsp-physical-test.mjs
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const serverPath = join(repoRoot, 'dist', 'lsp', 'server.js');
+if (!existsSync(serverPath)) {
+  console.error('lsp-physical-test: нет dist/lsp/server.js — сначала pnpm build');
+  process.exit(2);
+}
+
+const child = spawn('node', [serverPath], { cwd: repoRoot, stdio: ['pipe', 'pipe', 'pipe'] });
+let buffer = Buffer.alloc(0);
+const messages = [];
+child.stdout.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  for (;;) {
+    const headerEnd = buffer.indexOf('\r\n\r\n');
+    if (headerEnd < 0) break;
+    const header = buffer.subarray(0, headerEnd).toString('utf8');
+    const len = Number(/Content-Length: (\d+)/i.exec(header)?.[1] ?? NaN);
+    if (!Number.isFinite(len) || buffer.length < headerEnd + 4 + len) break;
+    const body = buffer.subarray(headerEnd + 4, headerEnd + 4 + len).toString('utf8');
+    messages.push(JSON.parse(body));
+    buffer = buffer.subarray(headerEnd + 4 + len);
+  }
+});
+child.stderr.on('data', (chunk) => process.stderr.write(`[lsp stderr] ${chunk}`));
+
+function send(obj) {
+  const data = JSON.stringify(obj);
+  child.stdin.write(`Content-Length: ${Buffer.byteLength(data)}\r\n\r\n${data}`);
+}
+let nextId = 1;
+function request(method, params) {
+  const id = nextId++;
+  send({ jsonrpc: '2.0', id, method, params });
+  return id;
+}
+function notify(method, params) {
+  send({ jsonrpc: '2.0', method, params });
+}
+async function waitFor(predicate, label, fromIndex = 0, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const found = messages.slice(fromIndex).find(predicate);
+    if (found) return found;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  throw new Error(`timeout: ${label}`);
+}
+function check(label, cond, detail = '') {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+  if (!cond) process.exitCode = 1;
+}
+
+try {
+  const initId = request('initialize', {
+    processId: null,
+    rootUri: pathToFileURL(repoRoot).href,
+    capabilities: {},
+    workspaceFolders: [{ uri: pathToFileURL(repoRoot).href, name: 'sa-kit' }],
+  });
+  notify('initialized', {});
+  const init = await waitFor((m) => m.id === initId, 'initialize result');
+  check(
+    'initialize: capabilities + serverInfo',
+    !!init.result?.capabilities?.codeActionProvider && init.result?.serverInfo?.name === 'sa-kit-lsp',
+    `sync=${init.result?.capabilities?.textDocumentSync}`,
+  );
+
+  const badPath = join(repoRoot, 'spec', 'examples', 'bad', 'auth-login.md');
+  const badUri = pathToFileURL(badPath).href;
+  const badText = readFileSync(badPath, 'utf8');
+  const mark1 = messages.length;
+  notify('textDocument/didOpen', {
+    textDocument: { uri: badUri, languageId: 'markdown', version: 1, text: badText },
+  });
+  const diagNotif = await waitFor(
+    (m) => m.method === 'textDocument/publishDiagnostics' && m.params?.uri === badUri,
+    'publishDiagnostics (bad)',
+    mark1,
+  );
+  const codes = (diagNotif.params.diagnostics ?? []).map((d) => d.code);
+  check(
+    'didOpen → publishDiagnostics содержит SA-STR-004/007',
+    codes.includes('SA-STR-004') && codes.includes('SA-STR-007'),
+    codes.join(', '),
+  );
+
+  const diag007 = diagNotif.params.diagnostics.find((d) => d.code === 'SA-STR-007');
+  const actionId = request('textDocument/codeAction', {
+    textDocument: { uri: badUri },
+    range: diag007.range,
+    context: { diagnostics: [diag007] },
+  });
+  const actionResp = await waitFor((m) => m.id === actionId, 'codeAction result');
+  const newText = actionResp.result?.[0]?.edit?.changes?.[badUri]?.[0]?.newText ?? '';
+  check(
+    'codeAction: QuickFix добавляет критерии приёмки',
+    newText.includes('## Критерии приёмки'),
+    `title=${actionResp.result?.[0]?.title ?? '(нет)'}`,
+  );
+
+  const portfolioPath = join(repoRoot, 'spec', 'examples', 'portfolio', 'US-001-timeslot.md');
+  const portfolioUri = pathToFileURL(portfolioPath).href;
+  notify('textDocument/didOpen', {
+    textDocument: {
+      uri: portfolioUri,
+      languageId: 'markdown',
+      version: 1,
+      text: readFileSync(portfolioPath, 'utf8'),
+    },
+  });
+  const refId = request('textDocument/references', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+    context: { includeDeclaration: true },
+  });
+  const refResp = await waitFor((m) => m.id === refId, 'references result');
+  const locations = refResp.result ?? [];
+  check('references: US-001 находится в ≥2 местах', locations.length >= 2, `locations=${locations.length}`);
+
+  const shutdownId = request('shutdown', null);
+  const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
+  check('shutdown: result null', shutdownResp.result === null);
+  notify('exit', undefined);
+  const exitCode = await new Promise((resolvePromise) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolvePromise(null);
+    }, 10000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolvePromise(code);
+    });
+  });
+  check('exit после shutdown: код процесса 0', exitCode === 0, `code=${exitCode}`);
+} catch (err) {
+  console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
+  child.kill('SIGKILL');
+  process.exitCode = 1;
+}
+
+console.log(process.exitCode ? 'LSP PHYSICAL TEST: FAIL' : 'LSP PHYSICAL TEST: PASS');
+process.exit(process.exitCode ?? 0);

@@ -80,6 +80,33 @@ npx sa-kit init --target openspec --dir openspec/specs/my-capability
 npx sa-kit lint specs/my-feature --preset speckit
 ```
 
+## LSP-клиенты (Neovim, Helix, Zed, …)
+
+Бинарь `sa-kit-lsp` говорит по stdio с любым LSP-клиентом. Примеры минимальных конфигов:
+
+Helix (`languages.toml`):
+
+```toml
+[[language]]
+name = "markdown"
+language-servers = ["sa-kit"]
+
+[language-server.sa-kit]
+command = "sa-kit-lsp"
+```
+
+Neovim (набросок под `vim.lsp.config`):
+
+```lua
+vim.lsp.config["sa-kit"] = {
+  cmd = { "sa-kit-lsp" },
+  filetypes = { "markdown" },
+  root_markers = { "sa-kit.config.json", ".git" },
+  init_options = { preset = "zooticket" }, -- опционально
+}
+vim.lsp.enable("sa-kit")
+```
+
 ## CLI-агент как семантический провайдер (без MCP)
 
 В `sa-kit.config.json`:
