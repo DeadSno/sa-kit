@@ -249,6 +249,34 @@ try {
     `links=${docLinks.length}`,
   );
 
+  const badLines = badText.split('\n').length - 1;
+  const markChange = messages.length;
+  notify('textDocument/didChange', {
+    textDocument: { uri: badUri, version: 2 },
+    contentChanges: [
+      {
+        range: {
+          start: { line: badLines, character: 0 },
+          end: { line: badLines, character: 0 },
+        },
+        text: '## Критерии приёмки\n\n- AC1: Проверяемо.\n',
+      },
+    ],
+  });
+  const afterChange = await waitFor(
+    (m) =>
+      m.method === 'textDocument/publishDiagnostics' &&
+      m.params?.uri === badUri &&
+      !(m.params.diagnostics ?? []).some((d) => d.code === 'SA-STR-007'),
+    'publishDiagnostics after incremental change',
+    markChange,
+  );
+  check(
+    'incremental didChange: SA-STR-007 исчез после вставки раздела',
+    true,
+    `diagnostics=${afterChange.params.diagnostics.length}`,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);

@@ -214,7 +214,7 @@ export function createLspServer() {
     initOptions = (params.initializationOptions as InitOptions | undefined) ?? {};
     return {
       capabilities: {
-        textDocumentSync: TextDocumentSyncKind.Full,
+        textDocumentSync: TextDocumentSyncKind.Incremental,
         codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
         referencesProvider: true,
         definitionProvider: true,
@@ -233,10 +233,23 @@ export function createLspServer() {
     validateAll();
   });
 
-  documents.onDidOpen(() => validateAll());
-  documents.onDidChangeContent(() => validateAll());
-  documents.onDidSave(() => validateAll());
+  let validateTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleValidate = (): void => {
+    if (validateTimer) clearTimeout(validateTimer);
+    validateTimer = setTimeout(() => {
+      validateTimer = undefined;
+      validateAll();
+    }, 250);
+  };
+
+  documents.onDidOpen(() => scheduleValidate());
+  documents.onDidChangeContent(() => scheduleValidate());
+  documents.onDidSave(() => scheduleValidate());
   documents.onDidClose((e) => {
+    if (validateTimer) {
+      clearTimeout(validateTimer);
+      validateTimer = undefined;
+    }
     connection.sendDiagnostics({ uri: e.document.uri, diagnostics: [] });
     validateAll();
   });

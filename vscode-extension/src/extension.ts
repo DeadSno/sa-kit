@@ -225,27 +225,35 @@ function provideQuickFixes(
   return actions;
 }
 
-async function collectWorkspaceInputs(
-  current: vscode.TextDocument,
-): Promise<{ path: string; uri: vscode.Uri; source: string }[]> {
-  const uris = await vscode.workspace.findFiles(
-    '**/*.md',
-    '**/{node_modules,.git,dist,coverage}/**',
-    500,
-  );
-  const inputs: { path: string; uri: vscode.Uri; source: string }[] = [];
-  for (const uri of uris) {
-    try {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      if (bytes.byteLength > 512_000) continue;
-      inputs.push({
-        path: vscode.workspace.asRelativePath(uri, false),
-        uri,
-        source: new TextDecoder('utf-8').decode(bytes),
-      });
-    } catch {
-      // пропускаем недоступные файлы
+type CollectedInput = { path: string; uri: vscode.Uri; source: string };
+
+let workspaceCache: { at: number; inputs: CollectedInput[] } | undefined;
+
+async function collectWorkspaceInputs(current: vscode.TextDocument): Promise<CollectedInput[]> {
+  let inputs: CollectedInput[];
+  if (workspaceCache && Date.now() - workspaceCache.at < 3000) {
+    inputs = [...workspaceCache.inputs];
+  } else {
+    const uris = await vscode.workspace.findFiles(
+      '**/*.md',
+      '**/{node_modules,.git,dist,coverage}/**',
+      500,
+    );
+    inputs = [];
+    for (const uri of uris) {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        if (bytes.byteLength > 512_000) continue;
+        inputs.push({
+          path: vscode.workspace.asRelativePath(uri, false),
+          uri,
+          source: new TextDecoder('utf-8').decode(bytes),
+        });
+      } catch {
+        // пропускаем недоступные файлы
+      }
     }
+    workspaceCache = { at: Date.now(), inputs: [...inputs] };
   }
   const rel = vscode.workspace.asRelativePath(current.uri, false);
   const cur = { path: rel, uri: current.uri, source: current.getText() };
