@@ -1,0 +1,28 @@
+{"id":"C01","text":"Создать удобную веб-платформу для онлайн-покупки билетов в зоопарк.","section":null,"expect":"SA-STR-006","source":"sa-portfolio project-overview.md:11 (stem form удобную)"}
+{"id":"C02","text":"я хочу иметь возможность выбирать удобный для меня временной слот онлайн, чтобы удобно планировать свой день","section":"Формулировка","expect":"SA-STR-006","source":"sa-portfolio US-001:12-13"}
+{"id":"C03","text":"Требование к современному интерфейсу описывает внешний вид системы.","section":"Формулировка","expect":"SA-STR-006","source":"constructed (stem form современного)"}
+{"id":"C04","text":"Система должна работать быстро.","section":"Формулировка","expect":"SA-STR-006","source":"system-analysis-theory Тема 11:794 (цитата «система должна работать быстро»)"}
+{"id":"C05","text":"Форма подходит для удобного просмотра на телефоне посетителя.","section":"Формулировка","expect":"SA-STR-006","source":"constructed (stem form удобного)"}
+{"id":"C06","text":"Целевая аудитория — посетители, которым нужна удобная покупка билетов.","section":null,"expect":"SA-STR-006","source":"sa-portfolio stakeholders.md:16 (stem form удобная)"}
+{"id":"C07","text":"Система отвечает на запросы чтения каталога с показателем p95 времени ответа менее 300 мс.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 7 (измеримый NFR)"}
+{"id":"C08","text":"Форма выбора даты и слотов показывает только свободные слоты на выбранную дату.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio FR-01 AC1"}
+{"id":"C09","text":"Подтверждение приходит синхронно и/или через webhook.","section":null,"expect":"SA-STR-017","source":"sa-portfolio architecture-style.md:157"}
+{"id":"C10","text":"Система сохраняет черновик и/или отправляет его сразу.","section":"Формулировка","expect":"SA-STR-017","source":"constructed"}
+{"id":"C11","text":"The system saves and/or sends the draft.","section":"Формулировка","expect":"SA-STR-017","source":"constructed EN"}
+{"id":"C12","text":"Система сохраняет черновик и отправляет его после подтверждения пользователем.","section":"Формулировка","expect":null,"source":"constructed"}
+{"id":"C13","text":"Этот отчёт формируется ночами.","section":"Формулировка","expect":"SA-STR-018","source":"constructed (нормативный раздел)"}
+{"id":"C14","text":"Этот отчёт формируется ночами.","section":"Общие сведения","expect":null,"source":"constructed (не нормативный раздел, scope SA-STR-018)"}
+{"id":"C15","text":"Он доступен только администратору системы.","section":"Критерии приёмки","expect":"SA-STR-018","source":"constructed"}
+{"id":"C16","text":"Отчёт формируется ночами.","section":"Формулировка","expect":null,"source":"constructed"}
+{"id":"C17","text":"Сохранение данных должно быть обеспечено системой.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (пассивный шаблон из AGENTS.md теории: запрет «осуществляется посредством»)"}
+{"id":"C18","text":"Проверка выполняется в установленном порядке.","section":"Формулировка","expect":"SA-STR-019","source":"constructed"}
+{"id":"C19","text":"Система сохраняет данные в базу после подтверждения оплаты.","section":"Формулировка","expect":null,"source":"constructed"}
+{"id":"C20","text":"Подробности см. ниже в тексте документа.","section":"Формулировка","expect":"SA-STR-020","source":"constructed"}
+{"id":"C21","text":"Формат ответа см. выше в разделе о данных.","section":null,"expect":"SA-STR-020","source":"constructed"}
+{"id":"C22","text":"Формат ответа описан в разделе Модель данных.","section":"Формулировка","expect":null,"source":"constructed (конкретная отсылка)"}
+{"id":"C23","text":"Система должна предоставлять посетителю возможность выбора даты визита и доступного временного слота с учётом ограничения по вместимости.","section":"Формулировка","expect":null,"source":"sa-portfolio FR-01 формулировка"}
+{"id":"C24","text":"Как покупатель, я хочу оплатить заказ сохранённой картой в один клик, чтобы не вводить реквизиты повторно.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 2:513"}
+{"id":"C25","text":"При условии введённого номера телефона зарегистрированного клиента получатель определяется по номеру телефона без реквизитов счёта.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio US-001/FR-01 стиль критериев"}
+{"id":"C26","text":"Система не допускает выбор слота, у которого нет свободных мест.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio FR-01 AC2"}
+{"id":"C27","text":"The system responds with p95 latency below 300 ms.","section":"Формулировка","expect":null,"source":"constructed EN"}
+{"id":"C28","text":"Система отображает сообщение об ошибке при отказе платежа и не создаёт заказ.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio UC-OP-01 альтернативный поток"}
