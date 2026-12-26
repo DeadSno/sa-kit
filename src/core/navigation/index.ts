@@ -1,5 +1,5 @@
 import type { SaKitConfig } from '../config/index.js';
-import { baseId, ID_TOKEN_REGEX } from '../ids/index.js';
+import { baseId, ID_TOKEN_REGEX, patternForType } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from '../rules/dictionaries.js';
 
@@ -93,6 +93,72 @@ export function tokenAtLine(
     }
   }
   return undefined;
+}
+
+export interface RenameEdit {
+  line: number;
+  character: number;
+  endCharacter: number;
+  newText: string;
+}
+
+export interface RenamePlan {
+  oldId: string;
+  newId: string;
+  files: { path: string; edits: RenameEdit[] }[];
+}
+
+const BASE_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}$/;
+
+/**
+ * План переименования ID требования по всему корпусу: объявления и все упоминания,
+ * суффиксы критериев (.ACn) сохраняются. Префикс менять нельзя — это смена типа.
+ */
+export function planRename(
+  inputs: NavInput[],
+  oldToken: string,
+  newId: string,
+  config: SaKitConfig,
+): RenamePlan {
+  const oldBase = baseId(oldToken);
+  const index = buildRequirementIndex(inputs, config);
+  const info = index.get(oldBase);
+  if (!info) throw new Error(`Требование ${oldBase} не найдено в воркспейсе`);
+  if (!BASE_ID_RE.test(newId)) {
+    throw new Error(`Новый ID «${newId}» не соответствует формату (префикс + номер, без .AC)`);
+  }
+  const oldPrefix = oldBase.match(/^(US|UC|FR|NFR)/)?.[1];
+  const newPrefix = newId.match(/^(US|UC|FR|NFR)/)?.[1];
+  if (!oldPrefix || oldPrefix !== newPrefix) {
+    throw new Error(`Префикс ID менять нельзя: ${oldBase} → ${newId} (это другой тип требования)`);
+  }
+  const pattern = patternForType(info.type, config.ids.patterns);
+  if (!pattern.test(newId)) {
+    throw new Error(
+      `Новый ID «${newId}» не проходит паттерн типа ${info.type ?? '?'}: ${pattern.source}`,
+    );
+  }
+  if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
+  if (index.has(newId)) throw new Error(`ID ${newId} уже существует (${index.get(newId)?.path})`);
+
+  const files: RenamePlan['files'] = [];
+  for (const input of inputs) {
+    const edits: RenameEdit[] = [];
+    input.source.split('\n').forEach((line, lineIdx) => {
+      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      for (const m of line.matchAll(re)) {
+        if (baseId(m[0]) !== oldBase || m.index === undefined) continue;
+        edits.push({
+          line: lineIdx,
+          character: m.index,
+          endCharacter: m.index + m[0].length,
+          newText: newId + m[0].slice(oldBase.length),
+        });
+      }
+    });
+    if (edits.length > 0) files.push({ path: input.path, edits });
+  }
+  return { oldId: oldBase, newId, files };
 }
 
 export type HoverInfo =

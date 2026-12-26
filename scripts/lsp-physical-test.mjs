@@ -164,6 +164,42 @@ try {
     `symbols=${symbols.length}`,
   );
 
+  const prepId = request('textDocument/prepareRename', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+  });
+  const prepResp = await waitFor((m) => m.id === prepId, 'prepareRename result');
+  check(
+    'prepareRename: placeholder US-001 с диапазоном',
+    prepResp.result?.placeholder === 'US-001' && !!prepResp.result?.range,
+    `placeholder=${prepResp.result?.placeholder ?? '(нет)'}`,
+  );
+
+  const renameId = request('textDocument/rename', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+    newName: 'US-009',
+  });
+  const renameResp = await waitFor((m) => m.id === renameId, 'rename result');
+  const renameEdits = renameResp.result?.changes?.[portfolioUri] ?? [];
+  check(
+    'rename US-001→US-009: правки по корпусу, все в US-009',
+    renameEdits.length > 0 && renameEdits.every((e) => e.newText === 'US-009'),
+    `files=${Object.keys(renameResp.result?.changes ?? {}).length} edits=${renameEdits.length}`,
+  );
+
+  const clashId = request('textDocument/rename', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+    newName: 'US-005',
+  });
+  const clashResp = await waitFor((m) => m.id === clashId, 'rename collision result');
+  check(
+    'rename в существующий US-005 отклоняется с ошибкой',
+    !!clashResp.error,
+    `error=${clashResp.error?.message ?? '(нет)'}`,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);

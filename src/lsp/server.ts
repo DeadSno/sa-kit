@@ -29,6 +29,7 @@ import {
   loadConfig,
   parseDocument,
   planQuickFixForDiagnostic,
+  planRename,
   runStructural,
   type SaKitConfig,
   tokenAtLine,
@@ -203,6 +204,7 @@ export function createLspServer() {
         definitionProvider: true,
         hoverProvider: true,
         documentSymbolProvider: true,
+        renameProvider: { prepareProvider: true },
       },
       serverInfo: { name: 'sa-kit-lsp', version: CORE_VERSION },
     };
@@ -387,6 +389,51 @@ export function createLspServer() {
       });
     }
     return locations.length > 0 ? locations : null;
+  });
+
+  connection.onPrepareRename((params) => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) return null;
+    const found = tokenAtPosition(doc, params.position);
+    if (!found) return null;
+    return {
+      range: {
+        start: { line: params.position.line, character: found.index },
+        end: { line: params.position.line, character: found.index + found.token.length },
+      },
+      placeholder: found.token,
+    };
+  });
+
+  connection.onRenameRequest((params) => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) throw new Error('SA-Kit LSP: документ не открыт');
+    const found = tokenAtPosition(doc, params.position);
+    if (!found) throw new Error('SA-Kit LSP: позиция не на ID требования');
+    const inputs = allInputs();
+    const plan = planRename(inputs, found.token, params.newName, buildConfig());
+    const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
+    const changes: Record<
+      string,
+      {
+        range: {
+          start: { line: number; character: number };
+          end: { line: number; character: number };
+        };
+        newText: string;
+      }[]
+    > = {};
+    for (const file of plan.files) {
+      const uri = uriByPath.get(file.path) ?? file.path;
+      changes[uri] = file.edits.map((e) => ({
+        range: {
+          start: { line: e.line, character: e.character },
+          end: { line: e.line, character: e.endCharacter },
+        },
+        newText: e.newText,
+      }));
+    }
+    return { changes };
   });
 
   connection.onShutdown(() => {
