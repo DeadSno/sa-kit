@@ -253,6 +253,11 @@ program
   .argument('[root]', 'корень кодовой базы', '.')
   .option('--config <path>', 'путь к sa-kit.config.json')
   .option('--format <format>', 'text|json', 'text')
+  .option(
+    '--fail-under-coverage <n>',
+    'минимальный процент покрытых требований (0..100)',
+    parseFailUnder,
+  )
   .action(async (root: string, opts) => {
     try {
       const cwd = process.cwd();
@@ -261,9 +266,16 @@ program
       const parsedDocs = readInputs(reqFiles, cwd).map((f) => parseDocument(f.path, f.source));
       const ids = [...buildWorkspaceIndex(parsedDocs).keys()];
       const report = await traceRequirements({ rootDir: resolve(cwd, root), requirementIds: ids });
+      const coverageThreshold = opts.failUnderCoverage as number | undefined;
       if (opts.format === 'json') {
         console.log(JSON.stringify(report, null, 2));
+        if (coverageThreshold !== undefined && report.coverage.percent < coverageThreshold) {
+          process.exitCode = 1;
+        }
       } else {
+        console.log(
+          `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total})`,
+        );
         for (const r of report.requirements) {
           const refs = r.refs.map((x) => `${x.file}:${x.line}`).join(', ');
           console.log(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}`);
@@ -271,7 +283,11 @@ program
         for (const o of report.orphans) {
           console.log(`ORPHAN ${o.id}: ${o.refs.map((x) => `${x.file}:${x.line}`).join(', ')}`);
         }
-        if (report.requirements.some((r) => r.refs.length === 0)) process.exitCode = 1;
+        if (coverageThreshold !== undefined) {
+          if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
+        } else if (report.requirements.some((r) => r.refs.length === 0)) {
+          process.exitCode = 1;
+        }
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
@@ -285,12 +301,12 @@ program
   .option('--dir <dir>', 'каталог назначения (по умолчанию spec, для --target — по фреймворку)')
   .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
   .option('--force', 'перезаписать существующий файл')
-  .option('--target <target>', 'speckit|openspec: шаблон под spec-driven фреймворк')
+  .option('--target <target>', 'speckit|openspec|gost: шаблон под фреймворк/стиль')
   .action((opts) => {
     try {
       const targetKind = opts.target as string | undefined;
       if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
-        fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec`);
+        fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost`);
         return;
       }
       const type = opts.type as string;
@@ -301,11 +317,15 @@ program
       const defaultDir = targetKind
         ? targetKind === 'speckit'
           ? 'specs/example-feature'
-          : 'openspec/specs/example-capability'
+          : targetKind === 'openspec'
+            ? 'openspec/specs/example-capability'
+            : 'spec/gost'
         : 'spec';
       const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? defaultDir);
       mkdirSync(dir, { recursive: true });
-      const fileName = (opts.name as string | undefined) ?? (targetKind ? 'spec.md' : `${type}.md`);
+      const fileName =
+        (opts.name as string | undefined) ??
+        (targetKind ? (targetKind === 'gost' ? 'requirement.md' : 'spec.md') : `${type}.md`);
       const target = join(dir, fileName);
       if (existsSync(target) && !opts.force) {
         fail(`Файл уже существует: ${target} (используйте --force)`);

@@ -15,5 +15,6 @@ describe('traceRequirements', () => {
     expect(report.requirements.find((r) => r.id === 'US-001')?.refs).toHaveLength(1);
     expect(report.requirements.find((r) => r.id === 'US-002')?.refs).toHaveLength(0);
     expect(report.orphans.map((o) => o.id)).toEqual(['US-999']);
+    expect(report.coverage).toEqual({ covered: 1, total: 2, percent: 50 });
   });
 });

@@ -86,5 +86,12 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     .filter(([id]) => !wanted.has(id))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([id, refs]) => ({ id, refs }));
-  return { requirements, orphans };
+  const covered = requirements.filter((r) => r.refs.length > 0).length;
+  const total = requirements.length;
+  const coverage = {
+    covered,
+    total,
+    percent: total === 0 ? 100 : Math.round((covered / total) * 100),
+  };
+  return { requirements, orphans, coverage };
 }

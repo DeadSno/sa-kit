@@ -1,4 +1,4 @@
-export const TARGET_TEMPLATE_TYPES = ['speckit', 'openspec'] as const;
+export const TARGET_TEMPLATE_TYPES = ['speckit', 'openspec', 'gost'] as const;
 export type TargetTemplateType = (typeof TARGET_TEMPLATE_TYPES)[number];
 
 export function isTargetTemplateType(v: string): v is TargetTemplateType {
@@ -55,6 +55,32 @@ As a [роль], I want [действие], so that [ценность].
 
 - **WHEN** [условие]
 - **THEN** [ожидаемый результат]
+`,
+  gost: `---
+id: FR-01
+type: prd
+title: Название требования
+status: draft
+priority: must
+---
+
+# FR-01 — Название требования
+
+## Формулировка
+
+Система должна [действие] при [условие] в пределах [ограничение].
+
+## Условия использования
+
+[Предусловия и внешние условия выполнения требования.]
+
+## Критерии приёмки
+
+- AC1: [проверяемое условие]
+
+## Негативный сценарий
+
+[Поведение при недопустимых входных данных или сбое.]
 `,
 };
 

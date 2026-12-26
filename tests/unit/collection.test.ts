@@ -151,6 +151,14 @@ describe('preset zooticket', () => {
     expect(TARGET_TEMPLATES.openspec).toContain('#### Scenario:');
   });
 
+  it('пресет gost: без триады, FR 2-3 цифры, шаблон «Система должна»', () => {
+    const cfg = applySaKitPreset(structuredClone(DEFAULT_CONFIG), 'gost');
+    expect(cfg.rules['SA-STR-005']).toBe('off');
+    expect(cfg.ids.patterns.prd).toBe('^FR-\\d{2,3}$');
+    expect(cfg.collections.enabled).toBe(true);
+    expect(TARGET_TEMPLATES.gost).toContain('Система должна');
+  });
+
   it('неизвестный пресет бросает ошибку', () => {
     expect(() => applySaKitPreset(structuredClone(DEFAULT_CONFIG), 'nope')).toThrow(
       /Неизвестный пресет/,

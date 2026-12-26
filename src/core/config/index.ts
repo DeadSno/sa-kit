@@ -64,15 +64,15 @@ export const SaKitConfigSchema = z.object({
   collections: z
     .object({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
-  presets: z.array(z.enum(['zooticket', 'speckit', 'openspec'])).default([]),
+  presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
 
 export const DEFAULT_CONFIG: SaKitConfig = SaKitConfigSchema.parse({});
 
-export type SaKitPreset = 'zooticket' | 'speckit' | 'openspec';
-export const SA_KIT_PRESETS: readonly SaKitPreset[] = ['zooticket', 'speckit', 'openspec'];
+export type SaKitPreset = 'zooticket' | 'speckit' | 'openspec' | 'gost';
+export const SA_KIT_PRESETS: readonly SaKitPreset[] = ['zooticket', 'speckit', 'openspec', 'gost'];
 
 /** Пресет конвенций ZooTicket (DeadSno/sa-portfolio): коллекции FR, схемы FR-NN/US-NNN/UC-<домен>-NN. */
 export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConfig {
@@ -118,6 +118,15 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
       ...next.rules,
     };
     const langs = new Set<string>([...next.dictionaries.languages, 'en']);
+    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    return next;
+  }
+  if (preset === 'gost') {
+    // ГОСТ-стиль: формулировки «Система должна …», без пользовательской триады.
+    next.collections.enabled = true;
+    next.ids.patterns = { prd: '^FR-\\d{2,3}$', ...next.ids.patterns };
+    next.rules = { 'SA-STR-005': 'off', ...next.rules };
+    const langs = new Set<string>([...next.dictionaries.languages, 'ru']);
     next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
     return next;
   }

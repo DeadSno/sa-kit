@@ -100,4 +100,5 @@ export interface TraceRef {
 export interface TraceReport {
   requirements: { id: string; refs: TraceRef[] }[];
   orphans: { id: string; refs: TraceRef[] }[];
+  coverage: { covered: number; total: number; percent: number };
 }
