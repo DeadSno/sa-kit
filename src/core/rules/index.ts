@@ -398,13 +398,19 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'SA-STR-018',
-    title: 'Местоимение в начале предложения без явного антецедента',
+    title: 'Местоимение в начале предложения без явного антецедента (нормативные разделы)',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
       const re =
         /(?:^|[.!?]\s+)(Этот|Эта|Эти|Это|Он|Она|Они|Данный|Указанный|This|That|It|They)(?![A-Za-zА-Яа-яЁё])/giu;
+      const normativeHeading =
+        /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
       for (const segment of doc.segments) {
+        const section = [...doc.headings]
+          .filter((h) => h.depth >= 2 && h.line <= segment.range.start.line)
+          .pop();
+        if (section && !normativeHeading.test(section.text)) continue;
         re.lastIndex = 0;
         let m = re.exec(segment.text);
         while (m !== null) {

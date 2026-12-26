@@ -43,6 +43,19 @@ describe('QuARS-эвристики SA-STR-017…020', () => {
     expect(idsFor('Отчёт формируется ночами.')).not.toContain('SA-STR-018');
   });
 
+  it('018: вне нормативных разделов не срабатывает, в «Формулировке» — срабатывает', () => {
+    const thematic = wrap('## Общие сведения\n\nЭтот отчёт формируется ночами.');
+    const reportThematic = runStructural(
+      [{ path: 'h.md', source: thematic }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(reportThematic.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-018');
+
+    const formulation = wrap('## Формулировка\n\nЭтот отчёт формируется ночами.');
+    expect(idsFor('## Формулировка\n\nЭтот отчёт формируется ночами.')).toContain('SA-STR-018');
+    expect(formulation).toContain('Этот отчёт');
+  });
+
   it('019: пассивные конструкции', () => {
     expect(idsFor('Должно быть обеспечено сохранение данных.')).toContain('SA-STR-019');
   });
