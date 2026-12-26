@@ -369,6 +369,114 @@ export const RULES: RuleDef[] = [
       ];
     },
   },
+  {
+    id: 'SA-STR-017',
+    title: 'Конструкция «и/или» (лексическая двусмысленность)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const re = new RegExp(
+          `${BOUNDARY_BEFORE}(?:и\\s*\\/\\s*или|and\\/or)${BOUNDARY_AFTER}`,
+          'giu',
+        );
+        let m = re.exec(segment.text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-017',
+              'warn',
+              'Конструкция «и/или» двусмысленна: разведите случаи или укажите точное условие',
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          m = re.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-018',
+    title: 'Местоимение в начале предложения без явного антецедента',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      const re =
+        /(?:^|[.!?]\s+)(Этот|Эта|Эти|Это|Он|Она|Они|Данный|Указанный|This|That|It|They)(?![A-Za-zА-Яа-яЁё])/giu;
+      for (const segment of doc.segments) {
+        re.lastIndex = 0;
+        let m = re.exec(segment.text);
+        while (m !== null) {
+          const word = m[1] ?? m[0];
+          const start = m.index + (m[0].length - word.length);
+          out.push(
+            diag(
+              'SA-STR-018',
+              'warn',
+              `Местоимение «${word}» в начале предложения: назовите сущность явно`,
+              locateInSegment(segment, start, word.length),
+            ),
+          );
+          m = re.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-019',
+    title: 'Пассивные/канцелярские конструкции вместо деятеля',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const phrases =
+        'должно быть обеспечено|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке';
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const re = new RegExp(`(${phrases})`, 'giu');
+        let m = re.exec(segment.text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-019',
+              'warn',
+              `Пассивная конструкция «${m[0]}»: укажите деятеля и действие («Система должна …»)`,
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          m = re.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-020',
+    title: 'Отсылка без цели («см. ниже», «подробнее ниже»)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const re = new RegExp(
+          `${BOUNDARY_BEFORE}(?:см\\.\\s*(?:ниже|выше)|подробнее\\s+(?:ниже|выше)|детали\\s+ниже|see\\s+(?:below|above))${BOUNDARY_AFTER}`,
+          'giu',
+        );
+        let m = re.exec(segment.text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-020',
+              'warn',
+              'Отсылка без конкретной цели: укажите раздел, документ или требование',
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          m = re.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export function listRuleDefinitions(): { id: string; title: string; defaultSeverity: Severity }[] {
