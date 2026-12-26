@@ -7,10 +7,12 @@ import {
   CodeActionKind,
   createConnection,
   DiagnosticSeverity,
+  type DocumentSymbol,
   type Hover,
   type InitializeParams,
   type Location,
   type Diagnostic as LspDiagnostic,
+  SymbolKind,
   TextDocumentSyncKind,
   TextDocuments,
 } from 'vscode-languageserver/node';
@@ -21,16 +23,15 @@ import {
   CORE_VERSION,
   DEFAULT_CONFIG,
   type Diagnostic,
-  EN_VAGUE_WORDS,
+  findDeclarationLocations as findDeclarationLocationsCore,
+  hoverForPosition,
   ID_TOKEN_REGEX,
   loadConfig,
   parseDocument,
   planQuickFixForDiagnostic,
-  RU_STEM_BY_WORD,
-  RU_VAGUE_WORDS,
   runStructural,
   type SaKitConfig,
-  splitCollection,
+  tokenAtLine,
 } from '../core/index.js';
 
 export interface LspInput {
@@ -58,72 +59,17 @@ export function computeDiagnosticsByPath(
   return byPath;
 }
 
-export interface RequirementInfo {
-  id: string;
-  title?: string;
-  type?: string;
-  status?: string;
-  path: string;
-  refs: number;
-}
-
-export function buildRequirementIndex(
-  inputs: LspInput[],
-  config: SaKitConfig,
-): Map<string, RequirementInfo> {
-  const index = new Map<string, RequirementInfo>();
-  for (const input of inputs) {
-    const doc = parseDocument(input.path, input.source);
-    const docs = config.collections.enabled && !doc.frontmatter?.id ? splitCollection(doc) : [doc];
-    for (const d of docs) {
-      const id = d.frontmatter?.id;
-      if (!id) continue;
-      const base = baseId(id);
-      if (!index.has(base)) {
-        index.set(base, {
-          id,
-          path: d.path.split('#')[0] ?? d.path,
-          refs: 0,
-          ...(d.frontmatter?.title ? { title: d.frontmatter.title } : {}),
-          ...(d.frontmatter?.type ? { type: d.frontmatter.type } : {}),
-          ...(d.frontmatter?.status ? { status: d.frontmatter.status } : {}),
-        });
-      }
-    }
-  }
-  for (const input of inputs) {
-    for (const line of input.source.split('\n')) {
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
-      for (const m of line.matchAll(re)) {
-        const info = index.get(baseId(m[0]));
-        if (info) info.refs++;
-      }
-    }
-  }
-  return index;
-}
+export { buildRequirementIndex, type RequirementInfo } from '../core/index.js';
 
 export function findDeclarationLocations(inputs: LspInput[], token: string): Location[] {
-  const targetBase = baseId(token);
-  const locations: Location[] = [];
-  for (const input of inputs) {
-    input.source.split('\n').forEach((line, lineIdx) => {
-      const fm = line.match(/^\s*id:\s*(\S+)/);
-      const heading = line.match(/^#{1,6}\s+(\S+)/);
-      const candidate = fm?.[1] ?? heading?.[1];
-      if (!candidate || baseId(candidate) !== targetBase) return;
-      const ch = line.indexOf(candidate);
-      if (ch < 0) return;
-      locations.push({
-        uri: input.uri,
-        range: {
-          start: { line: lineIdx, character: ch },
-          end: { line: lineIdx, character: ch + candidate.length },
-        },
-      });
-    });
-  }
-  return locations;
+  const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
+  return findDeclarationLocationsCore(inputs, token).map((d) => ({
+    uri: uriByPath.get(d.path) ?? d.path,
+    range: {
+      start: { line: d.line, character: d.character },
+      end: { line: d.line, character: d.endCharacter },
+    },
+  }));
 }
 
 function toLspDiagnostic(d: Diagnostic): LspDiagnostic {
@@ -256,6 +202,7 @@ export function createLspServer() {
         referencesProvider: true,
         definitionProvider: true,
         hoverProvider: true,
+        documentSymbolProvider: true,
       },
       serverInfo: { name: 'sa-kit-lsp', version: CORE_VERSION },
     };
@@ -329,17 +276,7 @@ export function createLspServer() {
     position: { line: number; character: number },
   ): { token: string; index: number } | undefined {
     const lineText = doc.getText().split('\n')[position.line] ?? '';
-    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
-    for (const m of lineText.matchAll(re)) {
-      if (
-        m.index !== undefined &&
-        position.character >= m.index &&
-        position.character < m.index + m[0].length
-      ) {
-        return { token: m[0], index: m.index };
-      }
-    }
-    return undefined;
+    return tokenAtLine(lineText, position.character);
   }
 
   connection.onDefinition((params): Location[] | null => {
@@ -354,57 +291,76 @@ export function createLspServer() {
   connection.onHover((params): Hover | null => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
-    const found = tokenAtPosition(doc, params.position);
-    if (found) {
-      const inputs = allInputs();
-      const rel = relPathForUri(doc.uri);
-      const ordered = [
-        ...inputs.filter((i) => i.path === rel),
-        ...inputs.filter((i) => i.path !== rel),
-      ];
-      const info = buildRequirementIndex(ordered, buildConfig()).get(baseId(found.token));
-      if (info) {
-        return {
-          contents: {
-            kind: 'markdown',
-            value: [
-              `**${info.id}**${info.title ? ` — ${info.title}` : ''}`,
-              '',
-              `Тип: ${info.type ?? '?'} · Статус: ${info.status ?? '?'}`,
-              '',
-              `Файл: \`${info.path}\` · Упоминаний: ${info.refs}`,
-            ].join('\n'),
-          },
-          range: {
-            start: { line: params.position.line, character: found.index },
-            end: { line: params.position.line, character: found.index + found.token.length },
-          },
-        };
-      }
+    const found = hoverForPosition(
+      allInputs(),
+      buildConfig(),
+      relPathForUri(doc.uri),
+      params.position,
+    );
+    if (!found) return null;
+    const range = {
+      start: { line: found.range.line, character: found.range.character },
+      end: { line: found.range.line, character: found.range.endCharacter },
+    };
+    if (found.kind === 'requirement') {
+      const info = found.info;
+      return {
+        contents: {
+          kind: 'markdown',
+          value: [
+            `**${info.id}**${info.title ? ` — ${info.title}` : ''}`,
+            '',
+            `Тип: ${info.type ?? '?'} · Статус: ${info.status ?? '?'}`,
+            '',
+            `Файл: \`${info.path}\` · Упоминаний: ${info.refs}`,
+          ].join('\n'),
+        },
+        range,
+      };
     }
-    const lineText = doc.getText().split('\n')[params.position.line] ?? '';
-    let start = params.position.character;
-    let end = params.position.character;
-    while (start > 0 && /[\p{L}-]/u.test(lineText[start - 1] ?? '')) start--;
-    while (end < lineText.length && /[\p{L}-]/u.test(lineText[end] ?? '')) end++;
-    const word = lineText.slice(start, end).toLowerCase();
-    const stems = Object.values(RU_STEM_BY_WORD);
-    const isVague =
-      RU_VAGUE_WORDS.includes(word) ||
-      EN_VAGUE_WORDS.includes(word) ||
-      stems.some((s) => word.startsWith(s));
-    if (!word || !isVague) return null;
     return {
       contents: {
         kind: 'markdown',
         value:
           '**Слово-туман (SA-STR-006)**: замените измеримым критерием, например «p95 < 300 мс» вместо «быстро».',
       },
-      range: {
-        start: { line: params.position.line, character: start },
-        end: { line: params.position.line, character: end },
-      },
+      range,
     };
+  });
+
+  connection.onDocumentSymbol((params): DocumentSymbol[] | null => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) return null;
+    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText());
+    const lines = doc.getText().split('\n');
+    const roots: DocumentSymbol[] = [];
+    const stack: { depth: number; symbol: DocumentSymbol }[] = [];
+    for (const h of parsed.headings) {
+      const lineText = lines[h.line - 1] ?? h.text;
+      const tm = new RegExp(ID_TOKEN_REGEX.source).exec(lineText);
+      const selStart = tm?.index ?? 0;
+      const symbol: DocumentSymbol = {
+        name: h.text,
+        kind: tm ? SymbolKind.Function : SymbolKind.String,
+        range: {
+          start: { line: h.line - 1, character: 0 },
+          end: { line: h.line - 1, character: lineText.length },
+        },
+        selectionRange: {
+          start: { line: h.line - 1, character: selStart },
+          end: { line: h.line - 1, character: selStart + (tm?.[0].length ?? h.text.length) },
+        },
+      };
+      while (stack.length > 0 && (stack[stack.length - 1]?.depth ?? 0) >= h.depth) stack.pop();
+      const parent = stack[stack.length - 1]?.symbol;
+      if (parent) {
+        parent.children = [...(parent.children ?? []), symbol];
+      } else {
+        roots.push(symbol);
+      }
+      stack.push({ depth: h.depth, symbol });
+    }
+    return roots.length > 0 ? roots : null;
   });
 
   connection.onReferences((params): Location[] | null => {
