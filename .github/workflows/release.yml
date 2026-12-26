@@ -1,0 +1,41 @@
+name: Release (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Pack smoke
+        run: |
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          node scripts/pack-smoke.mjs "$RUNNER_TEMP"/sa-kit-*.tgz
+      - name: Проверить, что версия ещё не опубликована
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "sa-kit@$VERSION" version >/dev/null 2>&1; then
+            echo "sa-kit@$VERSION уже опубликован в npm — подними версию и повтори."
+            exit 1
+          fi
+          echo "Публикую sa-kit@$VERSION"
+      - name: Publish
+        run: pnpm publish --access public --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
