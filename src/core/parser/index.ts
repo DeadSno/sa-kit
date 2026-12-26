@@ -58,6 +58,120 @@ function parseFrontmatter(tree: Root): { fm: Frontmatter | null; error: string |
   return { fm, error: null };
 }
 
+const PREFIX_TYPE: Record<string, string> = {
+  US: 'user-story',
+  UC: 'use-case',
+  FR: 'prd',
+  NFR: 'nfr',
+};
+const HEADING_ID_RE = /^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
+
+function typeByIdPrefix(id: string): string | undefined {
+  const m = id.match(/^(US|UC|FR|NFR)/);
+  return m?.[1] ? PREFIX_TYPE[m[1]] : undefined;
+}
+
+function stripHeadingId(text: string): string {
+  return text
+    .replace(HEADING_ID_RE, '')
+    .replace(/^\s*[—–-]\s*/, '')
+    .trim();
+}
+
+/** Первая таблица «ключ | значение» в диапазоне строк (шапка документа или секции коллекции). */
+function parseMetaTable(lines: string[], fromLine: number, toLine: number): Map<string, string> {
+  const out = new Map<string, string>();
+  let inTable = false;
+  const last = Math.min(toLine, lines.length);
+  for (let i = fromLine - 1; i < last; i++) {
+    const raw = (lines[i] ?? '').trim();
+    if (!raw.startsWith('|')) {
+      if (inTable) break;
+      continue;
+    }
+    inTable = true;
+    const cells = raw
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    const key = cells[0];
+    const value = cells[1];
+    if (key === undefined || value === undefined) continue;
+    if (/^:?-{2,}:?$/.test(key)) continue;
+    const nk = key.toLowerCase().replace(/\s+/g, ' ');
+    if (nk === 'поле' && value.toLowerCase() === 'значение') continue;
+    if (!out.has(nk)) out.set(nk, value);
+  }
+  return out;
+}
+
+function metaToFrontmatter(meta: Map<string, string>): Frontmatter {
+  const fm: Frontmatter = {};
+  const id = meta.get('id');
+  if (id) fm.id = id;
+  const status = meta.get('статус') ?? meta.get('status');
+  if (status) fm.status = status;
+  const prioEntry = [...meta.entries()].find(([k]) => k.startsWith('приоритет'));
+  const prio = prioEntry?.[1];
+  if (prio) fm.priority = (prio.split('(')[0] ?? prio).trim();
+  const type = meta.get('тип') ?? meta.get('type');
+  if (type) fm.type = type;
+  const title = meta.get('название') ?? meta.get('title');
+  if (title) fm.title = title;
+  return fm;
+}
+
+/**
+ * Адаптер шапки-таблицы (формат ZooTicket): если frontmatter нет, собираем его из
+ * таблицы метаданных после H1 и/или ID в самом заголовке.
+ */
+function synthesizeFrontmatter(source: string, headings: HeadingRef[]): Frontmatter | null {
+  const lines = source.split('\n');
+  const h1 = headings.find((h) => h.depth === 1);
+  const meta = h1 ? parseMetaTable(lines, h1.line + 1, h1.line + 20) : new Map<string, string>();
+  const fm = metaToFrontmatter(meta);
+  const h1Id = h1?.text.match(HEADING_ID_RE)?.[0];
+  if (!fm.id && h1Id) fm.id = h1Id;
+  if (!fm.id && !meta.has('статус') && !meta.has('status')) return null;
+  if (!fm.type && fm.id) fm.type = typeByIdPrefix(fm.id);
+  if (!fm.title && h1) fm.title = stripHeadingId(h1.text) || h1.text;
+  return fm;
+}
+
+/**
+ * Режим коллекции: режет документ на виртуальные документы по заголовкам секций
+ * вида «### FR-01», сохраняя абсолютные номера строк исходного файла.
+ */
+export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
+  const sections = doc.headings.filter((h) => h.depth >= 2 && HEADING_ID_RE.test(h.text));
+  if (sections.length === 0) return [];
+  const lines = doc.source.split('\n');
+  const out: ParsedDocument[] = [];
+  sections.forEach((h, idx) => {
+    const id = h.text.match(HEADING_ID_RE)?.[0];
+    if (!id) return;
+    const next = sections[idx + 1];
+    const endLine = next ? next.line - 1 : lines.length;
+    const fm = metaToFrontmatter(parseMetaTable(lines, h.line + 1, endLine));
+    fm.id ??= id;
+    fm.type ??= typeByIdPrefix(id);
+    if (!fm.title) fm.title = stripHeadingId(h.text) || id;
+    out.push({
+      ...doc,
+      path: `${doc.path}#${id}`,
+      frontmatter: fm,
+      frontmatterError: null,
+      collectionSection: true,
+      headings: doc.headings.filter((x) => x.line >= h.line && x.line <= endLine),
+      segments: doc.segments.filter(
+        (s) => s.range.start.line >= h.line && s.range.start.line <= endLine,
+      ),
+      links: doc.links.filter((l) => l.range.start.line >= h.line && l.range.start.line <= endLine),
+    });
+  });
+  return out;
+}
+
 export function parseDocument(path: string, source: string): ParsedDocument {
   const tree = processor.parse(source) as Root;
   const { fm, error } = parseFrontmatter(tree);
@@ -94,10 +208,13 @@ export function parseDocument(path: string, source: string): ParsedDocument {
   };
   walk(tree);
 
+  const synthesized =
+    fm === null && error === null ? synthesizeFrontmatter(source, headings) : null;
+
   return {
     path,
     source,
-    frontmatter: fm,
+    frontmatter: fm ?? synthesized,
     frontmatterError: error,
     tree,
     headings,

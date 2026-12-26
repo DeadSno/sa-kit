@@ -3,7 +3,9 @@ import { join, relative, resolve } from 'node:path';
 import { Command } from 'commander';
 import fg from 'fast-glob';
 import {
+  applySaKitPreset,
   assessDocument,
+  buildWorkspaceIndex,
   CORE_VERSION,
   createAgentProvider,
   createAnthropicProvider,
@@ -144,10 +146,20 @@ program
   )
   .option('--fail-under <n>', 'порог score для exit 1', parseFailUnder)
   .option('--no-cache', 'не использовать кэш семантики')
+  .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
+  .option(
+    '--preset <name>',
+    'пресет конвенций (zooticket), повторяемая',
+    (v: string, prev: string[]) => [...prev, v],
+    [] as string[],
+  )
   .action(async (paths: string[], opts) => {
     try {
       const cwd = process.cwd();
-      const { config } = loadConfig(cwd, opts.config as string | undefined);
+      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      for (const preset of (opts.preset as string[]) ?? [])
+        config = applySaKitPreset(config, preset);
+      if (opts.collections) config.collections.enabled = true;
       if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;
       const files = collectFiles(paths, config, cwd);
       if (files.length === 0) {
@@ -207,9 +219,8 @@ program
       const cwd = process.cwd();
       const { config } = loadConfig(cwd, opts.config as string | undefined);
       const reqFiles = collectFiles([], config, cwd);
-      const ids = readInputs(reqFiles, cwd)
-        .map((f) => parseDocument(f.path, f.source).frontmatter?.id)
-        .filter((id): id is string => Boolean(id));
+      const parsedDocs = readInputs(reqFiles, cwd).map((f) => parseDocument(f.path, f.source));
+      const ids = [...buildWorkspaceIndex(parsedDocs).keys()];
       const report = await traceRequirements({ rootDir: resolve(cwd, root), requirementIds: ids });
       if (opts.format === 'json') {
         console.log(JSON.stringify(report, null, 2));

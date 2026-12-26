@@ -7,5 +7,7 @@
   "thresholds": { "failUnder": 70 },
   "semantic": { "mode": "off", "provider": "openai-compatible", "timeoutMs": 60000 },
   "privacy": "local-only",
-  "cache": { "enabled": true, "dir": ".sa-kit/cache" }
+  "cache": { "enabled": true, "dir": ".sa-kit/cache" },
+  "collections": { "enabled": false },
+  "presets": []
 }

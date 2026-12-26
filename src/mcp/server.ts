@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import fg from 'fast-glob';
 import {
   buildSemanticPrompt,
+  buildWorkspaceIndex,
   CORE_VERSION,
   configToJsonSchema,
   diagnosticsFromFindings,
@@ -198,9 +199,11 @@ async function callTool(
         absolute: true,
         onlyFiles: true,
       });
-      const ids = mdFiles
-        .map((p) => parseDocument(p, readFileSync(p, 'utf8')).frontmatter?.id)
-        .filter((id): id is string => Boolean(id));
+      const ids = [
+        ...buildWorkspaceIndex(
+          mdFiles.map((p) => parseDocument(p, readFileSync(p, 'utf8'))),
+        ).keys(),
+      ];
       return traceRequirements({ rootDir: codeRoot, requirementIds: ids, exclude: config.exclude });
     }
     case 'sa_init_template': {

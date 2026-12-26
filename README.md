@@ -39,6 +39,20 @@ SA-Kit не требует API-ключей: MCP-инструменты `sa_sema
 Подробно: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Конфиг: `sa-kit.config.json`
 (пример — `sa-kit.config.example.json`), секреты — только через env `SA_KIT_LLM_API_KEY`.
 
+## Пресеты и документы-коллекции
+
+Репозитории с конвенциями ZooTicket (`FR-NN`, `US-NNN`, `UC-<домен>-NN`, требования
+коллекциями в одном файле, шапка метаданных таблицей) поддерживаются из коробки:
+
+```bash
+npx sa-kit lint zooticket/docs/01-requirements --preset zooticket
+# или в sa-kit.config.json: { "presets": ["zooticket"] }
+```
+
+Режим коллекций (`collections.enabled` / `--collections`) режет файл на требования
+по заголовкам секций `### FR-01 …`; адаптер шапки-таблицы синтезирует frontmatter
+из таблицы «Статус/Приоритет» и ID в H1, если YAML-frontmatter нет.
+
 ## Разработка
 
 ```bash

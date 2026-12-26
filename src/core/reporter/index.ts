@@ -1,5 +1,5 @@
 import { listRuleDefinitions } from '../rules/index.js';
-import type { Report, Severity } from '../types/index.js';
+import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
 
 export type ReportFormat = 'text' | 'json' | 'sarif';
 
@@ -72,7 +72,7 @@ export function formatSarif(report: Report): unknown {
         tool: {
           driver: {
             name: 'sa-kit',
-            version: '0.0.1',
+            version: CORE_VERSION,
             informationUri: 'https://github.com/DeadSno/sa-kit',
             rules: sarifRules,
           },

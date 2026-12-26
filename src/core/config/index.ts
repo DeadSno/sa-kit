@@ -61,11 +61,43 @@ export const SaKitConfigSchema = z.object({
       dir: z.string().default('.sa-kit/cache'),
     })
     .default(() => ({ enabled: true, dir: '.sa-kit/cache' })),
+  collections: z
+    .object({ enabled: z.boolean().default(false) })
+    .default(() => ({ enabled: false })),
+  presets: z.array(z.enum(['zooticket'])).default([]),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
 
 export const DEFAULT_CONFIG: SaKitConfig = SaKitConfigSchema.parse({});
+
+export type SaKitPreset = 'zooticket';
+export const SA_KIT_PRESETS: readonly SaKitPreset[] = ['zooticket'];
+
+/** Пресет конвенций ZooTicket (DeadSno/sa-portfolio): коллекции FR, схемы FR-NN/US-NNN/UC-<домен>-NN. */
+export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConfig {
+  const next: SaKitConfig = structuredClone(config);
+  if (preset === 'zooticket') {
+    next.collections.enabled = true;
+    next.ids.patterns = {
+      'user-story': '^US-\\d{3}$',
+      prd: '^FR-\\d{2}$',
+      nfr: '^NFR-\\d{2}$',
+      'use-case': '^UC(?:-[A-Z]{2,4})?-\\d{2}$',
+      ...next.ids.patterns,
+    };
+    const langs = new Set<string>([...next.dictionaries.languages, 'ru', 'en']);
+    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    return next;
+  }
+  throw new Error(`Неизвестный пресет "${preset}": ожидается ${SA_KIT_PRESETS.join(', ')}`);
+}
+
+function withPresets(config: SaKitConfig): SaKitConfig {
+  let out = config;
+  for (const preset of config.presets) out = applySaKitPreset(out, preset);
+  return out;
+}
 
 export function findConfigFile(startDir: string): string | null {
   let dir = startDir;
@@ -103,7 +135,7 @@ export function loadConfig(
       `Cannot read config ${path}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  return { config: applyEnvOverrides(parseConfig(raw, path)), path };
+  return { config: applyEnvOverrides(withPresets(parseConfig(raw, path))), path };
 }
 
 export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {

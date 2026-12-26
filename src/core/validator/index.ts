@@ -1,8 +1,8 @@
 import type { SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex } from '../ids/index.js';
-import { parseDocument } from '../parser/index.js';
+import { parseDocument, splitCollection } from '../parser/index.js';
 import { runStructuralRules } from '../rules/index.js';
-import type { Diagnostic, FileReport, Report, Severity } from '../types/index.js';
+import type { Diagnostic, FileReport, ParsedDocument, Report, Severity } from '../types/index.js';
 
 export const SEVERITY_PENALTY: Record<Severity, number> = { error: 10, warn: 3, info: 1 };
 
@@ -46,7 +46,18 @@ export interface InputFile {
 }
 
 export function runStructural(files: InputFile[], config: SaKitConfig): Report {
-  const docs = files.map((f) => parseDocument(f.path, f.source));
+  const parsed = files.map((f) => parseDocument(f.path, f.source));
+  const docs: ParsedDocument[] = [];
+  for (const doc of parsed) {
+    if (config.collections.enabled && !doc.frontmatter?.id) {
+      const parts = splitCollection(doc);
+      if (parts.length > 0) {
+        docs.push(...parts);
+        continue;
+      }
+    }
+    docs.push(doc);
+  }
   const index = buildWorkspaceIndex(docs);
   const fileReports: FileReport[] = docs.map((doc) => {
     const diagnostics = sortDiagnostics(runStructuralRules({ doc, config, index }));

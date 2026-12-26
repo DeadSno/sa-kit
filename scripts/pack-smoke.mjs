@@ -88,7 +88,8 @@ try {
   const bin = join(dir, 'node_modules', '.bin', isWin ? 'sa-kit.cmd' : 'sa-kit');
   const version = runShell(`"${bin}" --version`, dir);
   assertOk('--version', version);
-  if (!(version.stdout ?? '').includes('0.0.1')) throw new Error(`--version без 0.0.1: ${version.stdout}`);
+  if (!/^\d+\.\d+\.\d+/.test((version.stdout ?? '').trim()))
+    throw new Error(`--version без семантической версии: ${version.stdout}`);
   console.log(`pack-smoke: OK bin version ${(version.stdout ?? '').trim()}`);
 
   const goodFixture = join(dir, 'node_modules', 'sa-kit', 'spec', 'examples', 'good', 'auth-login.md');

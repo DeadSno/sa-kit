@@ -1,6 +1,6 @@
 import type { Root } from 'mdast';
 
-export const CORE_VERSION = '0.0.1';
+export const CORE_VERSION = '0.0.2';
 
 export type Severity = 'error' | 'warn' | 'info';
 export type DiagnosticSource = 'structural' | 'semantic' | 'trace';
@@ -62,6 +62,8 @@ export interface ParsedDocument {
   headings: HeadingRef[];
   segments: TextSegment[];
   links: LinkRef[];
+  /** Виртуальный документ из коллекции (секция вида «### FR-01» внутри файла). */
+  collectionSection?: boolean;
 }
 
 export interface FileReport {

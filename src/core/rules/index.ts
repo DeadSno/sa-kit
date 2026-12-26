@@ -232,7 +232,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
-      return /(негативн|ошибк|исключ|сбо|недопустим|error|exception|negative|failure|invalid)/i.test(
+      return /(негативн|ошибк|исключ|сбо|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid)/i.test(
         haystack,
       )
         ? []
@@ -320,7 +320,7 @@ export const RULES: RuleDef[] = [
     title: 'Нет заголовка уровня 1',
     defaultSeverity: 'warn',
     check: ({ doc }) =>
-      doc.headings.some((h) => h.depth === 1)
+      doc.collectionSection || doc.headings.some((h) => h.depth === 1)
         ? []
         : [
             diag(
