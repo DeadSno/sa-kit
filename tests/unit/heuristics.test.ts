@@ -69,6 +69,8 @@ describe('QuARS-эвристики SA-STR-017…020', () => {
 
   it('019: пассивные конструкции', () => {
     expect(idsFor('Должно быть обеспечено сохранение данных.')).toContain('SA-STR-019');
+    expect(idsFor('The data will be stored in the database.')).toContain('SA-STR-019');
+    expect(idsFor('The system stores data in the database.')).not.toContain('SA-STR-019');
   });
 
   it('020: отсылка без цели', () => {

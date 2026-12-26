@@ -462,7 +462,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const phrases =
-        'должно быть обеспечено|должна быть обеспечена|должны быть обеспечены|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке';
+        'должно быть обеспечено|должна быть обеспечена|должны быть обеспечены|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке|will be provided|will be stored|shall be ensured|must be ensured|is performed|are stored';
       const out: Diagnostic[] = [];
       for (const segment of doc.segments) {
         const re = new RegExp(`(${phrases})`, 'giu');

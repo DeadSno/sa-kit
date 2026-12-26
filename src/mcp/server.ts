@@ -192,5 +192,19 @@ export async function startStdio(deps: McpDeps = {}): Promise<void> {
 
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
-  await startStdio();
+  if (process.argv.includes('--http')) {
+    const { startHttpServer } = await import('./http.js');
+    const port = Number(process.env.SA_KIT_MCP_PORT ?? '3000');
+    const host = process.env.SA_KIT_MCP_HOST ?? '127.0.0.1';
+    const running = await startHttpServer({
+      port,
+      host,
+      token: process.env.SA_KIT_MCP_TOKEN,
+    });
+    console.error(
+      `sa-kit-mcp: http listening on http://${running.host}:${running.port}/mcp${process.env.SA_KIT_MCP_TOKEN ? '' : ' (no auth token set)'}`,
+    );
+  } else {
+    await startStdio();
+  }
 }

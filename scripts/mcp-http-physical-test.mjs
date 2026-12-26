@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * Физический тест HTTP MCP: настоящий процесс dist/mcp/server.js --http,
+ * настоящий HTTP-клиент SDK, проверка токена.
+ * Использование: pnpm build && node scripts/mcp-http-physical-test.mjs
+ */
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const PORT = 3717;
+const TOKEN = 'test-token';
+
+const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
+  cwd: repoRoot,
+  env: { ...process.env, SA_KIT_MCP_PORT: String(PORT), SA_KIT_MCP_TOKEN: TOKEN },
+  stdio: ['pipe', 'pipe', 'pipe'],
+});
+let stderrBuf = '';
+child.stderr.on('data', (c) => {
+  stderrBuf += c.toString('utf8');
+  process.stderr.write(`[mcp-http stderr] ${c}`);
+});
+
+function check(label, cond, detail = '') {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+  if (!cond) process.exitCode = 1;
+}
+
+try {
+  const deadline = Date.now() + 20000;
+  while (!stderrBuf.includes('listening') && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  check('сервер поднялся на HTTP', stderrBuf.includes('listening'), stderrBuf.trim().split('\n')[0] ?? '');
+  if (!stderrBuf.includes('listening')) throw new Error('сервер не поднялся');
+
+  const unauth = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'http-physical-test', version: '0.0.1' } },
+    }),
+  });
+  check('без токена: 401', unauth.status === 401, `status=${unauth.status}`);
+
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${PORT}/mcp`), {
+    requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+  });
+  const client = new Client({ name: 'http-physical-test', version: '0.0.1' });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  check('с токеном: tools/list работает', tools.length >= 8, `tools=${tools.length}`);
+
+  const badText = readFileSync(join(repoRoot, 'spec', 'examples', 'bad', 'auth-login.md'), 'utf8');
+  const result = await client.callTool({ name: 'sa_lint_structural', arguments: { content: badText } });
+  const structured = result.structuredContent;
+  check('callTool по HTTP: bad-фикстура exit=1', structured?.exitCode === 1);
+  await client.close();
+} catch (err) {
+  console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
+  process.exitCode = 1;
+} finally {
+  const waitClose = (timeoutMs) =>
+    new Promise((resolvePromise) => {
+      const timer = setTimeout(() => resolvePromise(null), timeoutMs);
+      child.once('close', (code, signal) => {
+        clearTimeout(timer);
+        resolvePromise({ code, signal });
+      });
+    });
+  child.kill('SIGINT');
+  let ended = await waitClose(4000);
+  let via = 'SIGINT handler';
+  if (!ended) {
+    // Windows не доставляет SIGINT дочернему процессу без консоли — фолбэк на SIGTERM
+    child.kill('SIGTERM');
+    ended = await waitClose(4000);
+    via = 'SIGTERM fallback';
+  }
+  if (!ended) {
+    child.kill('SIGKILL');
+    ended = await waitClose(2000);
+    via = 'SIGKILL fallback';
+  }
+  check(
+    'завершение процесса после сигнала',
+    ended !== null && via !== 'SIGKILL fallback',
+    `via=${via} code=${ended?.code} signal=${ended?.signal}`,
+  );
+}
+
+console.log(process.exitCode ? 'MCP HTTP PHYSICAL TEST: FAIL' : 'MCP HTTP PHYSICAL TEST: PASS');
+process.exit(process.exitCode ?? 0);
