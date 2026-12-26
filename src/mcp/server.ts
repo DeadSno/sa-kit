@@ -122,6 +122,10 @@ export function createServer(deps: McpDeps = {}): McpServer {
           .string()
           .optional()
           .describe('Корень кодовой базы внутри воркспейса (по умолчанию корень)'),
+        includeDocs: z
+          .boolean()
+          .optional()
+          .describe('Учитывать markdown тест-кейсы (TC-разделы) как источники трасс'),
       }),
     },
     async (args) => runTool('sa_trace_requirements', args, root),

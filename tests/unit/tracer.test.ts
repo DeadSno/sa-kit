@@ -17,4 +17,83 @@ describe('traceRequirements', () => {
     expect(report.orphans.map((o) => o.id)).toEqual(['US-999']);
     expect(report.coverage).toEqual({ covered: 1, total: 2, percent: 50 });
   });
+
+  it('v2: pytest и JS-имена тестов попадают в refs и матрицу tests[]', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace2-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    writeFileSync(
+      join(root, 'tests', 'test_checkout.py'),
+      'def test_checkout_happy_path():\n    # covers US-001\n    assert True\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'tests', 'cart.test.ts'),
+      "it('US-002: removes empty item', () => { expect(true).toBe(true); });\n",
+      'utf8',
+    );
+
+    const report = await traceRequirements({ rootDir: root, requirementIds: ['US-001', 'US-002'] });
+
+    expect(report.requirements.find((r) => r.id === 'US-001')?.refs[0]?.testName).toBe(
+      'test_checkout_happy_path',
+    );
+    expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.testName).toBe(
+      'US-002: removes empty item',
+    );
+    expect(report.tests).toContainEqual({
+      name: 'test_checkout_happy_path',
+      requirements: ['US-001'],
+    });
+    expect(report.coverage.percent).toBe(100);
+  });
+
+  it('v2: TC-документ учитывается только с includeDocs, шапка линкует все TC', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace3-'));
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(
+      join(root, 'docs', 'test-cases.md'),
+      [
+        '# Тест-кейсы: UC-OP-01 Покупка билета',
+        '',
+        '| Связанные требования | FR-01, FR-02 |',
+        '',
+        '### TC-001 — Успешная покупка',
+        '',
+        '- **ID**: TC-001',
+        '',
+        '### TC-002 — Возврат',
+        '',
+        '- **ID**: TC-002',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    writeFileSync(join(root, 'docs', 'notes.md'), '# Заметки\n\nFR-01 упомянут в прозе.\n', 'utf8');
+
+    const withoutDocs = await traceRequirements({
+      rootDir: root,
+      requirementIds: ['FR-01', 'UC-OP-01'],
+    });
+    expect(withoutDocs.coverage.percent).toBe(0);
+
+    const withDocs = await traceRequirements({
+      rootDir: root,
+      requirementIds: ['FR-01', 'UC-OP-01'],
+      includeDocs: true,
+    });
+    expect(withDocs.coverage.percent).toBe(100);
+    expect(withDocs.tests).toContainEqual({
+      name: 'TC-001',
+      requirements: ['FR-01', 'FR-02', 'UC-OP-01'],
+    });
+    expect(withDocs.tests).toContainEqual({
+      name: 'TC-002',
+      requirements: ['FR-01', 'FR-02', 'UC-OP-01'],
+    });
+    expect(withDocs.orphans.map((o) => o.id)).toEqual(['FR-02']);
+    const fr01Refs = withDocs.requirements.find((r) => r.id === 'FR-01')?.refs ?? [];
+    expect(fr01Refs.length).toBeGreaterThan(0);
+    expect(fr01Refs.every((r) => r.testName?.startsWith('TC-'))).toBe(true);
+  });
 });

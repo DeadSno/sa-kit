@@ -191,7 +191,14 @@ export async function callTool(
           mdFiles.map((p) => parseDocument(p, readFileSync(p, 'utf8'))),
         ).keys(),
       ];
-      return traceRequirements({ rootDir: codeRoot, requirementIds: ids, exclude: config.exclude });
+      const includeDocs = args.includeDocs === true;
+      return traceRequirements({
+        rootDir: codeRoot,
+        requirementIds: ids,
+        exclude: config.exclude,
+        includeDocs,
+        excludeDocs: includeDocs ? config.include : undefined,
+      });
     }
     case 'sa_init_template': {
       const type = typeof args.type === 'string' ? args.type : '';

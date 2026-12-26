@@ -99,10 +99,14 @@ export interface SemanticFinding {
 export interface TraceRef {
   file: string;
   line: number;
+  /** Имя теста (функция/framework или TC-id из документа), если удалось определить. */
+  testName?: string;
 }
 
 export interface TraceReport {
   requirements: { id: string; refs: TraceRef[] }[];
   orphans: { id: string; refs: TraceRef[] }[];
   coverage: { covered: number; total: number; percent: number };
+  /** Обратная матрица: тест → требования. */
+  tests: { name: string; requirements: string[] }[];
 }

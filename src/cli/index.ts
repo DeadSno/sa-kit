@@ -258,14 +258,29 @@ program
     'минимальный процент покрытых требований (0..100)',
     parseFailUnder,
   )
+  .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
+  .option(
+    '--preset <name>',
+    'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
+    (v: string, prev: string[]) => [...prev, v],
+    [] as string[],
+  )
   .action(async (root: string, opts) => {
     try {
       const cwd = process.cwd();
-      const { config } = loadConfig(cwd, opts.config as string | undefined);
+      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      for (const preset of (opts.preset as string[]) ?? [])
+        config = applySaKitPreset(config, preset);
       const reqFiles = collectFiles([], config, cwd);
       const parsedDocs = readInputs(reqFiles, cwd).map((f) => parseDocument(f.path, f.source));
       const ids = [...buildWorkspaceIndex(parsedDocs).keys()];
-      const report = await traceRequirements({ rootDir: resolve(cwd, root), requirementIds: ids });
+      const includeDocs = opts.includeDocs === true;
+      const report = await traceRequirements({
+        rootDir: resolve(cwd, root),
+        requirementIds: ids,
+        includeDocs,
+        excludeDocs: includeDocs ? config.include : undefined,
+      });
       const coverageThreshold = opts.failUnderCoverage as number | undefined;
       if (opts.format === 'json') {
         console.log(JSON.stringify(report, null, 2));
@@ -282,6 +297,12 @@ program
         }
         for (const o of report.orphans) {
           console.log(`ORPHAN ${o.id}: ${o.refs.map((x) => `${x.file}:${x.line}`).join(', ')}`);
+        }
+        if (report.tests.length > 0) {
+          console.log('Тесты:');
+          for (const t of report.tests) {
+            console.log(`  ${t.name}: ${t.requirements.join(', ')}`);
+          }
         }
         if (coverageThreshold !== undefined) {
           if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
