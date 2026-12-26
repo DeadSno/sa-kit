@@ -26,12 +26,54 @@ export const FINDINGS_JSON_SCHEMA = {
             description:
               'Точная подстрока документа, подтверждающая находку. Без неё находка будет отброшена.',
           },
+          replacement: {
+            type: 'string',
+            description: 'Необязательно: предлагаемая замена для evidenceQuote.',
+          },
         },
       },
     },
   },
   required: ['findings'],
 } as const;
+
+export const BATCH_FINDINGS_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    documents: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'findings'],
+        properties: {
+          path: { type: 'string', description: 'Путь документа ровно как в промпте' },
+          findings: FINDINGS_JSON_SCHEMA.properties.findings,
+        },
+      },
+    },
+  },
+  required: ['documents'],
+} as const;
+
+export function buildSemanticBatchPrompt(
+  docs: { id?: string | null; path: string; source: string }[],
+): string {
+  const rules = SEMANTIC_RULES.map((r) => `- ${r.id}: ${r.title}`).join('\n');
+  const parts = docs.map(
+    (d) => `<<<DOCUMENT path="${d.path}" id="${d.id ?? ''}">>>\n${d.source}\n<<<END DOCUMENT>>>`,
+  );
+  return [
+    'Ты — ревьюер требований. Проверь КАЖДЫЙ документ ниже по правилам.',
+    'Верни строго JSON: {"documents": [{"path": "...", "findings": [...]}]} — путь ровно как в разделителе документа.',
+    'Для каждой находки укажи evidenceQuote — дословную подстроку именно этого документа; при возможности replacement — предлагаемую замену.',
+    'Не выдумывай факты. Если в документе замечаний нет, верни для него пустой findings.',
+    '',
+    'Правила:',
+    rules,
+    '',
+    ...parts,
+  ].join('\n');
+}
 
 export function buildSemanticPrompt(doc: {
   id?: string | null;

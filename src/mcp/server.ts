@@ -5,6 +5,8 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import fg from 'fast-glob';
 import {
+  BATCH_FINDINGS_JSON_SCHEMA,
+  buildSemanticBatchPrompt,
   buildSemanticPrompt,
   buildWorkspaceIndex,
   CORE_VERSION,
@@ -113,6 +115,38 @@ const TOOLS = [
     },
   },
   {
+    name: 'sa_semantic_start_batch',
+    description:
+      'Шаг 1 пакетной семантики хостом: промпт сразу по нескольким документам (до 10) и batch-схема',
+    inputSchema: {
+      type: 'object',
+      required: ['paths'],
+      properties: {
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Пути документов внутри воркспейса (до 10)',
+        },
+      },
+    },
+  },
+  {
+    name: 'sa_semantic_submit_batch',
+    description:
+      'Шаг 2 пакетной семантики хостом: findings по каждому документу, валидация цитат и общий отчёт воркспейса',
+    inputSchema: {
+      type: 'object',
+      required: ['documents'],
+      properties: {
+        documents: {
+          type: 'array',
+          description: 'Элементы {path, findings} или {content, findings}',
+        },
+        allowErrorSeverity: { type: 'boolean' },
+      },
+    },
+  },
+  {
     name: 'sa_list_rules',
     description: 'Список правил SA-STR-* и SA-SEM-*',
     inputSchema: { type: 'object', properties: {} },
@@ -181,6 +215,79 @@ async function callTool(
         semantic: { accepted: validated.findings.length, dropped: validated.dropped },
         requirementId: parsed.frontmatter?.id ?? null,
       };
+    }
+    case 'sa_semantic_start_batch': {
+      const paths = args.paths;
+      if (
+        !Array.isArray(paths) ||
+        paths.length === 0 ||
+        paths.length > 10 ||
+        paths.some((p) => typeof p !== 'string')
+      ) {
+        throw new Error('paths: массив из 1..10 строковых путей');
+      }
+      const docs = paths.map((p) => resolveDoc(root, { path: p as string }));
+      if (docs.reduce((sum, d) => sum + d.source.length, 0) > 1_000_000) {
+        throw new Error('Суммарный размер документов превышает лимит 1MB');
+      }
+      return {
+        documents: docs.map((d) => ({
+          path: d.path,
+          docHash: createHash('sha256').update(d.source).digest('hex'),
+        })),
+        prompt: buildSemanticBatchPrompt(
+          docs.map((d) => ({
+            id: parseDocument(d.path, d.source).frontmatter?.id ?? null,
+            path: d.path,
+            source: d.source,
+          })),
+        ),
+        outputSchema: BATCH_FINDINGS_JSON_SCHEMA,
+        privacyNote:
+          'sa-kit не отправляет документы в сеть в этом режиме; решает модель вашего MCP-клиента.',
+      };
+    }
+    case 'sa_semantic_submit_batch': {
+      const entries = args.documents;
+      if (!Array.isArray(entries) || entries.length === 0 || entries.length > 10) {
+        throw new Error('documents: массив из 1..10 элементов {path|content, findings}');
+      }
+      const items = entries.map((e) => {
+        if (!e || typeof e !== 'object') throw new Error('Элемент documents должен быть объектом');
+        const entry = e as Record<string, unknown>;
+        return { entry, doc: resolveDoc(root, entry) };
+      });
+      if (items.reduce((sum, i) => sum + i.doc.source.length, 0) > 1_000_000) {
+        throw new Error('Суммарный размер документов превышает лимит 1MB');
+      }
+      let report = runStructural(
+        items.map((i) => ({ path: i.doc.path, source: i.doc.source })),
+        config,
+      );
+      const perDocument: {
+        path: string;
+        requirementId: string | null;
+        accepted: number;
+        dropped: number;
+      }[] = [];
+      for (const { entry, doc } of items) {
+        const validated = validateFindings(entry.findings, doc.source, {
+          allowErrorSeverity: args.allowErrorSeverity === true,
+        });
+        report = mergeDiagnostics(
+          report,
+          doc.path,
+          diagnosticsFromFindings(validated.findings, doc.source),
+          config,
+        );
+        perDocument.push({
+          path: doc.path,
+          requirementId: parseDocument(doc.path, doc.source).frontmatter?.id ?? null,
+          accepted: validated.findings.length,
+          dropped: validated.dropped,
+        });
+      }
+      return { report, perDocument };
     }
     case 'sa_list_rules':
       return {

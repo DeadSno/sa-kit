@@ -48,6 +48,30 @@ export function formatSarif(report: Report): unknown {
       ruleId: d.ruleId,
       level: d.severity === 'error' ? 'error' : d.severity === 'warn' ? 'warning' : 'note',
       message: { text: d.message },
+      ...(d.suggestion
+        ? {
+            fixes: [
+              {
+                artifactChanges: [
+                  {
+                    artifactLocation: { uri: f.path.replace(/\\/g, '/') },
+                    replacements: [
+                      {
+                        deletedRegion: {
+                          startLine: d.range.start.line,
+                          startColumn: d.range.start.column,
+                          endLine: d.range.end.line,
+                          endColumn: d.range.end.column,
+                        },
+                        insertedContent: { text: d.suggestion },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
       locations: [
         {
           physicalLocation: {

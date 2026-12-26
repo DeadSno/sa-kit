@@ -33,6 +33,13 @@
 { "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "sa-kit-mcp"] } } }
 ```
 
+## Пакетная семантика хоста (MCP)
+
+До 10 документов за один проход: `sa_semantic_start_batch {paths}` →
+промпт по всем документам → `sa_semantic_submit_batch {documents: [{path, findings}]}`
+(валидация цитат по каждому документу, общий отчёт). Поле `replacement` в finding
+сохраняется как `suggestion` и попадает в SARIF как `fixes[]`.
+
 ## Baseline и автофиксы (CLI)
 
 ```bash

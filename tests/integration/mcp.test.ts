@@ -95,6 +95,70 @@ describe('MCP handler', () => {
     expect(sem?.severity).toBe('warn');
   });
 
+  it('batch host-flow: start/submit по нескольким документам, replacement сохраняется', async () => {
+    const DOC2 = `---
+id: US-778
+type: user-story
+title: Вторая история
+status: draft
+---
+
+# Вторая история
+
+Как пользователь, я хочу быстрый доступ к отчётам, чтобы экономить время.
+`;
+    const start = await call('tools/call', {
+      name: 'sa_semantic_start_batch',
+      arguments: { paths: [] },
+    });
+    expect(start.result?.isError).toBe(true);
+
+    const submit = await call('tools/call', {
+      name: 'sa_semantic_submit_batch',
+      arguments: {
+        documents: [
+          {
+            path: 'a.md',
+            content: BAD_DOC,
+            findings: [
+              {
+                ruleId: 'SA-SEM-003',
+                severity: 'warn',
+                message: 'Неизмеримо быстро',
+                evidenceQuote: 'должен быстро входить',
+                replacement: 'входит не более чем за 2 секунды',
+              },
+            ],
+          },
+          {
+            path: 'b.md',
+            content: DOC2,
+            findings: [
+              {
+                ruleId: 'SA-SEM-001',
+                severity: 'warn',
+                message: 'фейк',
+                evidenceQuote: 'такого нет',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const payload = submit.result?.structuredContent as {
+      perDocument: { path: string; accepted: number; dropped: number }[];
+      report: { files: { path: string; diagnostics: { ruleId: string; suggestion?: string }[] }[] };
+    };
+    expect(payload.perDocument).toEqual([
+      { path: 'a.md', requirementId: 'US-777', accepted: 1, dropped: 0 },
+      { path: 'b.md', requirementId: 'US-778', accepted: 0, dropped: 1 },
+    ]);
+    const sem = payload.report.files
+      .find((f) => f.path === 'a.md')
+      ?.diagnostics.find((d) => d.ruleId === 'SA-SEM-003');
+    expect(sem?.suggestion).toBe('входит не более чем за 2 секунды');
+  });
+
   it('неизвестный метод → -32601', async () => {
     const res = await call('nope/method');
     expect(res.error?.code).toBe(-32601);

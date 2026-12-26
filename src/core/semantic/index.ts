@@ -6,6 +6,8 @@ import type { Diagnostic, SemanticFinding, Severity } from '../types/index.js';
 import { buildSemanticPrompt, PROMPTS_VERSION } from './prompts.js';
 
 export {
+  BATCH_FINDINGS_JSON_SCHEMA,
+  buildSemanticBatchPrompt,
   buildSemanticPrompt,
   FINDINGS_JSON_SCHEMA,
   PROMPTS_VERSION,
@@ -17,6 +19,7 @@ const FindingSchema = z.object({
   severity: z.enum(['error', 'warn', 'info']),
   message: z.string().min(1),
   evidenceQuote: z.string().min(1),
+  replacement: z.string().optional(),
 });
 
 export interface ValidateResult {
@@ -62,6 +65,7 @@ export function validateFindings(
       severity,
       message: f.message,
       evidenceQuote: f.evidenceQuote,
+      ...(f.replacement ? { replacement: f.replacement } : {}),
     });
   }
   return { findings, dropped };
@@ -81,6 +85,7 @@ export function diagnosticsFromFindings(
       message: f.message,
       range: { start: pos, end: endPos },
       source: 'semantic' as const,
+      ...(f.replacement ? { suggestion: f.replacement } : {}),
     };
   });
 }

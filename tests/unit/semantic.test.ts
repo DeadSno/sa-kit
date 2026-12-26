@@ -37,6 +37,24 @@ describe('validateFindings', () => {
     expect(result.findings[0]?.severity).toBe('warn');
   });
 
+  it('replacement пробрасывается в findings и в suggestion диагностики', () => {
+    const result = validateFindings(
+      [
+        {
+          ruleId: 'SA-SEM-003',
+          severity: 'warn',
+          message: 'Неизмеримо',
+          evidenceQuote: 'работать быстро',
+          replacement: 'отвечать за p95 < 300 мс',
+        },
+      ],
+      SOURCE,
+    );
+    expect(result.findings[0]?.replacement).toBe('отвечать за p95 < 300 мс');
+    const diags = diagnosticsFromFindings(result.findings, SOURCE);
+    expect(diags[0]?.suggestion).toBe('отвечать за p95 < 300 мс');
+  });
+
   it('принимает обёртку {findings: [...]} и режет битые записи', () => {
     const result = validateFindings(
       {

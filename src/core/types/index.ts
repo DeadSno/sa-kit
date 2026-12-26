@@ -22,6 +22,8 @@ export interface Diagnostic {
   message: string;
   range: SourceRange;
   source: DiagnosticSource;
+  /** Предлагаемая замена проблемного фрагмента (от семантической модели). */
+  suggestion?: string;
 }
 
 export interface Frontmatter {
@@ -90,6 +92,8 @@ export interface SemanticFinding {
   severity: Severity;
   message: string;
   evidenceQuote: string;
+  /** Предлагаемая замена для evidenceQuote (необязательно). */
+  replacement?: string;
 }
 
 export interface TraceRef {
