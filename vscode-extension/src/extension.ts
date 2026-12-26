@@ -2,9 +2,12 @@ import * as vscode from 'vscode';
 import {
   applySaKitPreset,
   DEFAULT_CONFIG,
+  findDeclarationLocations,
+  hoverForPosition,
   loadConfig,
   planQuickFixForDiagnostic,
   runStructural,
+  tokenAtLine,
   type Diagnostic,
   type SaKitConfig,
 } from '../../src/core/index.js';
@@ -221,6 +224,97 @@ function provideQuickFixes(
   return actions;
 }
 
+async function collectWorkspaceInputs(
+  current: vscode.TextDocument,
+): Promise<{ path: string; uri: vscode.Uri; source: string }[]> {
+  const uris = await vscode.workspace.findFiles(
+    '**/*.md',
+    '**/{node_modules,.git,dist,coverage}/**',
+    500,
+  );
+  const inputs: { path: string; uri: vscode.Uri; source: string }[] = [];
+  for (const uri of uris) {
+    try {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      if (bytes.byteLength > 512_000) continue;
+      inputs.push({
+        path: vscode.workspace.asRelativePath(uri, false),
+        uri,
+        source: new TextDecoder('utf-8').decode(bytes),
+      });
+    } catch {
+      // пропускаем недоступные файлы
+    }
+  }
+  const rel = vscode.workspace.asRelativePath(current.uri, false);
+  const cur = { path: rel, uri: current.uri, source: current.getText() };
+  const idx = inputs.findIndex((i) => i.path === rel);
+  if (idx >= 0) inputs[idx] = cur;
+  else inputs.push(cur);
+  return inputs;
+}
+
+async function provideDefinition(
+  doc: vscode.TextDocument,
+  position: vscode.Position,
+): Promise<vscode.Location[] | null> {
+  if (!isLintable(doc)) return null;
+  const found = tokenAtLine(doc.lineAt(position.line).text, position.character);
+  if (!found) return null;
+  const inputs = await collectWorkspaceInputs(doc);
+  const decls = findDeclarationLocations(inputs, found.token);
+  if (decls.length === 0) return null;
+  const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
+  return decls.map(
+    (d) =>
+      new vscode.Location(
+        uriByPath.get(d.path) ?? doc.uri,
+        new vscode.Range(d.line, d.character, d.line, d.endCharacter),
+      ),
+  );
+}
+
+async function provideHover(
+  doc: vscode.TextDocument,
+  position: vscode.Position,
+): Promise<vscode.Hover | null> {
+  if (!isLintable(doc)) return null;
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const inputs = await collectWorkspaceInputs(doc);
+  const rel = vscode.workspace.asRelativePath(doc.uri, false);
+  const found = hoverForPosition(inputs, cfg, rel, {
+    line: position.line,
+    character: position.character,
+  });
+  if (!found) return null;
+  const range = new vscode.Range(
+    found.range.line,
+    found.range.character,
+    found.range.line,
+    found.range.endCharacter,
+  );
+  if (found.kind === 'requirement') {
+    const info = found.info;
+    const md = new vscode.MarkdownString(
+      [
+        `**${info.id}**${info.title ? ` — ${info.title}` : ''}`,
+        '',
+        `Тип: ${info.type ?? '?'} · Статус: ${info.status ?? '?'}`,
+        '',
+        `Файл: \`${info.path}\` · Упоминаний: ${info.refs}`,
+      ].join('\n'),
+    );
+    return new vscode.Hover(md, range);
+  }
+  return new vscode.Hover(
+    new vscode.MarkdownString(
+      '**Слово-туман (SA-STR-006)**: замените измеримым критерием, например «p95 < 300 мс» вместо «быстро».',
+    ),
+    range,
+  );
+}
+
 function scheduleLint(doc: vscode.TextDocument): void {
   const key = doc.uri.toString();
   const existing = timers.get(key);
@@ -264,6 +358,11 @@ export function activate(context: vscode.ExtensionContext): void {
       { provideCodeActions: provideQuickFixes },
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
     ),
+    vscode.languages.registerDefinitionProvider(
+      { language: LANGUAGE_ID, scheme: 'file' },
+      { provideDefinition },
+    ),
+    vscode.languages.registerHoverProvider({ language: LANGUAGE_ID, scheme: 'file' }, { provideHover }),
     vscode.commands.registerCommand('saKit.lintFile', () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {

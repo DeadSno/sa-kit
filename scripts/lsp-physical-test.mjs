@@ -153,6 +153,17 @@ try {
     hoverValue.split('\n')[0] ?? '',
   );
 
+  const symId = request('textDocument/documentSymbol', {
+    textDocument: { uri: portfolioUri },
+  });
+  const symResp = await waitFor((m) => m.id === symId, 'documentSymbol result');
+  const symbols = symResp.result ?? [];
+  check(
+    'documentSymbol: H1 US-001 виден в outline',
+    symbols.some((s) => String(s.name).includes('US-001')),
+    `symbols=${symbols.length}`,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);
