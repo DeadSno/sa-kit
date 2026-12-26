@@ -420,7 +420,11 @@ program
     try {
       const loaded = loadConfig(cwd, opts.config as string | undefined);
       config = loaded.config;
-      check('Конфиг', true, loaded.path ?? 'defaults (файл не найден)');
+      check(
+        'Конфиг',
+        true,
+        `${loaded.path ?? 'defaults (файл не найден)'}${loaded.detectedPresets.length > 0 ? ` · авто-пресеты: ${loaded.detectedPresets.join(', ')}` : ''}`,
+      );
       check(
         'Rule-паки и кастомные правила',
         true,

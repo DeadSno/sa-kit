@@ -1,0 +1,354 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "include": {
+      "default": [
+        "spec/**/*.md",
+        "requirements/**/*.md",
+        "docs/requirements/**/*.md"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "exclude": {
+      "default": [
+        "node_modules/**",
+        "dist/**",
+        ".git/**",
+        "coverage/**",
+        ".sa-kit/**"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dictionaries": {
+      "default": {
+        "languages": [
+          "ru",
+          "en"
+        ],
+        "extra": [],
+        "allow": [],
+        "stemmed": true
+      },
+      "type": "object",
+      "properties": {
+        "languages": {
+          "default": [
+            "ru",
+            "en"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ]
+          }
+        },
+        "extra": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allow": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stemmed": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "languages",
+        "extra",
+        "allow",
+        "stemmed"
+      ],
+      "additionalProperties": false
+    },
+    "ids": {
+      "default": {
+        "patterns": {},
+        "pathConvention": false
+      },
+      "type": "object",
+      "properties": {
+        "patterns": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "pathConvention": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "patterns",
+        "pathConvention"
+      ],
+      "additionalProperties": false
+    },
+    "rules": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "error",
+          "warn",
+          "info",
+          "off"
+        ]
+      }
+    },
+    "thresholds": {
+      "default": {
+        "failUnder": 70
+      },
+      "type": "object",
+      "properties": {
+        "failUnder": {
+          "default": 70,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "failUnder"
+      ],
+      "additionalProperties": false
+    },
+    "semantic": {
+      "default": {
+        "mode": "off",
+        "provider": "openai-compatible",
+        "apiKeyEnv": "SA_KIT_LLM_API_KEY",
+        "args": [],
+        "timeoutMs": 60000
+      },
+      "type": "object",
+      "properties": {
+        "mode": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "host",
+            "direct",
+            "agent"
+          ]
+        },
+        "provider": {
+          "default": "openai-compatible",
+          "type": "string",
+          "enum": [
+            "openai-compatible",
+            "anthropic"
+          ]
+        },
+        "baseUrl": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "apiKeyEnv": {
+          "default": "SA_KIT_LLM_API_KEY",
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeoutMs": {
+          "default": 60000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "mode",
+        "provider",
+        "apiKeyEnv",
+        "args",
+        "timeoutMs"
+      ],
+      "additionalProperties": false
+    },
+    "privacy": {
+      "default": "local-only",
+      "type": "string",
+      "enum": [
+        "local-only",
+        "standard"
+      ]
+    },
+    "cache": {
+      "default": {
+        "enabled": true,
+        "dir": ".sa-kit/cache"
+      },
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "dir": {
+          "default": ".sa-kit/cache",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "collections": {
+      "default": {
+        "enabled": false
+      },
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "presets": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "zooticket",
+          "speckit",
+          "openspec",
+          "gost"
+        ]
+      }
+    },
+    "customRules": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^SA-CUS-\\d{3}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "default": "pattern",
+            "type": "string",
+            "enum": [
+              "pattern",
+              "required-heading"
+            ]
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "default": "warn",
+            "type": "string",
+            "enum": [
+              "error",
+              "warn",
+              "info"
+            ]
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "user-story",
+                "use-case",
+                "prd",
+                "nfr"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "pattern",
+          "message",
+          "severity"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "packs": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "include",
+    "exclude",
+    "dictionaries",
+    "ids",
+    "rules",
+    "thresholds",
+    "semantic",
+    "privacy",
+    "cache",
+    "collections",
+    "presets",
+    "customRules",
+    "packs"
+  ],
+  "additionalProperties": false
+}

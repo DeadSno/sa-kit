@@ -1,4 +1,13 @@
-import { DEFAULT_CONFIG, parseConfig } from '../../src/core/config/index.js';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  configToJsonSchema,
+  DEFAULT_CONFIG,
+  detectPresets,
+  loadConfig,
+  parseConfig,
+} from '../../src/core/config/index.js';
 
 describe('config', () => {
   it('дефолты: failUnder 70, privacy local-only, semantic off', () => {
@@ -16,5 +25,33 @@ describe('config', () => {
     const cfg = parseConfig({ semantic: { mode: 'direct', model: 'deepseek-chat' } }, 'x.json');
     expect(cfg.semantic.mode).toBe('direct');
     expect(cfg.semantic.timeoutMs).toBe(60000);
+  });
+});
+
+describe('auto-detect presets + schema', () => {
+  it('detectPresets распознаёт .specify, openspec/ и zooticket-раскладку', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-detect-'));
+    expect(detectPresets(root)).toEqual([]);
+    mkdirSync(join(root, '.specify'), { recursive: true });
+    mkdirSync(join(root, 'openspec'), { recursive: true });
+    mkdirSync(join(root, 'zooticket', 'docs', '01-requirements'), { recursive: true });
+    expect(detectPresets(root)).toEqual(['speckit', 'openspec', 'zooticket']);
+  });
+
+  it('loadConfig применяет авто-детект при пустых presets', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-detect2-'));
+    mkdirSync(join(root, 'openspec'), { recursive: true });
+    writeFileSync(join(root, 'sa-kit.config.json'), '{}', 'utf8');
+    const loaded = loadConfig(root);
+    expect(loaded.detectedPresets).toEqual(['openspec']);
+    expect(loaded.config.collections.enabled).toBe(true);
+    expect(loaded.config.rules['SA-STR-001']).toBe('off');
+  });
+
+  it('committed schema равна сгенерированной из Zod', () => {
+    const committed = JSON.parse(
+      readFileSync(join(process.cwd(), 'schemas', 'sa-kit.schema.json'), 'utf8'),
+    ) as unknown;
+    expect(committed).toEqual(configToJsonSchema());
   });
 });

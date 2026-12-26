@@ -228,6 +228,16 @@ function withPresets(config: SaKitConfig): SaKitConfig {
   return out;
 }
 
+/** Автоопределение пресетов по раскладке проекта (когда в конфиге presets пуст). */
+export function detectPresets(dir: string): SaKitPreset[] {
+  const has = (p: string): boolean => existsSync(join(dir, p));
+  const out: SaKitPreset[] = [];
+  if (has('.specify')) out.push('speckit');
+  if (has('openspec')) out.push('openspec');
+  if (has(join('zooticket', 'docs', '01-requirements'))) out.push('zooticket');
+  return out;
+}
+
 export function findConfigFile(startDir: string): string | null {
   let dir = startDir;
   for (;;) {
@@ -253,9 +263,14 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
 export function loadConfig(
   cwd: string,
   explicitPath?: string,
-): { config: SaKitConfig; path: string | null } {
+): { config: SaKitConfig; path: string | null; detectedPresets: SaKitPreset[] } {
   const path = explicitPath ?? findConfigFile(cwd);
-  if (!path) return { config: applyEnvOverrides(DEFAULT_CONFIG), path: null };
+  if (!path) {
+    const detectedPresets = detectPresets(cwd);
+    const base = structuredClone(DEFAULT_CONFIG);
+    base.presets = [...detectedPresets];
+    return { config: applyEnvOverrides(withPresets(base)), path: null, detectedPresets };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -267,7 +282,9 @@ export function loadConfig(
   const parsed = parseConfig(raw, path);
   validateCustomRules(parsed.customRules, path);
   const withPacks = loadPacksIntoConfig(parsed, dirname(path));
-  return { config: applyEnvOverrides(withPresets(withPacks)), path };
+  const detectedPresets = parsed.presets.length === 0 ? detectPresets(dirname(path)) : [];
+  if (detectedPresets.length > 0) withPacks.presets = [...detectedPresets];
+  return { config: applyEnvOverrides(withPresets(withPacks)), path, detectedPresets };
 }
 
 export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {
