@@ -511,6 +511,8 @@ export const RULES: RuleDef[] = [
   },
 ];
 
+export { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from './dictionaries.js';
+
 export function listRuleDefinitions(): { id: string; title: string; defaultSeverity: Severity }[] {
   return RULES.map((r) => ({ id: r.id, title: r.title, defaultSeverity: r.defaultSeverity }));
 }

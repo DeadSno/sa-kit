@@ -129,6 +129,30 @@ try {
   const locations = refResp.result ?? [];
   check('references: US-001 находится в ≥2 местах', locations.length >= 2, `locations=${locations.length}`);
 
+  const defId = request('textDocument/definition', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+  });
+  const defResp = await waitFor((m) => m.id === defId, 'definition result');
+  const defLocations = defResp.result ?? [];
+  check(
+    'definition: US-001 разрешается в объявление',
+    defLocations.some((l) => String(l.uri).includes('US-001-timeslot')),
+    `locations=${defLocations.length}`,
+  );
+
+  const hoverId = request('textDocument/hover', {
+    textDocument: { uri: portfolioUri },
+    position: { line: 10, character: 4 },
+  });
+  const hoverResp = await waitFor((m) => m.id === hoverId, 'hover result');
+  const hoverValue = hoverResp.result?.contents?.value ?? '';
+  check(
+    'hover: карточка требования с названием и статусом',
+    hoverValue.includes('US-001') && hoverValue.includes('Выбор временного слота'),
+    hoverValue.split('\n')[0] ?? '',
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);
