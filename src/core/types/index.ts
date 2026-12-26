@@ -1,6 +1,6 @@
 import type { Root } from 'mdast';
 
-export const CORE_VERSION = '0.0.2';
+export const CORE_VERSION = '0.0.1';
 
 export type Severity = 'error' | 'warn' | 'info';
 export type DiagnosticSource = 'structural' | 'semantic' | 'trace';
