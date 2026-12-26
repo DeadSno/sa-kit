@@ -1,7 +1,7 @@
 import type { SaKitConfig } from '../config/index.js';
 import { TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument } from '../parser/index.js';
-import type { Frontmatter, ParsedDocument } from '../types/index.js';
+import type { Diagnostic, Frontmatter, ParsedDocument } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
 
 export interface FixResult {
@@ -88,7 +88,18 @@ function appendSection(source: string, heading: string, body: string): string {
  * Детерминированные авто-фиксы (--fix): недостающие поля frontmatter (с генерацией
  * следующего свободного ID), скелет триады истории, разделы критериев и негативного сценария.
  */
-export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] {
+export interface PlanFixesOptions {
+  /** Применять только фикс одного правила (для editor quick-fix). */
+  onlyRule?: string;
+}
+
+export function planFixes(
+  files: InputFile[],
+  config: SaKitConfig,
+  opts: PlanFixesOptions = {},
+): FixResult[] {
+  const only = opts.onlyRule;
+  const stepEnabled = (rules: string[]): boolean => !only || rules.includes(only);
   const off = (ruleId: string): boolean => config.rules[ruleId] === 'off';
   const usedIds = new Set<string>();
   for (const f of files) {
@@ -105,7 +116,7 @@ export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] 
     let source = file.source;
 
     const fmFix =
-      off('SA-STR-001') && off('SA-STR-004')
+      (off('SA-STR-001') && off('SA-STR-004')) || !stepEnabled(['SA-STR-001', 'SA-STR-004'])
         ? { source, changed: false }
         : fixFrontmatter({ path: file.path, source }, usedIds);
     if (fmFix.changed) {
@@ -118,7 +129,7 @@ export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] 
     const isUserStory = doc.frontmatter?.type === 'user-story';
     const hasTriad =
       /(как|as)\s+[^.]{0,120}?(хочу|want)/iu.test(text) && /(чтобы|so that)/iu.test(text);
-    if (isUserStory && !hasTriad && !off('SA-STR-005')) {
+    if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');
       doc = parseDocument(file.path, source);
@@ -127,7 +138,7 @@ export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] 
     const hasAc = doc.headings.some((h) =>
       /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
     );
-    if (!hasAc && !off('SA-STR-007')) {
+    if (!hasAc && !off('SA-STR-007') && stepEnabled(['SA-STR-007', 'SA-STR-008'])) {
       source = appendSection(source, '## Критерии приёмки', '- AC1:');
       applied.push('SA-STR-007', 'SA-STR-008');
       doc = parseDocument(file.path, source);
@@ -138,7 +149,7 @@ export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] 
       /(негативн|ошибк|исключ|сбо|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure)/i.test(
         haystack,
       );
-    if (!hasNegative && !off('SA-STR-009')) {
+    if (!hasNegative && !off('SA-STR-009') && stepEnabled(['SA-STR-009'])) {
       source = appendSection(
         source,
         '## Негативный сценарий',
@@ -149,4 +160,63 @@ export function planFixes(files: InputFile[], config: SaKitConfig): FixResult[] 
 
     return { path: file.path, source, changed: source !== file.source, appliedRules: applied };
   });
+}
+
+export interface QuickFixPlan {
+  ruleId: string;
+  title: string;
+  newSource: string;
+}
+
+const QUICKFIX_TITLES: Record<string, string> = {
+  'SA-STR-001': 'SA-Kit: добавить недостающие поля frontmatter',
+  'SA-STR-004': 'SA-Kit: добавить недостающие поля frontmatter',
+  'SA-STR-005': 'SA-Kit: вставить скелет триады истории',
+  'SA-STR-007': 'SA-Kit: добавить раздел критериев приёмки',
+  'SA-STR-008': 'SA-Kit: добавить раздел критериев приёмки',
+  'SA-STR-009': 'SA-Kit: добавить раздел негативного сценария',
+};
+
+function replaceRangeText(source: string, range: Diagnostic['range'], replacement: string): string {
+  const lines = source.split('\n');
+  const offsetOf = (line: number, column: number): number => {
+    let offset = 0;
+    for (let i = 0; i < Math.min(line - 1, lines.length); i++) {
+      offset += (lines[i]?.length ?? 0) + 1;
+    }
+    return offset + Math.max(0, column - 1);
+  };
+  const start = offsetOf(range.start.line, range.start.column);
+  const end = offsetOf(range.end.line, range.end.column);
+  return source.slice(0, start) + replacement + source.slice(end);
+}
+
+/**
+ * План быстрого исправления одной диагностики для редакторов:
+ * suggestion семантики применяется точечно, структурные правила — через planFixes(onlyRule).
+ */
+export function planQuickFixForDiagnostic(
+  file: InputFile,
+  config: SaKitConfig,
+  diagnostic: Diagnostic,
+): QuickFixPlan | null {
+  if (diagnostic.suggestion) {
+    return {
+      ruleId: diagnostic.ruleId,
+      title: 'SA-Kit: применить предложенную замену',
+      newSource: replaceRangeText(file.source, diagnostic.range, diagnostic.suggestion),
+    };
+  }
+  const [fixed] = planFixes([file], config, { onlyRule: diagnostic.ruleId });
+  if (!fixed?.changed) return null;
+  const relevant =
+    diagnostic.ruleId === 'SA-STR-001' || diagnostic.ruleId === 'SA-STR-004'
+      ? fixed.appliedRules.some((r) => r === 'SA-STR-001' || r === 'SA-STR-004')
+      : fixed.appliedRules.includes(diagnostic.ruleId);
+  if (!relevant) return null;
+  return {
+    ruleId: diagnostic.ruleId,
+    title: QUICKFIX_TITLES[diagnostic.ruleId] ?? 'SA-Kit: исправить',
+    newSource: fixed.source,
+  };
 }
