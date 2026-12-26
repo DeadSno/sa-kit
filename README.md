@@ -58,6 +58,7 @@ Baseline (`--baseline-update` / `--baseline`) фиксирует текущие 
 сценария. GitHub Action с SARIF-аннотациями — в [`action/`](action/README.md);
 пресеты `speckit`/`openspec` и `init --target` — для spec-driven пайплайнов
 (см. [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+Цифры прогонов на живых корпусах ZooTicket и теории — [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
 ## Разработка
 
