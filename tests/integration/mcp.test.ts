@@ -1,11 +1,5 @@
-import { createMcpHandler } from '../../src/mcp/server.js';
-
-interface RpcResponse {
-  jsonrpc: string;
-  id?: number | string;
-  result?: Record<string, unknown>;
-  error?: { code: number; message: string };
-}
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { createServer } from '../../src/mcp/server.js';
 
 const BAD_DOC = `---
 id: US-777
@@ -19,84 +13,7 @@ status: draft
 Пользователь должен быстро входить.
 `;
 
-describe('MCP handler', () => {
-  const handler = createMcpHandler({ rootDir: process.cwd() });
-  const call = async (method: string, params?: Record<string, unknown>): Promise<RpcResponse> =>
-    (await handler.handleMessage({ jsonrpc: '2.0', id: 1, method, params })) as RpcResponse;
-
-  it('initialize отвечает протоколом и serverInfo', async () => {
-    const res = await call('initialize', { protocolVersion: '2025-03-26' });
-    expect(res.result?.protocolVersion).toBe('2025-03-26');
-    expect(((res.result?.serverInfo ?? {}) as { name: string }).name).toBe('sa-kit');
-  });
-
-  it('tools/list содержит все инструменты', async () => {
-    const res = await call('tools/list');
-    const names = ((res.result?.tools ?? []) as { name: string }[]).map((t) => t.name);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        'sa_lint_structural',
-        'sa_semantic_start',
-        'sa_semantic_submit',
-        'sa_list_rules',
-        'sa_trace_requirements',
-        'sa_init_template',
-      ]),
-    );
-  });
-
-  it('sa_lint_structural по content находит проблемы плохого документа', async () => {
-    const res = await call('tools/call', {
-      name: 'sa_lint_structural',
-      arguments: { content: BAD_DOC },
-    });
-    const structured = res.result?.structuredContent as {
-      exitCode: number;
-      summary: { errors: number };
-    };
-    expect(structured.exitCode).toBe(1);
-  });
-
-  it('host-flow: start → submit валидирует цитаты и мержит отчёт', async () => {
-    const start = await call('tools/call', {
-      name: 'sa_semantic_start',
-      arguments: { content: BAD_DOC },
-    });
-    const startPayload = start.result?.structuredContent as { prompt: string; docHash: string };
-    expect(startPayload.prompt).toContain('SA-SEM-003');
-    expect(startPayload.docHash).toHaveLength(64);
-
-    const submit = await call('tools/call', {
-      name: 'sa_semantic_submit',
-      arguments: {
-        content: BAD_DOC,
-        findings: [
-          {
-            ruleId: 'SA-SEM-003',
-            severity: 'error',
-            message: '«быстро» неизмеримо',
-            evidenceQuote: 'должен быстро входить',
-          },
-          {
-            ruleId: 'SA-SEM-001',
-            severity: 'warn',
-            message: 'фейк',
-            evidenceQuote: 'этого нет в тексте',
-          },
-        ],
-      },
-    });
-    const payload = submit.result?.structuredContent as {
-      semantic: { accepted: number; dropped: number };
-      report: { files: { diagnostics: { ruleId: string; severity: string }[] }[] };
-    };
-    expect(payload.semantic).toEqual({ accepted: 1, dropped: 1 });
-    const sem = payload.report.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-SEM-003');
-    expect(sem?.severity).toBe('warn');
-  });
-
-  it('batch host-flow: start/submit по нескольким документам, replacement сохраняется', async () => {
-    const DOC2 = `---
+const DOC2 = `---
 id: US-778
 type: user-story
 title: Вторая история
@@ -107,13 +24,103 @@ status: draft
 
 Как пользователь, я хочу быстрый доступ к отчётам, чтобы экономить время.
 `;
-    const start = await call('tools/call', {
+
+function structured(result: unknown): Record<string, unknown> {
+  return (result as { structuredContent: Record<string, unknown> }).structuredContent;
+}
+
+describe('MCP server (official SDK v2, in-memory transport)', () => {
+  let client: Client;
+  let server: ReturnType<typeof createServer>;
+
+  beforeAll(async () => {
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    server = createServer({ rootDir: process.cwd() });
+    await server.connect(serverTransport);
+    client = new Client({ name: 'sa-kit-test', version: '0.0.1' });
+    await client.connect(clientTransport);
+  });
+
+  afterAll(async () => {
+    await client.close();
+    await server.close();
+  });
+
+  it('tools/list содержит все инструменты', async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'sa_lint_structural',
+        'sa_semantic_start',
+        'sa_semantic_submit',
+        'sa_semantic_start_batch',
+        'sa_semantic_submit_batch',
+        'sa_list_rules',
+        'sa_trace_requirements',
+        'sa_init_template',
+      ]),
+    );
+  });
+
+  it('sa_lint_structural по content находит проблемы плохого документа', async () => {
+    const result = await client.callTool({
+      name: 'sa_lint_structural',
+      arguments: { content: BAD_DOC },
+    });
+    expect(structured(result).exitCode).toBe(1);
+  });
+
+  it('host-flow: start → submit валидирует цитаты, replacement становится suggestion', async () => {
+    const start = await client.callTool({
+      name: 'sa_semantic_start',
+      arguments: { content: BAD_DOC },
+    });
+    const startPayload = structured(start);
+    expect(String(startPayload.prompt)).toContain('SA-SEM-003');
+    expect(String(startPayload.docHash)).toHaveLength(64);
+
+    const submit = await client.callTool({
+      name: 'sa_semantic_submit',
+      arguments: {
+        content: BAD_DOC,
+        findings: [
+          {
+            ruleId: 'SA-SEM-003',
+            severity: 'error',
+            message: '«быстро» неизмеримо',
+            evidenceQuote: 'должен быстро входить',
+            replacement: 'входит не более чем за 2 секунды',
+          },
+          {
+            ruleId: 'SA-SEM-001',
+            severity: 'warn',
+            message: 'фейк',
+            evidenceQuote: 'этого нет в тексте',
+          },
+        ],
+      },
+    });
+    const payload = structured(submit) as unknown as {
+      semantic: { accepted: number; dropped: number };
+      report: {
+        files: { diagnostics: { ruleId: string; severity: string; suggestion?: string }[] }[];
+      };
+    };
+    expect(payload.semantic).toEqual({ accepted: 1, dropped: 1 });
+    const sem = payload.report.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-SEM-003');
+    expect(sem?.severity).toBe('warn');
+    expect(sem?.suggestion).toBe('входит не более чем за 2 секунды');
+  });
+
+  it('batch: пустой paths отклоняется валидацией SDK, submit работает по документам', async () => {
+    const badStart = await client.callTool({
       name: 'sa_semantic_start_batch',
       arguments: { paths: [] },
     });
-    expect(start.result?.isError).toBe(true);
+    expect(badStart.isError).toBe(true);
 
-    const submit = await call('tools/call', {
+    const submit = await client.callTool({
       name: 'sa_semantic_submit_batch',
       arguments: {
         documents: [
@@ -145,22 +152,31 @@ status: draft
         ],
       },
     });
-    const payload = submit.result?.structuredContent as {
-      perDocument: { path: string; accepted: number; dropped: number }[];
-      report: { files: { path: string; diagnostics: { ruleId: string; suggestion?: string }[] }[] };
-    };
+    const payload = structured(submit);
     expect(payload.perDocument).toEqual([
       { path: 'a.md', requirementId: 'US-777', accepted: 1, dropped: 0 },
       { path: 'b.md', requirementId: 'US-778', accepted: 0, dropped: 1 },
     ]);
-    const sem = payload.report.files
-      .find((f) => f.path === 'a.md')
-      ?.diagnostics.find((d) => d.ruleId === 'SA-SEM-003');
-    expect(sem?.suggestion).toBe('входит не более чем за 2 секунды');
   });
 
-  it('неизвестный метод → -32601', async () => {
-    const res = await call('nope/method');
-    expect(res.error?.code).toBe(-32601);
+  it('resources/list + read, prompts/get', async () => {
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toContain('sa-kit://rules');
+
+    const read = await client.readResource({ uri: 'sa-kit://rules' });
+    const first = read.contents[0] as { text?: string };
+    const parsed = JSON.parse(first.text ?? '{}') as { structural: unknown[] };
+    expect(parsed.structural.length).toBeGreaterThan(10);
+
+    const prompt = await client.getPrompt({
+      name: 'review-requirement',
+      arguments: { content: BAD_DOC },
+    });
+    const firstMessage = prompt.messages[0] as { content: { text?: string } };
+    expect(firstMessage.content.text).toContain('SA-SEM-003');
+  });
+
+  it('неизвестный инструмент отклоняется', async () => {
+    await expect(client.callTool({ name: 'sa_nope', arguments: {} })).rejects.toThrow();
   });
 });

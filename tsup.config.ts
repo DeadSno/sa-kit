@@ -23,6 +23,7 @@ export default defineConfig([
     clean: false,
     target: 'node22',
     outDir: 'dist',
+    external: ['@modelcontextprotocol/server', '@modelcontextprotocol/server/*'],
     banner: { js: '#!/usr/bin/env node' },
   },
 ]);

@@ -1,6 +1,7 @@
 /**
- * MCP-адаптер прототипа: собственный stdio JSON-RPC (initialize/tools/prompts/resources).
- * Единственная точка замены на официальный SDK (@modelcontextprotocol/server) без правок в core:
- * handleMessage принимает/отдаёт JSON-RPC сообщения, транспортный цикл — в startStdio.
+ * MCP-слой на официальном SDK v2 (@modelcontextprotocol/server):
+ * server.ts — регистрация tools/prompts/resources и stdio-транспорт,
+ * tools.ts — чистая логика инструментов поверх core (без транспорта).
  */
-export { createMcpHandler, type McpDeps, startStdio } from './server.js';
+export { createServer, type McpDeps, startStdio } from './server.js';
+export { callTool, getPromptMessages, readResourceContent } from './tools.js';

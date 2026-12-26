@@ -35,12 +35,13 @@ ID правил не переиспользуются.
 ## MCP
 
 Фабрика `createServer(deps)` без side effects при импорте; отдельный bin `sa-kit-mcp`.
-Инструменты: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_list_rules`,
+Инструменты: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`,
+`sa_semantic_start_batch`, `sa_semantic_submit_batch`, `sa_list_rules`,
 `sa_trace_requirements`, `sa_init_template`. Prompts: `review-requirement`.
 Resources: `sa-kit://rules`, `sa-kit://templates/{type}`, `sa-kit://config/schema`.
 Read-only, пути ограничены корнем воркспейса, логи только в stderr.
-Реализация прототипа — собственный stdio JSON-RPC адаптер (`src/mcp/adapter.ts`) как точка
-замены на официальный SDK без правки core.
+Транспорт — официальный SDK v2 (`@modelcontextprotocol/server`, `src/mcp/server.ts`):
+регистрация tools/prompts/resources с Zod-схемами; чистая логика — в `src/mcp/tools.ts`.
 
 ## Приватность
 
