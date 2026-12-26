@@ -5,6 +5,25 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход 5 (P1-10, P1-14, P1-17, P2-1, P2-2, P2-11, P2-13.3)
+
+- **P1-10**: LSP rename обновляет упоминания ID в коде/тестах через `findCodeReferences`
+  (точные позиции), трассировка не рвётся.
+- **P1-14**: трейсер сбрасывает `currentTest` по деденту/закрывающей скобке, поддерживает
+  `test.skip`/`it.each`, фильтрует `TC-` из orphans, per-TC атрибуция только по секциям,
+  JUnit с одинарными кавычками, `>` в значениях и XML-entities (+ `message` атрибут).
+- **P1-17**: `init` берёт следующий свободный ID из корпуса (включая уже созданные шаблоны
+  вне `include`); `templates/*.md` генерируются из TS (`scripts/sync-templates.mjs` + тест синхронности + CI-гейт).
+- **P2-1**: единый источник severity — `diag()` берёт `RuleDef.defaultSeverity` (override — только для кастомных правил и severity-настроек конфига); тест синхронности с `listRuleDefinitions()`.
+- **P2-2**: кэш скомпилированных regex в правилах (`cachedRegExp`, константы 005/012/017/020),
+  переиспользуемые `RegExp` вынесены из циклов по строкам в navigation и tracer.
+- **P2-11**: версии `0.0.2` в ARCHITECTURE/BENCHMARK, ADR-5 `\d{2,6}`, ссылки на `src/core/rules/dictionaries.ts`, уточнён README про два режима VS Code.
+- **P2-13.3**: после `--fix-semantic` CLI перечитывает изменённые файлы и пересчитывает
+  структурный отчёт перед мерджем семантики — отчёт больше не stale.
+
+Проверено: 133 unit/integration теста, typecheck/lint/build, физические `cli` (init ×2, stale),
+`lsp` (rename в .ts), `action`/`semantic`/`mcp-http`, sync-templates без диффа.
+
 ### Проход 4 (P1-9, P1-12, P1-13, P1-15, P1-18, P1-21)
 
 Проверено: unit-тесты `navigation`, `lsp`, `tests/integration/mcp.test.ts`;

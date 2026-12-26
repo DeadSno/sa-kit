@@ -67,10 +67,14 @@ regex-паттерны по тексту и обязательные разде�
 
 ## LSP
 
-`sa-kit-lsp` — language server для любых LSP-клиентов (VS Code через расширение выше,
-Neovim, Helix, Zed): diagnostics SA-STR-*, QuickFix-исправления, definition,
-hover-карточки, folding по разделам, references и rename ID по всему корпусу. Конфиг — `sa-kit.config.json` папки проекта; пресет/режим коллекций
-можно передать в `initializationOptions` (`preset`, `collections`, `failUnder`).
+`sa-kit-lsp` — language server для любых LSP-клиентов (Neovim, Helix, Zed и др.):
+diagnostics SA-STR-*, QuickFix-исправления, definition, hover-карточки, folding по разделам,
+references и rename ID по всему корпусу (включая упоминания в коде и тестах). Конфиг —
+`sa-kit.config.json` папки проекта; пресет/режим коллекций можно передать в
+`initializationOptions` (`preset`, `collections`; `failUnder` в LSP не влияет на exit-код).
+Для VS Code доступны два независимых режима: встроенное расширение `vscode-extension/`
+(работает in-process при наличии `sa-kit.config.json`) и подключение `sa-kit-lsp` через
+LSP-клиент.
 
 ## Разработка
 

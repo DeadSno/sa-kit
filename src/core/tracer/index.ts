@@ -48,17 +48,40 @@ export interface JUnitCase {
   line: number;
 }
 
+function decodeXmlEntities(s: string): string {
+  const named: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+  };
+  return s.replaceAll(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, code: string) => {
+    if (code.startsWith('#x') || code.startsWith('#X')) {
+      return String.fromCodePoint(Number.parseInt(code.slice(2), 16));
+    }
+    if (code.startsWith('#')) return String.fromCodePoint(Number.parseInt(code.slice(1), 10));
+    return named[code] ?? whole;
+  });
+}
+
 export function parseJUnitXml(source: string): JUnitCase[] {
   const cases: JUnitCase[] = [];
-  const re = /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
+  // Допускаем как двойные, так и одинарные кавычки; '>' внутри значений атрибутов
+  // не завершает тег (закрывающий > ищется вне кавычек).
+  const re = /<testcase\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
   for (const m of source.matchAll(re)) {
     const attrs = new Map<string, string>();
-    for (const a of (m[1] ?? '').matchAll(/([\w.-]+)="([^"]*)"/g)) {
-      if (a[1] && a[2] !== undefined) attrs.set(a[1], a[2]);
+    for (const a of (m[1] ?? '').matchAll(/([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      if (a[1]) attrs.set(a[1], decodeXmlEntities(a[2] ?? a[3] ?? ''));
     }
     const name = attrs.get('name') ?? '(unnamed)';
     const classname = attrs.get('classname');
-    const body = (m[2] ?? '').replace(/<[^>]+>/g, ' ');
+    const inner = m[2] ?? '';
+    const attrText = [...inner.matchAll(/\bmessage\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
+      .map((a) => decodeXmlEntities(a[1] ?? a[2] ?? ''))
+      .join(' ');
+    const body = `${decodeXmlEntities(inner.replace(/<[^>]+>/g, ' '))} ${attrText}`;
     cases.push({
       testName: classname ? `${classname}.${name}` : name,
       text: `${classname ?? ''} ${name} ${body}`,
@@ -71,25 +94,49 @@ export function parseJUnitXml(source: string): JUnitCase[] {
 interface ScanState {
   currentTest?: string;
   pendingAnnotation: boolean;
+  indent?: number;
 }
 
 function detectTestName(line: string, ext: string, state: ScanState): string | undefined {
+  const indent = line.match(/^\s*/)?.[0].length ?? 0;
+  // Дedenт / закрывающая скобка / новый блок на том же уровне завершают текущий тест.
+  if (
+    state.currentTest &&
+    state.indent !== undefined &&
+    (indent < state.indent || (/^\s*[}\])]\s*$/.test(line) && indent <= state.indent))
+  ) {
+    state.currentTest = undefined;
+  }
+  if (line.trim() !== '') state.indent = indent;
+
   if (ext === '.py') {
     const m = line.match(/^\s*(?:async\s+)?def\s+(test_\w+)\s*\(/);
-    if (m?.[1]) state.currentTest = m[1];
+    if (m?.[1]) {
+      state.currentTest = m[1];
+      state.indent = indent;
+    }
   } else if (['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) {
-    const m = line.match(/\b(?:test|it)\s*\(\s*(['"`])((?:(?!\1).){1,120})\1/);
-    if (m?.[2]) state.currentTest = m[2];
+    const m = line.match(
+      /\b(?:test|it)(?:\.skip|\.only|\.todo)?(?:\.each\s*\(\s*\[?[\s\S]*?\]?\s*\))?\s*\(\s*(['"`])((?:(?!\1).){1,120})\1/,
+    );
+    if (m?.[2]) {
+      state.currentTest = m[2];
+      state.indent = indent;
+    }
   } else if (ext === '.java' || ext === '.cs') {
     if (line.includes('@Test') || line.includes('[Test')) state.pendingAnnotation = true;
     const m = line.match(/^\s*(?:public\s+)?(?:static\s+)?void\s+(\w+)\s*\(/);
     if (m?.[1] && (state.pendingAnnotation || m[1].startsWith('test'))) {
       state.currentTest = m[1];
+      state.indent = indent;
     }
     if (m) state.pendingAnnotation = false;
   } else if (ext === '.go') {
     const m = line.match(/^\s*func\s+(Test\w+)\s*\(/);
-    if (m?.[1]) state.currentTest = m[1];
+    if (m?.[1]) {
+      state.currentTest = m[1];
+      state.indent = indent;
+    }
   }
   return state.currentTest;
 }
@@ -104,13 +151,14 @@ function scanMdTestDoc(
   const docLevel = new Map<string, number>();
   const pending: { id: string; ref: TraceRef }[] = [];
   let currentTc: string | undefined;
+  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
   lines.forEach((line, i) => {
     const hm = line.match(/^#{1,6}\s+(TC-\d{2,6})\b/);
     if (hm?.[1]) {
       currentTc = hm[1];
       if (!tcHeadings.includes(currentTc)) tcHeadings.push(currentTc);
     }
-    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+    re.lastIndex = 0;
     for (const m of line.matchAll(re)) {
       const base = baseId(m[0]);
       if (base.startsWith('TC-')) continue;
@@ -124,9 +172,60 @@ function scanMdTestDoc(
   // Markdown без TC-разделов — не тест-кейсы: упоминания ID в прозе покрытием не считаем.
   if (tcHeadings.length === 0) return;
   for (const p of pending) addRef(p.id, p.ref);
-  for (const [base, line] of docLevel) {
-    for (const tc of tcHeadings) addRef(base, { file: rel, line, testName: tc });
+  // Упоминания в шапке документа относятся к документу, а не к каждому TC сразу.
+  for (const [base, line] of docLevel) addRef(base, { file: rel, line });
+}
+
+export interface CodeRefLocation {
+  file: string;
+  line: number;
+  character: number;
+  endCharacter: number;
+  token: string;
+}
+
+/** Точные позиции упоминаний ID в коде (для предупреждения/обновления при rename, P1-10). */
+export async function findCodeReferences(
+  rootDir: string,
+  token: string,
+  exclude: string[] = [],
+): Promise<CodeRefLocation[]> {
+  const targetBase = baseId(token);
+  if (targetBase.startsWith('TC-')) return [];
+  const files = await fg('**/*', {
+    cwd: rootDir,
+    onlyFiles: true,
+    ignore: ['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**', ...exclude],
+    followSymbolicLinks: false,
+  });
+  const out: CodeRefLocation[] = [];
+  for (const rel of files) {
+    const dot = rel.lastIndexOf('.');
+    if (dot < 0 || !CODE_EXTENSIONS.has(rel.slice(dot).toLowerCase())) continue;
+    const abs = join(rootDir, rel);
+    try {
+      const st = await stat(abs);
+      if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
+      const text = await readFile(abs, 'utf8');
+      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      text.split('\n').forEach((line, lineIdx) => {
+        re.lastIndex = 0;
+        for (const m of line.matchAll(re)) {
+          if (baseId(m[0]) !== targetBase || m.index === undefined) continue;
+          out.push({
+            file: rel,
+            line: lineIdx,
+            character: m.index,
+            endCharacter: m.index + m[0].length,
+            token: m[0],
+          });
+        }
+      });
+    } catch {
+      // best-effort
+    }
   }
+  return out;
 }
 
 /** Фаза 1: поиск ID-токенов по тексту исходников (без AST — детерминированно, языконезависимо). */
@@ -174,10 +273,13 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
       }
       const state: ScanState = { pendingAnnotation: false };
       const lines = text.split('\n');
+      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
       lines.forEach((line, i) => {
         const testName = detectTestName(line, ext, state);
-        const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+        re.lastIndex = 0;
         for (const m of line.matchAll(re)) {
+          // TC-токены — идентификаторы тест-кейсов, а не требований: не попадают в orphans.
+          if (baseId(m[0]).startsWith('TC-')) continue;
           const ref: TraceRef = { file: rel, line: i + 1 };
           if (testName) ref.testName = testName;
           addRef(baseId(m[0]), ref);
@@ -198,8 +300,9 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     }
     const rel = relative(opts.rootDir, abs);
     const refFile = rel && !rel.startsWith('..') ? rel : abs;
+    const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
     for (const tc of parseJUnitXml(xml)) {
-      const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      tokenRe.lastIndex = 0;
       for (const m of tc.text.matchAll(tokenRe)) {
         addRef(baseId(m[0]), { file: refFile, line: tc.line, testName: tc.testName });
       }

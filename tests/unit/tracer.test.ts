@@ -1,7 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseJUnitXml, traceRequirements } from '../../src/core/tracer/index.js';
+import {
+  findCodeReferences,
+  parseJUnitXml,
+  traceRequirements,
+} from '../../src/core/tracer/index.js';
 
 describe('traceRequirements', () => {
   it('находит ID в коде, непокрытые требования и orphan-ID', async () => {
@@ -83,18 +87,12 @@ describe('traceRequirements', () => {
       includeDocs: true,
     });
     expect(withDocs.coverage.percent).toBe(100);
-    expect(withDocs.tests).toContainEqual({
-      name: 'TC-001',
-      requirements: ['FR-01', 'FR-02', 'UC-OP-01'],
-    });
-    expect(withDocs.tests).toContainEqual({
-      name: 'TC-002',
-      requirements: ['FR-01', 'FR-02', 'UC-OP-01'],
-    });
+    // P1-14.3: шапка документа не тиражируется на каждый TC; атрибуция на уровне файла.
+    expect(withDocs.tests.map((t) => t.name)).toEqual(['docs/test-cases.md']);
     expect(withDocs.orphans.map((o) => o.id)).toEqual(['FR-02']);
     const fr01Refs = withDocs.requirements.find((r) => r.id === 'FR-01')?.refs ?? [];
     expect(fr01Refs.length).toBeGreaterThan(0);
-    expect(fr01Refs.every((r) => r.testName?.startsWith('TC-'))).toBe(true);
+    expect(fr01Refs.every((r) => !r.testName || r.testName.startsWith('TC-'))).toBe(true);
   });
 
   it('JUnit XML: parseJUnitXml + trace из отчёта прогона', async () => {
@@ -119,5 +117,74 @@ describe('traceRequirements', () => {
     expect(report.tests.map((t) => t.name)).toContain(
       'test_checkout.test_checkout_rejects_empty_cart',
     );
+  });
+
+  it('P1-14.1/14.2: currentTest сбрасывается по деденту/скобке, поддерживаются test.skip и it.each', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-reset-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    writeFileSync(
+      join(root, 'tests', 'suite.test.ts'),
+      [
+        "it('test A', () => {",
+        '    // US-001',
+        '});',
+        "test.skip('test B', () => {",
+        '    // US-002',
+        '});',
+        "it.each([1, 2])('test C %i', (n) => {",
+        '    // US-003',
+        '});',
+        "describe('outer', () => {",
+        "  it('test D', () => {",
+        '    // US-004',
+        '  });',
+        '  // US-005 вне теста (после дедента)',
+        '});',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const report = await traceRequirements({
+      rootDir: root,
+      requirementIds: ['US-001', 'US-002', 'US-003', 'US-004', 'US-005'],
+    });
+    const names = (id: string) =>
+      report.requirements.find((r) => r.id === id)?.refs.map((r) => r.testName) ?? [];
+    expect(names('US-001')).toEqual(['test A']);
+    expect(names('US-002')).toEqual(['test B']);
+    expect(names('US-003')).toEqual(['test C %i']);
+    expect(names('US-004')).toEqual(['test D']);
+    expect(names('US-005')).toEqual([undefined]);
+  });
+
+  it('P1-14.3: TC-токены в коде не попадают в orphans', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-tc-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    writeFileSync(join(root, 'tests', 'a.test.ts'), '// TC-042 covers US-001\n', 'utf8');
+    const report = await traceRequirements({ rootDir: root, requirementIds: ['US-001'] });
+    expect(report.orphans).toEqual([]);
+    expect(report.coverage.percent).toBe(100);
+  });
+
+  it('P1-14.4: JUnit с одинарными кавычками, > внутри значений и XML-entities', () => {
+    const xml = `<testsuite>
+      <testcase name='US-001 &amp; &quot;quoted&quot;' classname='suite&gt;login'>
+        <failure message='expected &lt;ok&gt;' />
+      </testcase>
+    </testsuite>`;
+    const cases = parseJUnitXml(xml);
+    expect(cases).toHaveLength(1);
+    expect(cases[0]?.testName).toBe('suite>login.US-001 & "quoted"');
+    expect(cases[0]?.text).toContain('expected <ok>');
+  });
+
+  it('P1-10: findCodeReferences возвращает точные позиции токенов в коде', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-code-refs-'));
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'a.test.ts'), 'const x = US-001.AC1;\n', 'utf8');
+    const refs = await findCodeReferences(root, 'US-001');
+    expect(refs).toEqual([
+      { file: 'src/a.test.ts', line: 0, character: 10, endCharacter: 20, token: 'US-001.AC1' },
+    ]);
   });
 });

@@ -49,9 +49,10 @@ export function buildRequirementIndex(
       }
     }
   }
+  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
   for (const input of inputs) {
     for (const line of input.source.split('\n')) {
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      re.lastIndex = 0;
       for (const m of line.matchAll(re)) {
         const info = index.get(baseId(m[0]));
         if (info) info.refs++;
@@ -137,8 +138,9 @@ export function planRename(
     if (findDeclarationLocations(inputs, oldBase).length === 0) {
       throw new Error(`Тест-кейс ${oldBase} не объявлен заголовком ни в одном документе`);
     }
+    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
     for (const input of inputs) {
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      re.lastIndex = 0;
       for (const m of input.source.matchAll(re)) {
         if (baseId(m[0]) === newId) {
           throw new Error(`ID ${newId} уже существует (${input.path})`);
@@ -170,10 +172,11 @@ export function planRename(
   }
 
   const files: RenamePlan['files'] = [];
+  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
   for (const input of inputs) {
     const edits: RenameEdit[] = [];
     input.source.split('\n').forEach((line, lineIdx) => {
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      re.lastIndex = 0;
       for (const m of line.matchAll(re)) {
         if (baseId(m[0]) !== oldBase || m.index === undefined) continue;
         edits.push({
@@ -222,8 +225,9 @@ export function computeDocumentLinks(
     links.push(link);
   };
 
+  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
   current.source.split('\n').forEach((lineText, lineIdx) => {
-    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+    re.lastIndex = 0;
     for (const m of lineText.matchAll(re)) {
       if (m.index === undefined) continue;
       const decls = declarationsOf(m[0]);

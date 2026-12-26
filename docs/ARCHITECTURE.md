@@ -1,4 +1,4 @@
-# SA-Kit — Архитектура v4 (прототип 0.0.1)
+# SA-Kit — Архитектура v4 (релиз 0.0.2)
 
 ## Суть
 
@@ -13,7 +13,7 @@
 - **ADR-4** Семантика host-first и stateless: `sa_semantic_start` → промпт+схема →
   модель хоста → `sa_semantic_submit` (валидация Zod, `evidenceQuote` обязан встречаться
   в документе, иначе находка отбрасывается).
-- **ADR-5** ID каноничен во frontmatter; префиксы `US/UC/FR/NFR` + 3–6 цифр; путь — опциональная
+- **ADR-5** ID каноничен во frontmatter; префиксы `US/UC/FR/NFR|TC` + `\d{2,6}`; путь — опциональная
   конвенция (`ids.pathConvention`). **ADR-6** Трейсер фазы 1 — текстовый поиск ID-токенов.
 - **ADR-7** Один пакет, без workspace, пока нет второго публикуемого артефакта. **ADR-8**
   Семантические находки по умолчанию не выше `warn`: недетерминированный слой не валит CI сам.
@@ -28,7 +28,7 @@ ID правил не переиспользуются.
 ## Модули core
 
 `parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы и сплит коллекций по `### FR-01`) · `ids` (паттерны, индекс с heading-ID, ссылки) · `rules` (встроенные + декларативные кастомные из конфига/паков)
-(реестр + словари `dictionaries/{ru,en}`) · `validator` (structural runner, scoring) ·
+(реестр + словари `src/core/rules/dictionaries.ts`) · `validator` (structural runner, scoring) ·
 `semantic` (порт + openai-compatible/anthropic fetch-адаптеры + agent-cli сабпроцесс + кэш) ·
 `tracer` · `reporter` (text/json/sarif) · `config` · `prompts` (версионированные промпт-паки).
 

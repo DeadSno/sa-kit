@@ -29,7 +29,17 @@ export interface RuleDef {
   check: (ctx: RuleContext) => Diagnostic[];
 }
 
-function diag(ruleId: string, severity: Severity, message: string, range: SourceRange): Diagnostic {
+/** Единственный источник severity для встроенных правил — RuleDef.defaultSeverity. */
+function diag(
+  ruleId: string,
+  message: string,
+  range: SourceRange,
+  override?: Severity,
+): Diagnostic {
+  const severity =
+    override ??
+    RULES.find((r) => r.id === ruleId)?.defaultSeverity ??
+    (ruleId.startsWith('SA-SEM-') ? 'warn' : 'error');
   return { ruleId, severity, message, range, source: 'structural' };
 }
 
@@ -89,6 +99,24 @@ function stemPattern(stem: string): string {
 const BOUNDARY_BEFORE = '(?<![A-Za-zА-Яа-яЁё0-9])';
 const BOUNDARY_AFTER = '(?![A-Za-zА-Яа-яЁё0-9])';
 
+/** Кэш скомпилированных regex по ключу паттерна (P2-2.1): не компилируем на каждый сегмент. */
+const REGEX_CACHE = new Map<string, RegExp>();
+function cachedRegExp(source: string, flags: string): RegExp {
+  const key = `${flags}:${source}`;
+  let re = REGEX_CACHE.get(key);
+  if (!re) {
+    re = new RegExp(source, flags);
+    REGEX_CACHE.set(key, re);
+  }
+  return re;
+}
+
+const ROLE_GOAL_RE = new RegExp(
+  `${BOUNDARY_BEFORE}(как|as)${BOUNDARY_AFTER}\\s+[^.]{0,120}?${BOUNDARY_BEFORE}(хочу|want)${BOUNDARY_AFTER}`,
+  'iu',
+);
+const BENEFIT_RE = new RegExp(`${BOUNDARY_BEFORE}(чтобы|so that)${BOUNDARY_AFTER}`, 'iu');
+
 export const RULES: RuleDef[] = [
   {
     id: 'SA-STR-001',
@@ -100,7 +128,6 @@ export const RULES: RuleDef[] = [
         : [
             diag(
               'SA-STR-001',
-              'error',
               'Нет идентификатора: заполните поле "id" во frontmatter, например US-042',
               topRange(),
             ),
@@ -119,7 +146,6 @@ export const RULES: RuleDef[] = [
       return [
         diag(
           'SA-STR-002',
-          'error',
           `ID "${id}" не соответствует формату для типа "${doc.frontmatter?.type ?? '?'}": ожидается ${pattern.source}`,
           { start: { line, column: 1 }, end: { line, column: 1 } },
         ),
@@ -140,7 +166,7 @@ export const RULES: RuleDef[] = [
       const line = findLineOfField(doc.source, 'id');
       // Сообщение не зависит от порядка файлов (переименование не сдвигает fingerprint).
       return [
-        diag('SA-STR-003', 'error', `Дубликат ID ${id} в воркспейсе`, {
+        diag('SA-STR-003', `Дубликат ID ${id} в воркспейсе`, {
           start: { line, column: 1 },
           end: { line, column: 1 },
         }),
@@ -158,12 +184,7 @@ export const RULES: RuleDef[] = [
       for (const field of ['type', 'title', 'status'] as const) {
         if (!fm[field]) {
           out.push(
-            diag(
-              'SA-STR-004',
-              'error',
-              `Не заполнено обязательное поле frontmatter "${field}"`,
-              topRange(),
-            ),
+            diag('SA-STR-004', `Не заполнено обязательное поле frontmatter "${field}"`, topRange()),
           );
         }
       }
@@ -177,13 +198,8 @@ export const RULES: RuleDef[] = [
     types: ['user-story'],
     check: ({ doc }) => {
       const text = triadScopeText(doc);
-      const roleGoal = new RegExp(
-        `${BOUNDARY_BEFORE}(как|as)${BOUNDARY_AFTER}\\s+[^.]{0,120}?${BOUNDARY_BEFORE}(хочу|want)${BOUNDARY_AFTER}`,
-        'iu',
-      ).test(text);
-      const benefit = new RegExp(`${BOUNDARY_BEFORE}(чтобы|so that)${BOUNDARY_AFTER}`, 'iu').test(
-        text,
-      );
+      const roleGoal = ROLE_GOAL_RE.test(text);
+      const benefit = BENEFIT_RE.test(text);
       if (roleGoal && benefit) return [];
       const missing = [
         !roleGoal ? '«Как …, я хочу …»' : null,
@@ -191,9 +207,7 @@ export const RULES: RuleDef[] = [
       ]
         .filter(Boolean)
         .join(' и ');
-      return [
-        diag('SA-STR-005', 'warn', `Не найдена часть триады истории: ${missing}`, topRange()),
-      ];
+      return [diag('SA-STR-005', `Не найдена часть триады истории: ${missing}`, topRange())];
     },
   },
   {
@@ -248,10 +262,15 @@ export const RULES: RuleDef[] = [
         for (const w of EN_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
       }
       for (const w of config.dictionaries.extra) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      const compiledTerms = terms.map((term) => ({
+        ...term,
+        re: cachedRegExp(`${BOUNDARY_BEFORE}${term.pattern}${BOUNDARY_AFTER}`, 'giu'),
+      }));
       const out: Diagnostic[] = [];
       absorb: for (const segment of doc.segments) {
-        for (const term of terms) {
-          const re = new RegExp(`${BOUNDARY_BEFORE}${term.pattern}${BOUNDARY_AFTER}`, 'giu');
+        for (const term of compiledTerms) {
+          const re = term.re;
+          re.lastIndex = 0;
           let m = re.exec(segment.text);
           while (m !== null) {
             const matchedStem = stemOfWord(m[0]);
@@ -265,7 +284,6 @@ export const RULES: RuleDef[] = [
             out.push(
               diag(
                 'SA-STR-006',
-                'warn',
                 `Слово-туман "${m[0]}": замените измеримым критерием`,
                 locateInSegment(segment, m.index, m[0].length),
               ),
@@ -291,7 +309,6 @@ export const RULES: RuleDef[] = [
         : [
             diag(
               'SA-STR-007',
-              'error',
               'Нет заголовка критериев приёмки (например "Критерии приёмки")',
               topRange(),
             ),
@@ -310,7 +327,6 @@ export const RULES: RuleDef[] = [
         : [
             diag(
               'SA-STR-008',
-              'warn',
               'В критериях приёмки нет пунктов списка: добавьте проверяемые пункты AC1, AC2, …',
               topRange(),
             ),
@@ -330,7 +346,6 @@ export const RULES: RuleDef[] = [
         : [
             diag(
               'SA-STR-009',
-              'warn',
               'Не описан негативный сценарий: что происходит при ошибке или недопустимом вводе',
               topRange(),
             ),
@@ -347,7 +362,7 @@ export const RULES: RuleDef[] = [
         .filter((ref) => /^(?:US|UC|FR|NFR)-/.test(baseId(ref.id)))
         .filter((ref) => baseId(ref.id) !== own && !index.has(baseId(ref.id)))
         .map((ref) =>
-          diag('SA-STR-010', 'error', `Ссылка на отсутствующее требование ${ref.id}`, ref.range),
+          diag('SA-STR-010', `Ссылка на отсутствующее требование ${ref.id}`, ref.range),
         );
     },
   },
@@ -376,9 +391,7 @@ export const RULES: RuleDef[] = [
         // При заданном корне не проверяем существование файлов вне воркспейса.
         if (root && !within(resolved)) continue;
         if (!existsSync(resolved)) {
-          out.push(
-            diag('SA-STR-011', 'warn', `Локальный файл по ссылке не найден: ${url}`, link.range),
-          );
+          out.push(diag('SA-STR-011', `Локальный файл по ссылке не найден: ${url}`, link.range));
         }
       }
       return out;
@@ -390,14 +403,14 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
+      const re = cachedRegExp(`${BOUNDARY_BEFORE}(TODO|TBD|XXX|FIXME)${BOUNDARY_AFTER}`, 'g');
       for (const segment of doc.segments) {
-        const re = new RegExp(`${BOUNDARY_BEFORE}(TODO|TBD|XXX|FIXME)${BOUNDARY_AFTER}`, 'g');
+        re.lastIndex = 0;
         let m = re.exec(segment.text);
         while (m !== null) {
           out.push(
             diag(
               'SA-STR-012',
-              'warn',
               `Незавершённая часть документа: маркер ${m[1]}`,
               locateInSegment(segment, m.index, m[0].length),
             ),
@@ -414,7 +427,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'error',
     check: ({ doc }) =>
       doc.frontmatterError
-        ? [diag('SA-STR-013', 'error', `Frontmatter: ${doc.frontmatterError}`, topRange())]
+        ? [diag('SA-STR-013', `Frontmatter: ${doc.frontmatterError}`, topRange())]
         : [],
   },
   {
@@ -424,14 +437,7 @@ export const RULES: RuleDef[] = [
     check: ({ doc }) =>
       doc.collectionSection || doc.headings.some((h) => h.depth === 1)
         ? []
-        : [
-            diag(
-              'SA-STR-014',
-              'warn',
-              'Нет заголовка # уровня 1 с названием документа',
-              topRange(),
-            ),
-          ],
+        : [diag('SA-STR-014', 'Нет заголовка # уровня 1 с названием документа', topRange())],
   },
   {
     id: 'SA-STR-015',
@@ -448,7 +454,6 @@ export const RULES: RuleDef[] = [
         : [
             diag(
               'SA-STR-015',
-              'error',
               `Имя файла "${base}" не соответствует ID: ожидается ${id}.md`,
               topRange(),
             ),
@@ -465,7 +470,6 @@ export const RULES: RuleDef[] = [
       return [
         diag(
           'SA-STR-016',
-          'warn',
           `Неизвестный тип "${type}": ожидается один из ${KNOWN_TYPES.join(', ')}`,
           topRange(),
         ),
@@ -478,17 +482,17 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
+      const re = cachedRegExp(
+        `${BOUNDARY_BEFORE}(?:и\\s*\\/\\s*или|and\\/or)${BOUNDARY_AFTER}`,
+        'giu',
+      );
       for (const segment of doc.segments) {
-        const re = new RegExp(
-          `${BOUNDARY_BEFORE}(?:и\\s*\\/\\s*или|and\\/or)${BOUNDARY_AFTER}`,
-          'giu',
-        );
+        re.lastIndex = 0;
         let m = re.exec(segment.text);
         while (m !== null) {
           out.push(
             diag(
               'SA-STR-017',
-              'warn',
               'Конструкция «и/или» двусмысленна: разведите случаи или укажите точное условие',
               locateInSegment(segment, m.index, m[0].length),
             ),
@@ -548,7 +552,6 @@ export const RULES: RuleDef[] = [
             out.push(
               diag(
                 'SA-STR-018',
-                'warn',
                 `Местоимение «${word}» в начале предложения: назовите сущность явно`,
                 locateInSegment(segment, start, word.length),
               ),
@@ -576,7 +579,6 @@ export const RULES: RuleDef[] = [
           out.push(
             diag(
               'SA-STR-019',
-              'warn',
               `Пассивная конструкция «${m[0]}»: укажите деятеля и действие («Система должна …»)`,
               locateInSegment(segment, m.index, m[0].length),
             ),
@@ -593,17 +595,17 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
+      const re = cachedRegExp(
+        `${BOUNDARY_BEFORE}(?:см\\.\\s*(?:ниже|выше)|подробнее\\s+(?:ниже|выше)|детали\\s+ниже|see\\s+(?:below|above))${BOUNDARY_AFTER}`,
+        'giu',
+      );
       for (const segment of doc.segments) {
-        const re = new RegExp(
-          `${BOUNDARY_BEFORE}(?:см\\.\\s*(?:ниже|выше)|подробнее\\s+(?:ниже|выше)|детали\\s+ниже|see\\s+(?:below|above))${BOUNDARY_AFTER}`,
-          'giu',
-        );
+        re.lastIndex = 0;
         let m = re.exec(segment.text);
         while (m !== null) {
           out.push(
             diag(
               'SA-STR-020',
-              'warn',
               'Отсылка без конкретной цели: укажите раздел, документ или требование',
               locateInSegment(segment, m.index, m[0].length),
             ),
@@ -627,7 +629,7 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
   if (rule.kind === 'required-heading') {
     return hasHeading(doc, new RegExp(rule.pattern, 'iu'))
       ? []
-      : [diag(rule.id, rule.severity, rule.message, topRange())];
+      : [diag(rule.id, rule.message, topRange(), rule.severity)];
   }
   const out: Diagnostic[] = [];
   absorb: for (const segment of doc.segments) {
@@ -637,9 +639,9 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
       out.push(
         diag(
           rule.id,
-          rule.severity,
           rule.message.replaceAll('{match}', m[0]),
           locateInSegment(segment, m.index, m[0].length),
+          rule.severity,
         ),
       );
       if (out.length >= 20) break absorb;

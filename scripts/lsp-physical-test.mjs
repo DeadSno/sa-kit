@@ -188,6 +188,28 @@ try {
     `files=${Object.keys(renameResp.result?.changes ?? {}).length} edits=${renameEdits.length}`,
   );
 
+  // P1-10: rename обновляет упоминания ID в коде/тестах, а не только markdown
+  const codeRefPath = join(repoRoot, 'tests', 'fixtures', '__lsp_rename_code_ref.ts');
+  const codeRefUri = pathToFileURL(codeRefPath).href;
+  const { writeFileSync, rmSync } = await import('node:fs');
+  writeFileSync(codeRefPath, '// covers US-001 in code\n', 'utf8');
+  try {
+    const codeRenameId = request('textDocument/rename', {
+      textDocument: { uri: portfolioUri },
+      position: { line: 10, character: 4 },
+      newName: 'US-009',
+    });
+    const codeRenameResp = await waitFor((m) => m.id === codeRenameId, 'rename with code refs');
+    const codeEdits = codeRenameResp.result?.changes?.[codeRefUri] ?? [];
+    check(
+      'P1-10: rename US-001→US-009 обновляет упоминание в .ts-тесте',
+      codeEdits.length === 1 && codeEdits[0]?.newText === 'US-009',
+      `edits=${codeEdits.length}`,
+    );
+  } finally {
+    rmSync(codeRefPath, { force: true });
+  }
+
   const clashId = request('textDocument/rename', {
     textDocument: { uri: portfolioUri },
     position: { line: 10, character: 4 },

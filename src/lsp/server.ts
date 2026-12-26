@@ -27,6 +27,7 @@ import {
   computeDocumentLinks,
   DEFAULT_CONFIG,
   type Diagnostic,
+  findCodeReferences,
   findDeclarationLocations as findDeclarationLocationsCore,
   hoverForPosition,
   ID_TOKEN_REGEX,
@@ -479,13 +480,14 @@ export function createLspServer() {
     };
   });
 
-  connection.onRenameRequest((params) => {
+  connection.onRenameRequest(async (params) => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) throw new Error('SA-Kit LSP: документ не открыт');
     const found = tokenAtPosition(doc, params.position);
     if (!found) throw new Error('SA-Kit LSP: позиция не на ID требования');
     const inputs = allInputs();
-    const plan = planRename(inputs, found.token, params.newName, buildConfig());
+    const cfg = buildConfig();
+    const plan = planRename(inputs, found.token, params.newName, cfg);
     const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
     const changes: Record<
       string,
@@ -506,6 +508,25 @@ export function createLspServer() {
         },
         newText: e.newText,
       }));
+    }
+    // P1-10: обновляем и упоминания в коде/тестах, чтобы rename не рвал трассировку.
+    const codeRefs = await findCodeReferences(rootPath, baseId(found.token), cfg.exclude);
+    if (codeRefs.length > 0) {
+      connection.console.log(
+        `SA-Kit LSP: rename ${found.token} → ${params.newName} обновляет ${codeRefs.length} упоминаний в коде`,
+      );
+    }
+    for (const ref of codeRefs) {
+      const uri = pathToFileURL(join(rootPath, ref.file)).href;
+      const list = changes[uri] ?? [];
+      list.push({
+        range: {
+          start: { line: ref.line, character: ref.character },
+          end: { line: ref.line, character: ref.endCharacter },
+        },
+        newText: params.newName + ref.token.slice(baseId(found.token).length),
+      });
+      changes[uri] = list;
     }
     return { changes };
   });

@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_CONFIG, runStructural, scoreFor, validateFindings } from '../../src/core/index.js';
+import {
+  DEFAULT_CONFIG,
+  listRuleDefinitions,
+  runStructural,
+  scoreFor,
+  validateFindings,
+} from '../../src/core/index.js';
 
 const fixture = (rel: string): string =>
   readFileSync(join(process.cwd(), 'spec', 'examples', rel), 'utf8');
@@ -268,6 +274,33 @@ status: draft
     );
     const ids = report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
     expect(ids).not.toContain('SA-STR-002');
+  });
+});
+
+describe('P2-1: единый источник severity', () => {
+  it('диагностики встроенных правил совпадают с defaultSeverity из listRuleDefinitions()', () => {
+    const defs = new Map(listRuleDefinitions().map((r) => [r.id, r.defaultSeverity]));
+    const config = structuredClone(DEFAULT_CONFIG);
+    const sources = [
+      fixture('bad/auth-login.md'),
+      fixture('edge-cases/ambiguous-words.md'),
+      fixture('edge-cases/no-negative-path.md'),
+      '---\nid: US-100\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу быстро и/или удобно, чтобы была польза. TODO\n\nЭтот текст. it department. software stored.\n\n## Критерии приёмки\n\nСм. ниже и [x](50%off.md).\n',
+    ];
+    const report = runStructural(
+      sources.map((source, i) => ({ path: `f${i}.md`, source })),
+      config,
+    );
+    const seen = new Set<string>();
+    for (const file of report.files) {
+      for (const d of file.diagnostics) {
+        const def = defs.get(d.ruleId);
+        if (def === undefined) continue;
+        seen.add(d.ruleId);
+        expect(d.severity, `${d.ruleId} расходится с defaultSeverity`).toBe(def);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(10);
   });
 });
 

@@ -199,6 +199,19 @@ try {
     `version=${baselineV2?.version} entries=${baselineV2?.entries.length}`,
   );
 
+  // P1-17: два init подряд в разных каталогах дают разные ID из корпуса
+  const initDir1 = join(proj, 'init1');
+  const initDir2 = join(proj, 'init2');
+  const init1 = await runCli(['init', '--dir', initDir1], proj);
+  const init2 = await runCli(['init', '--dir', initDir2], proj);
+  const id1 = /^id:\s*(\S+)/m.exec(readFileSync(join(initDir1, 'user-story.md'), 'utf8'))?.[1];
+  const id2 = /^id:\s*(\S+)/m.exec(readFileSync(join(initDir2, 'user-story.md'), 'utf8'))?.[1];
+  check(
+    'P1-17: два init подряд создают разные свободные ID',
+    init1.status === 0 && init2.status === 0 && id1 !== undefined && id2 !== undefined && id1 !== id2,
+    `id1=${id1} id2=${id2}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;
@@ -347,6 +360,44 @@ try {
     : 0;
   const collSemText = readFileSync(join(collSemProj, 'spec', 'fr.md'), 'utf8');
   const semOccurrences = collSemRun.stdout.split('SA-SEM-003').length - 1;
+  // P2-13.3: после --fix-semantic отчёт не stale (структурные нарушения пересчитаны по новому тексту)
+  const staleProj = join(tmp, 'stale-proj');
+  mkdirSync(join(staleProj, 'spec'), { recursive: true });
+  const staleDoc = '---\nid: US-900\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n\nСистема должна быстро работать.\n';
+  writeFileSync(join(staleProj, 'spec', 'a.md'), staleDoc, 'utf8');
+  const staleAgent = join(staleProj, 'agent.mjs');
+  writeFileSync(
+    staleAgent,
+    [
+      'let input = "";',
+      "process.stdin.on('data', (c) => (input += c.toString('utf8')));",
+      "process.stdin.on('end', () => process.stdout.write(JSON.stringify({ findings: [{ ruleId: 'SA-SEM-003', severity: 'warn', message: 'Неизмеримо', evidenceQuote: 'Система должна быстро работать', replacement: 'Система отвечает за 2 секунды' }] })));",
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(staleProj, 'sa-kit.config.json'),
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      semantic: { mode: 'agent', command: process.execPath, args: [staleAgent], timeoutMs: 15000 },
+      cache: { enabled: false },
+    }),
+    'utf8',
+  );
+  const staleRun = await runCli(
+    ['lint', 'spec/a.md', '--semantic', 'agent', '--fix-semantic'],
+    staleProj,
+  );
+  const staleAfter = readFileSync(join(staleProj, 'spec', 'a.md'), 'utf8');
+  check(
+    'P2-13.3: --fix-semantic убирает слово-туман «быстро» и отчёт пересчитан (нет SA-STR-006)',
+    staleAfter.includes('Система отвечает за 2 секунды') &&
+      !staleRun.stdout.includes('SA-STR-006') &&
+      staleRun.stdout.includes('SA-SEM-003'),
+    `status=${staleRun.status}`,
+  );
+
   check(
     'P0-2: семантика по коллекции — агент 1 вызов на файл, SA-SEM-003 один раз под FR-02, замена применена',
     collSemCalls === 1 &&

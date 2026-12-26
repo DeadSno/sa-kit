@@ -231,6 +231,8 @@ program
           list.push(fileReport);
           groups.set(realPath, list);
         }
+        const changedPaths = new Set<string>();
+        const semanticDiagsByPath = new Map<string, ReturnType<typeof diagnosticsFromFindings>>();
         for (const [realPath, fileReports] of groups) {
           const input = byPath.get(realPath);
           if (!input) {
@@ -257,12 +259,14 @@ program
                 }
               } else {
                 writeFileSync(resolve(cwd, realPath), newSource, 'utf8');
+                changedPaths.add(realPath);
                 console.error(`sa-kit: --fix-semantic обновил ${realPath}`);
               }
             }
           }
           if (result.findings.length === 0) continue;
           const allDiags = diagnosticsFromFindings(result.findings, input.source);
+          semanticDiagsByPath.set(realPath, allDiags);
           const isCollection = fileReports.some((f) => f.path !== realPath);
           if (!isCollection) {
             report = mergeDiagnostics(report, realPath, allDiags, config);
@@ -278,6 +282,39 @@ program
             );
             if (scoped.length > 0) {
               report = mergeDiagnostics(report, fileReport.path, scoped, config);
+            }
+          }
+        }
+        // P2-13.3: после --fix-semantic перечитываем изменённые файлы и пересчитываем
+        // структурный отчёт, чтобы не показывать stale-диагностики.
+        if (changedPaths.size > 0) {
+          const changedSet = new Set(changedPaths);
+          inputs = inputs.map((i) =>
+            changedSet.has(i.path)
+              ? { path: i.path, source: readFileSync(resolve(cwd, i.path), 'utf8') }
+              : i,
+          );
+          report = runStructural(inputs, config);
+          for (const [realPath, diags] of semanticDiagsByPath) {
+            const isCollection = report.files.some((f) => f.path.startsWith(`${realPath}#`));
+            if (!isCollection) {
+              report = mergeDiagnostics(report, realPath, diags, config);
+              continue;
+            }
+            const input = byPath.get(realPath);
+            const parts = input ? splitCollection(parseDocument(input.path, input.source)) : [];
+            for (const fileReport of report.files.filter(
+              (f) => (f.path.split('#')[0] ?? f.path) === realPath,
+            )) {
+              const part = parts.find((p) => p.path === fileReport.path);
+              const from = part?.headings[0]?.line ?? 1;
+              const to = part?.collectionEndLine ?? Number.MAX_SAFE_INTEGER;
+              const scoped = diags.filter(
+                (d) => d.range.start.line >= from && d.range.start.line <= to,
+              );
+              if (scoped.length > 0) {
+                report = mergeDiagnostics(report, fileReport.path, scoped, config);
+              }
             }
           }
         }
@@ -415,14 +452,28 @@ program
         fail(`Файл уже существует: ${target} (используйте --force)`);
         return;
       }
-      writeFileSync(
-        target,
-        targetKind
-          ? TARGET_TEMPLATES[targetKind]
-          : TEMPLATES[type as 'user-story' | 'use-case' | 'prd'],
-        'utf8',
-      );
-      console.log(`Создан ${target}`);
+      let content = targetKind
+        ? TARGET_TEMPLATES[targetKind]
+        : TEMPLATES[type as 'user-story' | 'use-case' | 'prd'];
+      // P1-17.1: следующий свободный ID по корпусу и паттернам конфига,
+      // чтобы повторный init в другой каталог не создавал дубликат US-001.
+      const config = loadConfig(process.cwd(), opts.config as string | undefined).config;
+      const corpusPaths = new Set([
+        ...collectFiles([], config, process.cwd()),
+        // Уже созданные init-шаблоны вне config.include тоже не должны дублировать ID.
+        ...collectFiles(['**/*.md'], config, process.cwd()),
+      ]);
+      const corpus = readInputs([...corpusPaths], process.cwd());
+      const [generated] = planFixes([{ path: target, source: '' }], config, {
+        onlyRule: 'SA-STR-001',
+        workspaceInputs: corpus,
+      });
+      const nextId = generated?.source.match(/^id:\s*(\S+)/m)?.[1];
+      if (nextId && !targetKind) {
+        content = content.replaceAll(/\b(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/g, nextId);
+      }
+      writeFileSync(target, content, 'utf8');
+      console.log(`Создан ${target}${nextId ? ` (id: ${nextId})` : ''}`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
