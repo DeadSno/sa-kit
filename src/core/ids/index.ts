@@ -14,11 +14,20 @@ export const KNOWN_TYPES = Object.keys(TYPE_PREFIX);
 
 export function patternForType(type: string | undefined, custom: Record<string, string>): RegExp {
   if (type && custom[type]) {
+    const raw = custom[type];
     try {
-      return new RegExp(custom[type]);
-    } catch {
-      return new RegExp(`^${TYPE_PREFIX[type] ?? '(?:US|UC|FR|NFR|TC)'}(?:-[A-Z]{2,4})?-\\d{2,6}$`);
+      new RegExp(raw);
+    } catch (err) {
+      throw new Error(
+        `Некорректная регулярка ids.patterns["${type}"]: ${raw} (${err instanceof Error ? err.message : String(err)})`,
+      );
     }
+    // Кастомный паттерн применяется к ID целиком, а не как подстрока;
+    // внешние якоря исходника не дублируем (иначе ^(?:^...$)$ в сообщениях).
+    let body = raw;
+    if (body.startsWith('^')) body = body.slice(1);
+    if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
+    return new RegExp(`^(?:${body})$`);
   }
   if (type === 'use-case') return /^UC(?:-[A-Z]{2,4})?-\d{2,6}$/;
   const prefix = (type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)';

@@ -66,6 +66,8 @@ export interface ParsedDocument {
   links: LinkRef[];
   /** Виртуальный документ из коллекции (секция вида «### FR-01» внутри файла). */
   collectionSection?: boolean;
+  /** Последняя строка виртуального документа коллекции (1-based, inclusive). */
+  collectionEndLine?: number;
 }
 
 export interface FileReport {

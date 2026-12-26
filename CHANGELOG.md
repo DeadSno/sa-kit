@@ -1,8 +1,76 @@
 # Changelog
 
 Формат: закрытые задачи и уже реализованные/проверенные пункты. Открытые дефекты —
-в [`ROADMAP.md`](ROADMAP.md). В текущем проходе код не изменялся: ниже зафиксировано
-состояние ветки `dev` (`88b5739`, релиз `0.0.2`) по итогам сверки с аудитом.
+в [`ROADMAP.md`](ROADMAP.md) (только открытые задачи).
+
+## [Unreleased] — 2026-12-26
+
+### Проход 2 (P0-1, P0-2, P0-8, P0-14, P1-22; частично P1-7, P1-13)
+
+Проверено: `tests/integration/mcp.test.ts` (P0-1), `tests/unit/semantic.test.ts` (P0-14),
+`tests/unit/collection.test.ts` (P0-8), `tests/unit/fixer.test.ts` (P1-22); физические
+прогоны `scripts/cli-physical-test.mjs` (P0-2, P0-8, P1-22), `scripts/mcp-http-physical-test.mjs`
+(P0-1 по HTTP), `node scripts/lsp-physical-test.mjs`, `semantic-physical-test.mjs`.
+
+- **P0-1**: `sa_lint_structural`, `sa_semantic_submit`, `sa_semantic_submit_batch` в MCP и
+  `lintDocument` в расширении VS Code строят индекс по всем файлам `config.include`, но отдают
+  диагностики только целевого документа (кэш воркспейса в расширении с инвалидацией на save/close).
+  Добавлен `workspaceInputs`/`lintAgainstWorkspace` в `src/mcp/tools.ts`.
+- **P0-2**: CLI `--semantic direct|agent` группирует виртуальные документы коллекций
+  (`fr.md#FR-01`) по реальному файлу: провайдер вызывается один раз на файл, находки
+  раскладываются по секциям по номерам строк; при отсутствии входа — явное предупреждение.
+  Физически проверено с `--semantic agent --fix-semantic` на пресете `zooticket`.
+- **P0-8**: границы секций в `splitCollection` обрезаются по следующему ID-заголовку и чужому
+  заголовку, уводящему иерархию выше подсекций (инвертированная иерархия ZooTicket сохранена);
+  `sectionText` (SA-STR-008) не выходит за `collectionEndLine`; SA-STR-015 пропускает
+  `collectionSection`.
+- **P0-14**: `assertEgressAllowed` запрещает `userinfo` и не-loopback хосты (`127.0.0.2` и др.),
+  `fetchJson` при `privacy=local-only` использует `redirect: 'error'`; политика задокументирована
+  в `docs/INTEGRATION.md` и покрыта HTTP-стабом с 307.
+- **P1-22**: `--fix` на документе с синтезированным frontmatter (шапка-таблица без YAML)
+  материализует все синтезированные поля, не теряя id/title/type при повторном парсинге.
+- **P1-7 (часть, 7.2)**: SA-STR-003 более не включает путь первого файла, выдаётся симметрично
+  в каждом файле-дубликате и не зависит от порядка файлов.
+- **P1-13 (часть, 13.2)**: очистка таймера debounce в `onDidCloseTextDocument`.
+
+### Проход 1
+
+Закрыто проходом по роадмапу; каждая задача проверена unit-тестом и физическим
+прогоном собранного `dist/cli` / LSP на временных фикстурах
+(`scripts/cli-physical-test.mjs`, сценарий P0-9 в `scripts/lsp-physical-test.mjs`, оба в CI).
+
+- **P0-3**: SA-STR-011 не падает на битом percent-encoding (`50%off.md`) — fallback на сырой `target`.
+- **P0-4**: `--fix` заменяет пустые поля frontmatter на месте (без дублей ключей) и экранирует
+  YAML-опасные скаляры (`"123"`, `"true"`, `"- dash"`) через `JSON.stringify`.
+- **P0-5**: `--fix` генерирует ID по `config.ids.patterns` (ширина цифр и конвенция домена `UC-<домен>-NN`
+  из корпуса): с пресетом `zooticket` для `prd` создаётся `FR-01`, не `FR-001`.
+- **P0-6**: `--agent-arg` без флага больше не перекрывает `semantic.args` из конфига (дефолт `undefined`).
+- **P0-7**: exit-код `trace` не зависит от формата: без `--fail-under-coverage` непокрытое требование → exit 1 и в `json`, и в `text`.
+- **P0-9**: quick-fix SA-STR-001 учитывает занятые ID воркспейса (`workspaceInputs`/`usedIds` в
+  `planQuickFixForDiagnostic`, проброшены в LSP `allInputs()` и расширение `collectWorkspaceInputs`).
+- **P0-10**: `child.stdin.on('error')` в agent-провайдере семантики и в MCP-handshake `doctor`;
+  несуществующая команда агента → exit 2 с сообщением, без uncaught exception.
+- **P0-11**: битый JSON в кэше семантики считается промахом и перезаписывается; CLI не падает.
+- **P0-13**: дефолтный baseline — `.sa-kit-baseline.json` в корне (не игнорируется git;
+  каталог `.sa-kit/` с кэшем по-прежнему игнорируется). Синхронизированы help и `docs/INTEGRATION.md`.
+- **P0-15**: в пример DeepSeek в `INTEGRATION.md` добавлен `SA_KIT_PRIVACY=standard` (override поддержан
+  и покрыт тестом); без env `privacy=local-only` по-прежнему блокирует внешние провайдеры.
+- **P1-1**: SA-STR-019 с границами слов — «software stored» / «this performed» больше не срабатывают.
+- **P1-2**: SA-STR-005 с границами слов для `как|as`, `хочу|want`, `чтобы|so that` («has a wanted list»,
+  «никак хочу» не закрывают историю); триада ищется в преамбуле и формулировочных разделах, не по всему
+  документу (в коллекциях — также под заголовком секции `US-*`).
+- **P1-3**: SA-STR-018 — EN-ветка регистрозависима («IT department» ≠ местоимение It), начало
+  предложения определяется по границам блоков/предыдущему сегменту, а не по `^` каждого сегмента
+  (`**Важно**It should work.` не предупреждает).
+- **P1-4**: allow-лист SA-STR-006 по стеммам — `allow: ["удобный"]` подавляет «удобного» и «удобную».
+- **P1-5**: кастомные `ids.patterns` анкорятся целиком (`^(?:…)$`, без дублей якорей в сообщениях);
+  невалидная регулярка в конфиге — ошибка конфигурации (exit 2), не fallback.
+- **P1-6**: ReDoS-гвард отклоняет `{n,}`/`{n,m}` после альтернации и вложенных групп (`(a|aa){10,}`).
+- **P1-19**: `--fix-semantic` без `--semantic direct|agent` — явная ошибка exit 2 вместо молчаливого игнора.
+- **P2-13 (CLI, частично)**: `parseFailUnder` отклоняет дробные значения (`70.5`); `--preset` help в `lint`
+  дополнен `gost`. Открытым остался повторный структурный прогон после `--fix-semantic` (P2-13.3 в роадмапе).
+- **Найдено в ходе работ** (записано новой задачей P1-22 в роадмап): `--fix` на документе с
+  синтезированным frontmatter (шапка-таблица без YAML) теряет синтезированные id/title/type.
 
 ## [0.0.2] — 2026-12-26
 

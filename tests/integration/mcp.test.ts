@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createServer } from '../../src/mcp/server.js';
 
@@ -174,6 +177,57 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     });
     const firstMessage = prompt.messages[0] as { content: { text?: string } };
     expect(firstMessage.content.text).toContain('SA-SEM-003');
+  });
+
+  it('P0-1: sa_lint_structural строит индекс по воркспейсу (нет ложного SA-STR-010, дубликат → SA-STR-003)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-mcp-ws-'));
+    try {
+      const usSource = `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+      const refSource = usSource
+        .replace('id: US-001', 'id: US-002')
+        .replace('Как пользователь', 'Реализует US-001. Как пользователь');
+      writeFileSync(join(root, 'us.md'), usSource, 'utf8');
+      writeFileSync(join(root, 'ref.md'), refSource, 'utf8');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      const [cTransport, sTransport] = InMemoryTransport.createLinkedPair();
+      const srv = createServer({ rootDir: root });
+      await srv.connect(sTransport);
+      const cli = new Client({ name: 'sa-kit-ws-test', version: '0.0.1' });
+      await cli.connect(cTransport);
+      try {
+        const linked = await cli.callTool({
+          name: 'sa_lint_structural',
+          arguments: { path: 'ref.md' },
+        });
+        if (linked.isError)
+          throw new Error(`sa_lint_structural: ${JSON.stringify(linked.content?.[0])}`);
+        const linkedIds =
+          (
+            structured(linked) as unknown as { files: { diagnostics: { ruleId: string }[] }[] }
+          ).files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+        expect(linkedIds).not.toContain('SA-STR-010');
+
+        const dup = await cli.callTool({
+          name: 'sa_lint_structural',
+          arguments: { path: 'ref.md', content: usSource },
+        });
+        if (dup.isError) throw new Error(`sa_lint_structural: ${String(dup.content?.[0])}`);
+        const dupIds =
+          (
+            structured(dup) as unknown as { files: { diagnostics: { ruleId: string }[] }[] }
+          ).files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+        expect(dupIds).toContain('SA-STR-003');
+      } finally {
+        await cli.close();
+        await srv.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('неизвестный инструмент отклоняется', async () => {

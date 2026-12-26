@@ -140,6 +140,27 @@ status: draft
     expect(ids).not.toContain('SA-STR-005');
   });
 
+  it('P0-3: ссылка с битым percent-encoding не роняет линтер (SA-STR-011)', () => {
+    const source = doc('US-710').replace(
+      'Ошибка ввода.',
+      'Подробности: [x](50%off.md). Ошибка ввода.',
+    );
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    const link = report.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-011');
+    expect(link?.message).toContain('50%off.md');
+  });
+
+  it('P1-5: кастомный ids.patterns анкорится целиком', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.ids.patterns = { 'user-story': 'US-\\d{3}' };
+    const bad = runStructural([{ path: 'a.md', source: doc('XUS-001Y') }], config);
+    expect(bad.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-002');
+    const msg002 = bad.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-002')?.message ?? '';
+    expect(msg002).not.toContain('(?:^');
+    const good = runStructural([{ path: 'a.md', source: doc('US-001') }], config);
+    expect(good.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-002');
+  });
+
   it('отключение правила через конфиг', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.rules['SA-STR-006'] = 'off';

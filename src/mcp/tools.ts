@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import fg from 'fast-glob';
 import {
   BATCH_FINDINGS_JSON_SCHEMA,
@@ -15,6 +15,7 @@ import {
   loadConfig,
   mergeDiagnostics,
   parseDocument,
+  type Report,
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
@@ -55,6 +56,73 @@ function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
   throw new Error('Укажите content или path');
 }
 
+function workspaceInputs(root: string, config: SaKitConfig, target?: DocInput): DocInput[] {
+  const paths = fg.sync(config.include, {
+    cwd: root,
+    ignore: config.exclude,
+    absolute: true,
+    onlyFiles: true,
+  });
+  const inputs: DocInput[] = [];
+  const norm = (p: string): string => p.replaceAll('\\', '/');
+  const targetKey = target?.path ? norm(target.path) : '';
+  let hasTarget = false;
+  for (const abs of paths) {
+    try {
+      const st = statSync(abs);
+      if (!st.isFile() || st.size > MAX_DOC_BYTES) continue;
+      const rel = norm(relative(root, abs));
+      if (target && targetKey !== '' && rel === targetKey) {
+        inputs.push({ path: targetKey, source: target.source });
+        hasTarget = true;
+      } else {
+        inputs.push({ path: rel, source: readFileSync(abs, 'utf8') });
+      }
+    } catch {
+      // недоступный файл пропускаем
+    }
+  }
+  if (target && !hasTarget)
+    inputs.push({ path: targetKey || target.path, source: target?.source ?? '' });
+  return inputs;
+}
+
+/** Линтует целевой документ против полного индекса воркспейса, оставляя только его диагностики. */
+function lintAgainstWorkspace(root: string, config: SaKitConfig, target: DocInput): Report {
+  const inputs = workspaceInputs(root, config, target);
+  const report = runStructural(inputs, config);
+  const targetKey = target.path.replaceAll('\\', '/');
+  const isVirtualTarget = target.path.includes('#');
+  const files = isVirtualTarget
+    ? report.files.filter((f) => f.path === target.path || f.path === targetKey)
+    : report.files.filter((f) => {
+        const base = f.path.split('#')[0] ?? f.path;
+        return base === target.path || base === targetKey;
+      });
+  return {
+    ...report,
+    files,
+    summary: {
+      errors: files.reduce(
+        (s, f) => s + f.diagnostics.filter((d) => d.severity === 'error').length,
+        0,
+      ),
+      warnings: files.reduce(
+        (s, f) => s + f.diagnostics.filter((d) => d.severity === 'warn').length,
+        0,
+      ),
+      infos: files.reduce(
+        (s, f) => s + f.diagnostics.filter((d) => d.severity === 'info').length,
+        0,
+      ),
+      score:
+        files.length === 0
+          ? 100
+          : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length),
+    },
+  };
+}
+
 export async function callTool(
   name: string,
   args: Record<string, unknown>,
@@ -64,7 +132,7 @@ export async function callTool(
   switch (name) {
     case 'sa_lint_structural': {
       const doc = resolveDoc(root, args);
-      return runStructural([{ path: doc.path, source: doc.source }], config);
+      return lintAgainstWorkspace(root, config, doc);
     }
     case 'sa_semantic_start': {
       const doc = resolveDoc(root, args);
@@ -87,7 +155,7 @@ export async function callTool(
       const validated = validateFindings(args.findings, doc.source, {
         allowErrorSeverity: args.allowErrorSeverity === true,
       });
-      const structural = runStructural([{ path: doc.path, source: doc.source }], config);
+      const structural = lintAgainstWorkspace(root, config, doc);
       const diags = diagnosticsFromFindings(validated.findings, doc.source);
       const report = mergeDiagnostics(structural, doc.path, diags, config);
       return {
@@ -140,8 +208,15 @@ export async function callTool(
       if (items.reduce((sum, i) => sum + i.doc.source.length, 0) > 1_000_000) {
         throw new Error('Суммарный размер документов превышает лимит 1MB');
       }
+      const workspace = workspaceInputs(
+        root,
+        config,
+        items.length === 1 ? items[0]?.doc : undefined,
+      );
       let report = runStructural(
-        items.map((i) => ({ path: i.doc.path, source: i.doc.source })),
+        items.length === 1
+          ? workspace
+          : [...workspace, ...items.map((i) => ({ path: i.doc.path, source: i.doc.source }))],
         config,
       );
       const perDocument: {

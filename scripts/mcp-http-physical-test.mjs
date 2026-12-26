@@ -62,6 +62,21 @@ try {
   const result = await client.callTool({ name: 'sa_lint_structural', arguments: { content: badText } });
   const structured = result.structuredContent;
   check('callTool по HTTP: bad-фикстура exit=1', structured?.exitCode === 1);
+
+  // P0-1: индекс воркспейса — ссылка на US-001 из корпуса не даёт ложного SA-STR-010
+  const refDoc = `---\nid: US-991\ntype: user-story\ntitle: Ссылка\nstatus: draft\n---\n\n# Ссылка\n\nРеализует US-001. Как пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  const linkedResult = await client.callTool({
+    name: 'sa_lint_structural',
+    arguments: { content: refDoc },
+  });
+  const linkedIds = (linkedResult.structuredContent?.files?.[0]?.diagnostics ?? []).map(
+    (d) => d.ruleId,
+  );
+  check(
+    'P0-1: MCP по HTTP видит US-001 из corpus — нет ложного SA-STR-010',
+    !linkedIds.includes('SA-STR-010'),
+    `rules=${linkedIds.join(', ')}`,
+  );
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

@@ -128,26 +128,43 @@ export interface DirectOptions {
   privacy: 'local-only' | 'standard';
 }
 
-function assertEgressAllowed(baseUrl: string, privacy: string): void {
+/** Разрешённые loopback-хосты при privacy=local-only (userinfo/произвольные 127.x не допускаются). */
+const LOCAL_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+export function assertEgressAllowed(baseUrl: string, privacy: string): void {
   if (privacy !== 'local-only') return;
-  let host: string;
+  let url: URL;
   try {
-    host = new URL(baseUrl).hostname;
+    url = new URL(baseUrl);
   } catch {
     throw new Error(`Некорректный baseUrl: ${baseUrl}`);
   }
-  if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
+  if (url.username || url.password) {
+    throw new Error('privacy=local-only запрещает userinfo в baseUrl');
+  }
+  const host = url.hostname;
+  if (!LOCAL_LOOPBACK_HOSTS.has(host)) {
     throw new Error(
       `privacy=local-only запрещает внешний провайдер ${host}. Используйте локальную модель (Ollama), режим host через MCP или privacy=standard.`,
     );
   }
 }
 
-async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
+async function fetchJson(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  privacy: 'local-only' | 'standard',
+): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    // local-only: не допускаем редиректы на внешний host (fetch по умолчанию идёт за 3xx).
+    const res = await fetch(url, {
+      ...init,
+      redirect: privacy === 'local-only' ? 'error' : 'follow',
+      signal: controller.signal,
+    });
     const text = await res.text();
     if (!res.ok) throw new Error(`Провайдер вернул ${res.status}: ${text.slice(0, 500)}`);
     return JSON.parse(text) as unknown;
@@ -186,6 +203,7 @@ export function createOpenAiCompatibleProvider(opts: DirectOptions): SemanticPro
           }),
         },
         opts.timeoutMs,
+        opts.privacy,
       );
       const content = (body as { choices?: { message?: { content?: string } }[] }).choices?.[0]
         ?.message?.content;
@@ -221,6 +239,7 @@ export function createAnthropicProvider(opts: DirectOptions): SemanticProvider {
           }),
         },
         opts.timeoutMs,
+        opts.privacy,
       );
       const blocks = (body as { content?: { type?: string; text?: string }[] }).content ?? [];
       const text = blocks
@@ -276,6 +295,14 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
             rejectPromise(err instanceof Error ? err : new Error(String(err)));
           }
         });
+        child.stdin.on('error', (err) => {
+          clearTimeout(timer);
+          rejectPromise(
+            new Error(
+              `Agent ${opts.command}: ошибка записи в stdin (${err instanceof Error ? err.message : String(err)})`,
+            ),
+          );
+        });
         child.stdin.write(prompt);
         child.stdin.end();
       }),
@@ -304,7 +331,13 @@ export async function assessDocument(
     : null;
   if (cache && key) {
     const hit = cache.get(key);
-    if (hit) return validateFindings(JSON.parse(hit) as unknown, doc.source, opts);
+    if (hit) {
+      try {
+        return validateFindings(JSON.parse(hit) as unknown, doc.source, opts);
+      } catch {
+        // Битый файл кэша считаем промахом: ниже перезапишем валидным ответом.
+      }
+    }
   }
   const raw = await provider.assessRaw(prompt);
   if (cache && key) cache.set(key, JSON.stringify(raw));

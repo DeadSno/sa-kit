@@ -48,7 +48,7 @@ npx sa-kit lint spec/**/*.md --baseline          # падают только н�
 npx sa-kit lint spec/**/*.md --fix               # скелеты frontmatter/критериев/негатива
 ```
 
-Baseline по умолчанию — `.sa-kit/baseline.json` (fingerprints нарушений), коммитится в репозиторий.
+Baseline по умолчанию — `.sa-kit-baseline.json` в корне (fingerprints нарушений), коммитится в репозиторий; каталог `.sa-kit/` при этом остаётся игнорируемым (кэш семантики).
 
 ## GitHub Action
 
@@ -119,9 +119,12 @@ vim.lsp.enable("sa-kit")
 
 ## Прямой API (CI)
 
-Ключ — только через env. Совместимо с OpenAI, DeepSeek, OpenRouter, Ollama (локально):
+Ключ — только через env. По умолчанию действует `privacy: "local-only"`: разрешены только
+`localhost`, `127.0.0.1` и `::1` без `userinfo`, а HTTP-редиректы (`3xx`) отклоняются, чтобы
+запрос не ушёл на внешний хост; для облачных API задайте `privacy: "standard"` или
+`SA_KIT_PRIVACY=standard`. Совместимо с OpenAI, DeepSeek, OpenRouter, Ollama (локально):
 
 ```bash
-SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.deepseek.com SA_KIT_LLM_MODEL=deepseek-chat \
+SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.deepseek.com SA_KIT_LLM_MODEL=deepseek-chat \
   npx sa-kit lint --semantic direct
 ```

@@ -35,6 +35,29 @@ function joinedText(doc: ParsedDocument): string {
   return doc.segments.map((s) => s.text).join(' ');
 }
 
+/**
+ * Текст для поиска триады SA-STR-005: преамбула под H1 и формулировочные
+ * разделы — не весь документ, иначе случайные «как … хочу» из приложений
+ * закрывают отсутствующую историю.
+ */
+function triadScopeText(doc: ParsedDocument): string {
+  const subHeadings = doc.headings.filter((h) => h.depth >= 2);
+  if (subHeadings.length === 0) return joinedText(doc);
+  const formulationRe = /(формулиров|описани|истор|требован|story|statement|overview|назначение)/i;
+  const firstSubLine = subHeadings[0]?.line ?? Number.MAX_SAFE_INTEGER;
+  return doc.segments
+    .filter((s) => {
+      if (s.range.start.line < firstSubLine) return true;
+      const heading = [...subHeadings].filter((h) => h.line <= s.range.start.line).pop();
+      if (heading === undefined) return false;
+      // Виртуальный документ коллекции: текст под собственным заголовком секции — тоже формулировка.
+      if (doc.collectionSection && heading === subHeadings[0]) return true;
+      return formulationRe.test(heading.text);
+    })
+    .map((s) => s.text)
+    .join(' ');
+}
+
 function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
   return doc.headings.some((h) => re.test(h.text));
 }
@@ -44,7 +67,9 @@ function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
   const heading = doc.headings.find((h) => headingRe.test(h.text));
   if (!heading) return '';
   const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
-  const endLine = next ? next.line - 1 : lines.length;
+  // Виртуальный документ коллекции не читаем за его границу в исходном файле.
+  const docEnd = doc.collectionEndLine ?? lines.length;
+  const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
   return lines.slice(heading.line, endLine).join('\n');
 }
 
@@ -107,10 +132,13 @@ export const RULES: RuleDef[] = [
       const id = doc.frontmatter?.id;
       if (!id) return [];
       const list = index.get(id) ?? [];
-      if (list.length <= 1 || list[0] === doc) return [];
+      if (list.length <= 1) return [];
+      const other = list.find((d) => d !== doc);
+      if (!other) return [];
       const line = findLineOfField(doc.source, 'id');
+      // Сообщение не зависит от порядка файлов (переименование не сдвигает fingerprint).
       return [
-        diag('SA-STR-003', 'error', `Дубликат ID ${id}: уже объявлен в ${list[0]?.path}`, {
+        diag('SA-STR-003', 'error', `Дубликат ID ${id} в воркспейсе`, {
           start: { line, column: 1 },
           end: { line, column: 1 },
         }),
@@ -146,9 +174,14 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     types: ['user-story'],
     check: ({ doc }) => {
-      const text = joinedText(doc);
-      const roleGoal = /(как|as)\s+[^.]{0,120}?(хочу|want)/iu.test(text);
-      const benefit = /(чтобы|so that)/iu.test(text);
+      const text = triadScopeText(doc);
+      const roleGoal = new RegExp(
+        `${BOUNDARY_BEFORE}(как|as)${BOUNDARY_AFTER}\\s+[^.]{0,120}?${BOUNDARY_BEFORE}(хочу|want)${BOUNDARY_AFTER}`,
+        'iu',
+      ).test(text);
+      const benefit = new RegExp(`${BOUNDARY_BEFORE}(чтобы|so that)${BOUNDARY_AFTER}`, 'iu').test(
+        text,
+      );
       if (roleGoal && benefit) return [];
       const missing = [
         !roleGoal ? '«Как …, я хочу …»' : null,
@@ -167,10 +200,36 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const allow = new Set(config.dictionaries.allow.map((w) => w.toLowerCase()));
+      // Allow-list по стеммам: «удобный» в allow подавляет и «удобного», и «удобную».
+      const normalizeWord = (w: string): string => w.toLowerCase().replaceAll('ё', 'е');
+      const stemByWord = new Map(
+        Object.entries(RU_STEM_BY_WORD).map(([k, v]) => [normalizeWord(k), normalizeWord(v)]),
+      );
+      const knownStems = [...new Set(stemByWord.values())];
+      const projectStem = (word: string): string | null => {
+        const w = normalizeWord(word);
+        let best: string | null = null;
+        for (const stem of knownStems) {
+          if (w.startsWith(stem) && (best === null || stem.length > best.length)) best = stem;
+        }
+        return best;
+      };
+      const stemOfWord = (word: string): string | null =>
+        stemByWord.get(normalizeWord(word)) ?? projectStem(word);
+      const allowStems = new Set<string>();
+      if (config.dictionaries.stemmed) {
+        for (const w of allow) {
+          const stem = stemOfWord(w);
+          if (stem) allowStems.add(stem);
+        }
+      }
       const terms: { label: string; pattern: string }[] = [];
       const seenPatterns = new Set<string>();
       const pushTerm = (label: string, pattern: string): void => {
         if (allow.has(label) || seenPatterns.has(pattern)) return;
+        if (allowStems.has(normalizeWord(label)) || allowStems.has(projectStem(label) ?? '')) {
+          return;
+        }
         seenPatterns.add(pattern);
         terms.push({ label, pattern });
       };
@@ -193,7 +252,11 @@ export const RULES: RuleDef[] = [
           const re = new RegExp(`${BOUNDARY_BEFORE}${term.pattern}${BOUNDARY_AFTER}`, 'giu');
           let m = re.exec(segment.text);
           while (m !== null) {
-            if (allow.has(m[0].toLowerCase())) {
+            const matchedStem = stemOfWord(m[0]);
+            if (
+              allow.has(m[0].toLowerCase()) ||
+              (matchedStem !== null && allowStems.has(matchedStem))
+            ) {
               m = re.exec(segment.text);
               continue;
             }
@@ -298,7 +361,12 @@ export const RULES: RuleDef[] = [
         if (!url || /^(https?:|mailto:|#|\/\/|data:)/i.test(url)) continue;
         const target = url.split('#')[0];
         if (!target) continue;
-        const decoded = decodeURIComponent(target);
+        let decoded: string;
+        try {
+          decoded = decodeURIComponent(target);
+        } catch {
+          decoded = target;
+        }
         if (!existsSync(join(docDir, decoded))) {
           out.push(
             diag('SA-STR-011', 'warn', `Локальный файл по ссылке не найден: ${url}`, link.range),
@@ -363,6 +431,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'error',
     check: ({ doc, config }) => {
       if (!config.ids.pathConvention) return [];
+      if (doc.collectionSection) return [];
       const id = doc.frontmatter?.id;
       if (!id) return [];
       const base = doc.path.split(/[\\/]/).pop() ?? doc.path;
@@ -428,31 +497,58 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
-      const re =
-        /(?:^|[.!?]\s+)(Этот|Эта|Эти|Это|Он|Она|Они|Данный|Указанный|This|That|It|They)(?![A-Za-zА-Яа-яЁё])/giu;
+      // EN-местоимения — регистрозависимо: «IT department» — не местоимение It.
+      const reRu =
+        /(?:^|[.!?]\s+)(Этот|Эта|Эти|Это|Он|Она|Они|Данный|Указанный)(?![A-Za-zА-Яа-яЁё])/giu;
+      const reEn = /(?:^|[.!?]\s+)(This|That|It|They)(?![A-Za-zА-Яа-яЁё0-9])/g;
+      const startupLine = (segment: (typeof doc.segments)[number]): number =>
+        segment.range.start.line;
       const normativeHeading =
         /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
-      for (const segment of doc.segments) {
+      const isSentenceStartAtZero = (
+        segment: (typeof doc.segments)[number],
+        prev: (typeof doc.segments)[number] | undefined,
+      ): boolean => {
+        if (!prev) return true;
+        const prevText = prev.text.trimEnd();
+        if (/[.!?…]$/.test(prevText)) return true;
+        // Новый блок (абзац/список по пустой строке) или заголовок между сегментами.
+        if (startupLine(segment) - prev.range.end.line >= 2) return true;
+        return doc.headings.some(
+          (h) =>
+            h.line > prev.range.start.line &&
+            h.range.end.line < startupLine(segment) &&
+            h.range.end.line >= prev.range.end.line,
+        );
+      };
+      doc.segments.forEach((segment, segmentIndex) => {
+        const prev = doc.segments[segmentIndex - 1];
         const section = [...doc.headings]
           .filter((h) => h.depth >= 2 && h.line <= segment.range.start.line)
           .pop();
-        if (section && !normativeHeading.test(section.text)) continue;
-        re.lastIndex = 0;
-        let m = re.exec(segment.text);
-        while (m !== null) {
-          const word = m[1] ?? m[0];
-          const start = m.index + (m[0].length - word.length);
-          out.push(
-            diag(
-              'SA-STR-018',
-              'warn',
-              `Местоимение «${word}» в начале предложения: назовите сущность явно`,
-              locateInSegment(segment, start, word.length),
-            ),
-          );
-          m = re.exec(segment.text);
+        if (section && !normativeHeading.test(section.text)) return;
+        for (const re of [reRu, reEn]) {
+          re.lastIndex = 0;
+          let m = re.exec(segment.text);
+          while (m !== null) {
+            const word = m[1] ?? m[0];
+            const start = m.index + (m[0].length - word.length);
+            if (m.index === 0 && !isSentenceStartAtZero(segment, prev)) {
+              m = re.exec(segment.text);
+              continue;
+            }
+            out.push(
+              diag(
+                'SA-STR-018',
+                'warn',
+                `Местоимение «${word}» в начале предложения: назовите сущность явно`,
+                locateInSegment(segment, start, word.length),
+              ),
+            );
+            m = re.exec(segment.text);
+          }
         }
-      }
+      });
       return out;
     },
   },
@@ -464,8 +560,9 @@ export const RULES: RuleDef[] = [
       const phrases =
         'должно быть обеспечено|должна быть обеспечена|должны быть обеспечены|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке|will be provided|will be stored|shall be ensured|must be ensured|is performed|are stored';
       const out: Diagnostic[] = [];
+      const re = new RegExp(`${BOUNDARY_BEFORE}(${phrases})${BOUNDARY_AFTER}`, 'giu');
       for (const segment of doc.segments) {
-        const re = new RegExp(`(${phrases})`, 'giu');
+        re.lastIndex = 0;
         let m = re.exec(segment.text);
         while (m !== null) {
           out.push(

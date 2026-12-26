@@ -1,0 +1,351 @@
+#!/usr/bin/env node
+/**
+ * Физический тест CLI-контура: НАСТОЯЩИЙ процесс dist/cli/index.js на временных
+ * проектах в tmp (exit-коды, файлы на диске, stderr).
+ * Покрывает регрессии P0-3, P0-4, P0-5, P0-6, P0-7, P0-10, P0-11, P0-13, P0-15,
+ * P1-19, P2-13.1 из ROADMAP.
+ * Использование: pnpm build && node scripts/cli-physical-test.mjs
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const cli = join(repoRoot, 'dist', 'cli', 'index.js');
+if (!existsSync(cli)) {
+  console.error('cli-physical-test: нет dist/cli/index.js — сначала pnpm build');
+  process.exit(2);
+}
+const { semanticCacheKey, PROMPTS_VERSION } = await import(
+  pathToFileURL(join(repoRoot, 'dist', 'index.js')).href
+).catch(() => ({}));
+
+function check(label, cond, detail = '') {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+  if (!cond) process.exitCode = 1;
+}
+
+function runCli(args, cwd, envExtra = {}) {
+  return new Promise((resolvePromise) => {
+    const env = { ...process.env, ...envExtra };
+    if (envExtra.SA_KIT_PRIVACY === undefined && 'SA_KIT_PRIVACY' in envExtra) {
+      delete env.SA_KIT_PRIVACY;
+    }
+    const child = spawn(process.execPath, [cli, ...args], { cwd, env });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (c) => (stdout += c.toString('utf8')));
+    child.stderr.on('data', (c) => (stderr += c.toString('utf8')));
+    child.on('close', (code) => resolvePromise({ status: code, stdout, stderr }));
+  });
+}
+
+const tmp = mkdtempSync(join(tmpdir(), 'sa-kit-cli-'));
+const GOOD_DOC = `---
+id: US-001
+type: user-story
+title: Вход
+status: draft
+---
+
+# Вход
+
+Как пользователь, я хочу входить, чтобы видеть заказы. Подробности: [x](50%off.md).
+
+## Критерии приёмки
+
+- AC1: Вход работает.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+try {
+  const proj = join(tmp, 'proj');
+  mkdirSync(join(proj, 'spec'), { recursive: true });
+  writeFileSync(join(proj, 'spec', 'a.md'), GOOD_DOC, 'utf8');
+  writeFileSync(join(proj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+
+  // P0-3: битый percent-encoding в ссылке не роняет линтер
+  const lint = await runCli(['lint', 'spec/a.md'], proj);
+  check(
+    'P0-3: ссылка 50%off.md → SA-STR-011 без URIError, exit не 2',
+    lint.status !== 2 && !lint.stderr.includes('URIError') && lint.stdout.includes('SA-STR-011'),
+    `status=${lint.status}`,
+  );
+
+  // P0-13: baseline по умолчанию создаётся в корне и не игнорируется git
+  writeFileSync(join(proj, 'spec', 'bad.md'), '# T\n\nТекст.\n', 'utf8');
+  const bl = await runCli(['lint', 'spec/bad.md', '--baseline-update'], proj);
+  check(
+    'P0-13: --baseline-update пишет .sa-kit-baseline.json в корне проекта',
+    existsSync(join(proj, '.sa-kit-baseline.json')) && bl.status === 0,
+    `status=${bl.status} stderr=${bl.stderr.trim().split('\n').pop() ?? ''}`,
+  );
+  const ignored = spawnSync('git', ['check-ignore', '-q', '.sa-kit-baseline.json'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  check('P0-13: git check-ignore не игнорирует .sa-kit-baseline.json', ignored.status === 1, `status=${ignored.status}`);
+
+  // P0-4 + P0-5: --fix на пустом title / пресете zooticket
+  writeFileSync(
+    join(proj, 'spec', 'fix1.md'),
+    '---\nid: US-005\ntype: user-story\ntitle: ""\nstatus: draft\n---\n\n# 123\n\nКак пользователь, я хочу входить, чтобы видеть заказы.\n',
+    'utf8',
+  );
+  const fix1 = await runCli(['lint', 'spec/fix1.md', '--fix'], proj);
+  const fix1Text = readFileSync(join(proj, 'spec', 'fix1.md'), 'utf8');
+  const relint1 = await runCli(['lint', 'spec/fix1.md'], proj);
+  check(
+    'P0-4: --fix заменяет пустой title без дубля ключа, повторный lint чист от SA-STR-013',
+    (fix1Text.match(/^title:/gm) ?? []).length === 1 &&
+      fix1Text.includes('title: "123"') &&
+      !relint1.stdout.includes('SA-STR-013') &&
+      !relint1.stdout.includes('SA-STR-004'),
+    `status=${fix1.status} titles=${(fix1Text.match(/^title:/gm) ?? []).length}`,
+  );
+
+  writeFileSync(
+    join(proj, 'spec', 'prd.md'),
+    '---\ntype: prd\ntitle: Отчёт\nstatus: draft\n---\n\n# Отчёт\n\nСистема формирует отчёт.\n\n## Критерии приёмки\n\n- AC1: Отчёт готов.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+    'utf8',
+  );
+  await runCli(['lint', 'spec/prd.md', '--fix', '--preset', 'zooticket'], proj);
+  const prdText = readFileSync(join(proj, 'spec', 'prd.md'), 'utf8');
+  check('P0-5: --fix --preset zooticket генерирует FR-01, а не FR-001', prdText.includes('id: FR-01'), prdText.split('\n').slice(0, 6).join(' | '));
+
+  // P1-22: --fix на синтезированном frontmatter (шапка-таблица без YAML) не теряет id/title
+  writeFileSync(
+    join(proj, 'spec', 'synth.md'),
+    '# FR-01 — Отчёт\n\n| Поле | Значение |\n|---|---|\n| Приоритет | high |\n\nТекст требования.\n\n## Критерии приёмки\n\n- AC1: Отчёт готов.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+    'utf8',
+  );
+  await runCli(['lint', 'spec/synth.md', '--fix'], proj);
+  const synthText = readFileSync(join(proj, 'spec', 'synth.md'), 'utf8');
+  const synthRelint = await runCli(['lint', 'spec/synth.md'], proj);
+  check(
+    'P1-22: --fix материализует синтезированные id/title/type, повторный lint без SA-STR-001/004',
+    synthText.includes('id: FR-01') &&
+      synthText.includes('title: Отчёт') &&
+      synthText.includes('status: draft') &&
+      !synthRelint.stdout.includes('SA-STR-001') &&
+      !synthRelint.stdout.includes('SA-STR-004'),
+    `status=${synthRelint.status}`,
+  );
+
+  // P0-8: границы секций коллекции в CLI (SA-STR-008 не читает чужую секцию, SA-STR-015 пропускает виртуальные)
+  const collConfig = join(proj, 'coll.config.json');
+  writeFileSync(
+    collConfig,
+    JSON.stringify({
+      include: ['spec/coll.md'],
+      collections: { enabled: true },
+      ids: { pathConvention: true },
+    }),
+    'utf8',
+  );
+  writeFileSync(
+    join(proj, 'spec', 'coll.md'),
+    '# Требования\n\n### FR-01\n\n#### Формулировка\n\nСистема должна показывать слоты.\n\n#### Критерии приёмки\n\nТекст без пунктов списка.\n\n### FR-02\n\n#### Формулировка\n\nСистема должна рассчитывать сумму.\n\n#### Критерии приёмки\n\n- AC1: Сумма верна.\n',
+    'utf8',
+  );
+  const collRun = await runCli(['lint', 'spec/coll.md', '--config', collConfig], proj);
+  check(
+    'P0-8: SA-STR-008 срабатывает на FR-01 (пустые критерии), SA-STR-015 не срабатывает на виртуальных секциях',
+    collRun.stdout.includes('SA-STR-008') &&
+      collRun.stdout.includes('FR-01') &&
+      !collRun.stdout.includes('SA-STR-015'),
+    `status=${collRun.status}`,
+  );
+
+  // P0-7: trace --format json без порога при 0% покрытия → exit 1
+  const traceJson = await runCli(['trace', '--format', 'json'], proj);
+  let traceReport = null;
+  try {
+    traceReport = JSON.parse(traceJson.stdout);
+  } catch {
+    traceReport = null;
+  }
+  check(
+    'P0-7: trace --format json без --fail-under-coverage при непокрытом требовании → exit 1',
+    traceJson.status === 1 && traceReport?.coverage?.total >= 1,
+    `status=${traceJson.status} coverage=${traceReport?.coverage?.percent ?? '?'}`,
+  );
+
+  // P1-19: --fix-semantic без --semantic — явная ошибка exit 2
+  const noSem = await runCli(['lint', 'spec/a.md', '--fix-semantic'], proj);
+  check(
+    'P1-19: --fix-semantic без --semantic → exit 2 с объяснением',
+    noSem.status === 2 && noSem.stderr.includes('--fix-semantic требует'),
+    `status=${noSem.status} stderr=${noSem.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // P2-13.1: дробный --fail-under отклоняется
+  const frac = await runCli(['lint', 'spec/a.md', '--fail-under', '70.5'], proj);
+  check(
+    'P2-13.1: --fail-under 70.5 отклоняется, а не parseInt→70',
+    frac.status !== 0 && (frac.stderr + frac.stdout).includes('целым'),
+    `status=${frac.status}`,
+  );
+
+  // P0-10.3: несуществующий агент → exit 2 с сообщением, без uncaught exception
+  const noAgent = await runCli(
+    ['lint', 'spec/a.md', '--semantic', 'agent', '--agent-command', 'definitely-not-exists-sa-kit'],
+    proj,
+  );
+  check(
+    'P0-10: --agent-command несуществующий → exit 2, сообщение вместо краша',
+    noAgent.status === 2 &&
+      noAgent.stderr.includes('definitely-not-exists-sa-kit') &&
+      !noAgent.stderr.includes('Uncaught'),
+    `status=${noAgent.status} stderr=${noAgent.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // P0-6 + P0-11: semantic.args из конфига без --agent-arg; битый кэш переживается
+  const agentProj = join(tmp, 'agent-proj');
+  mkdirSync(join(agentProj, 'spec'), { recursive: true });
+  const agentDoc = GOOD_DOC.replace('id: US-001', 'id: US-777').replace(
+    'Подробности: [x](50%off.md).',
+    'Здесь система должна быстро работать.',
+  );
+  writeFileSync(join(agentProj, 'spec', 'a.md'), agentDoc, 'utf8');
+  const marker = join(agentProj, 'agent-calls.txt');
+  const fakeAgentPath = join(agentProj, 'fake-agent.mjs');
+  writeFileSync(
+    fakeAgentPath,
+    [
+      "import { appendFileSync } from 'node:fs';",
+      'let input = "";',
+      "process.stdin.on('data', (c) => (input += c.toString('utf8')));",
+      "process.stdin.on('end', () => {",
+      `  appendFileSync(${JSON.stringify(marker)}, 'call\\n');`,
+      '  process.stdout.write(JSON.stringify({ findings: [{ ruleId: "SA-SEM-003", severity: "warn", message: "Неизмеримо", evidenceQuote: "система должна быстро работать" }] }));',
+      '});',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(agentProj, 'sa-kit.config.json'),
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      semantic: {
+        mode: 'agent',
+        command: process.execPath,
+        args: [fakeAgentPath],
+        timeoutMs: 15000,
+      },
+    }),
+    'utf8',
+  );
+  // Сеем битый кэш под ключ этого документа/провайдера (P0-11)
+  if (semanticCacheKey && PROMPTS_VERSION) {
+    const key = semanticCacheKey({
+      provider: `agent:${process.execPath}`,
+      model: process.execPath,
+      promptVersion: PROMPTS_VERSION,
+      content: agentDoc,
+    });
+    const cacheDir = join(agentProj, '.sa-kit', 'cache');
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(join(cacheDir, `${key}.json`), '{"findings": [обрезано', 'utf8');
+  } else {
+    check('P0-11: dist экспортирует semanticCacheKey/PROMPTS_VERSION', false, 'экспорт не найден');
+  }
+  const agentRun = await runCli(['lint', 'spec/a.md', '--semantic', 'agent'], agentProj);
+  const callsAfterFirst = existsSync(marker) ? readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+  check(
+    'P0-6: без --agent-arg агент вызван с semantic.args из конфига (fake-agent.mjs запущен)',
+    callsAfterFirst === 1 && agentRun.stdout.includes('SA-SEM-003'),
+    `calls=${callsAfterFirst} status=${agentRun.status} stderr=${agentRun.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+  const agentRun2 = await runCli(['lint', 'spec/a.md', '--semantic', 'agent'], agentProj);
+  const callsAfterSecond = existsSync(marker) ? readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+  check(
+    'P0-11: битый кэш перезаписан — второй прогон из кэша, агент не вызван повторно',
+    agentRun2.stdout.includes('SA-SEM-003') && callsAfterSecond === 1,
+    `calls=${callsAfterSecond} status=${agentRun2.status}`,
+  );
+
+  // P0-2: --semantic на коллекциях не пропускает виртуальные секции, агент вызывается один раз на файл
+  const collSemProj = join(tmp, 'coll-sem');
+  mkdirSync(join(collSemProj, 'spec'), { recursive: true });
+  const collSemMarker = join(collSemProj, 'agent-calls.txt');
+  const collSemAgent = join(collSemProj, 'fake-agent.mjs');
+  writeFileSync(
+    collSemAgent,
+    [
+      "import { appendFileSync } from 'node:fs';",
+      'let input = "";',
+      "process.stdin.on('data', (c) => (input += c.toString('utf8')));",
+      "process.stdin.on('end', () => {",
+      `  appendFileSync(${JSON.stringify(collSemMarker)}, 'call\\n');`,
+      '  process.stdout.write(JSON.stringify({ findings: [{ ruleId: "SA-SEM-003", severity: "warn", message: "Неизмеримо", evidenceQuote: "система должна быстро работать", replacement: "система должна отвечать за 2 секунды" }] }));',
+      '});',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(collSemProj, 'sa-kit.config.json'),
+    JSON.stringify({
+      presets: ['zooticket'],
+      semantic: { mode: 'agent', command: process.execPath, args: [collSemAgent], timeoutMs: 15000 },
+      cache: { enabled: false },
+    }),
+    'utf8',
+  );
+  const collSemDoc = `# Требования\n\n### FR-01\n\n#### Формулировка\n\nСистема должна показывать свободные слоты.\n\n#### Критерии приёмки\n\n- AC1: Только свободные слоты.\n\n#### Негативный сценарий\n\nНет свободных мест.\n\n### FR-02\n\n#### Формулировка\n\nЗдесь система должна быстро работать.\n\n#### Критерии приёмки\n\n- AC1: Быстрый расчёт.\n\n#### Негативный сценарий\n\nОшибка ввода.\n`;
+  writeFileSync(join(collSemProj, 'spec', 'fr.md'), collSemDoc, 'utf8');
+  const collSemRun = await runCli(
+    ['lint', 'spec/fr.md', '--semantic', 'agent', '--fix-semantic'],
+    collSemProj,
+  );
+  const collSemCalls = existsSync(collSemMarker)
+    ? readFileSync(collSemMarker, 'utf8').trim().split('\n').filter(Boolean).length
+    : 0;
+  const collSemText = readFileSync(join(collSemProj, 'spec', 'fr.md'), 'utf8');
+  const semOccurrences = collSemRun.stdout.split('SA-SEM-003').length - 1;
+  check(
+    'P0-2: семантика по коллекции — агент 1 вызов на файл, SA-SEM-003 один раз под FR-02, замена применена',
+    collSemCalls === 1 &&
+      semOccurrences === 1 &&
+      collSemRun.stdout.includes('FR-02') &&
+      collSemText.includes('система должна отвечать за 2 секунды'),
+    `calls=${collSemCalls} occurrences=${semOccurrences} status=${collSemRun.status} stderr=${collSemRun.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // P0-15: SA_KIT_PRIVACY=standard разрешает внешний baseUrl (ошибка уже не privacy)
+  const privOff = await runCli(
+    ['lint', 'spec/a.md', '--semantic', 'direct', '--model', 'm', '--base-url', 'http://nonexistent.invalid:9/v1'],
+    proj,
+    { SA_KIT_PRIVACY: undefined },
+  );
+  check(
+    'P0-15: без env privacy=local-only блокирует внешний direct',
+    privOff.status === 2 && privOff.stderr.includes('privacy=local-only'),
+    `status=${privOff.status} stderr=${privOff.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+  const privOn = await runCli(
+    ['lint', 'spec/a.md', '--semantic', 'direct', '--model', 'm', '--base-url', 'http://nonexistent.invalid:9/v1'],
+    proj,
+    { SA_KIT_PRIVACY: 'standard' },
+  );
+  check(
+    'P0-15: SA_KIT_PRIVACY=standard из примера INTEGRATION.md снимает блокировку',
+    privOn.status === 2 && !privOn.stderr.includes('privacy=local-only'),
+    `status=${privOn.status} stderr=${privOn.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+} catch (err) {
+  console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
+  process.exitCode = 1;
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
+process.exit(process.exitCode ?? 0);

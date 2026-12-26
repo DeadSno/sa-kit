@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  applyEnvOverrides,
   configToJsonSchema,
   DEFAULT_CONFIG,
   detectPresets,
@@ -19,6 +20,24 @@ describe('config', () => {
 
   it('невалидный конфиг бросает с именем поля', () => {
     expect(() => parseConfig({ thresholds: { failUnder: 500 } }, 'x.json')).toThrow(/failUnder/);
+  });
+
+  it('P1-5: битая регулярка в ids.patterns — ошибка конфига, а не fallback', () => {
+    expect(() => parseConfig({ ids: { patterns: { prd: '^FR-([' } } }, 'x.json')).toThrow(
+      /ids\.patterns/,
+    );
+  });
+
+  it('P0-15: SA_KIT_PRIVACY=standard снимает local-only для внешних провайдеров', () => {
+    const prev = process.env.SA_KIT_PRIVACY;
+    process.env.SA_KIT_PRIVACY = 'standard';
+    try {
+      const cfg = applyEnvOverrides(structuredClone(DEFAULT_CONFIG));
+      expect(cfg.privacy).toBe('standard');
+    } finally {
+      if (prev === undefined) delete process.env.SA_KIT_PRIVACY;
+      else process.env.SA_KIT_PRIVACY = prev;
+    }
   });
 
   it('частичный конфиг дополняется дефолтами', () => {

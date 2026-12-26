@@ -283,7 +283,9 @@ export function createLspServer() {
         source: 'structural',
         ...(typeof suggestion === 'string' ? { suggestion } : {}),
       };
-      const plan = planQuickFixForDiagnostic({ path: rel, source }, cfg, coreDiag);
+      const plan = planQuickFixForDiagnostic({ path: rel, source }, cfg, coreDiag, {
+        workspaceInputs: allInputs().map((i) => ({ path: i.path, source: i.source })),
+      });
       if (!plan) continue;
       actions.push({
         title: plan.title,

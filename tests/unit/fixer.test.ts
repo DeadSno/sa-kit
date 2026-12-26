@@ -3,7 +3,7 @@ import {
   planFixes,
   planQuickFixForDiagnostic,
 } from '../../src/core/fixer/index.js';
-import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
+import { applySaKitPreset, DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
 
 const NO_FM = `# Вход по паролю
 
@@ -69,6 +69,119 @@ describe('planFixes (--fix скелеты)', () => {
     const report = runStructural([{ path: 'a.md', source: fixed?.source ?? '' }], config);
     expect(report.summary.errors).toBe(0);
   });
+
+  it('P0-4: пустое title заменяется на месте, без дубля ключа', () => {
+    const source = `---
+id: US-005
+type: user-story
+title: ""
+status: draft
+---
+
+# 123
+
+Как пользователь, я хочу входить, чтобы видеть заказы.
+
+## Критерии приёмки
+
+- AC1: done
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const [fixed] = planFixes([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fixed?.source.match(/^title:/gm)).toHaveLength(1);
+    expect(fixed?.source).toContain('title: "123"');
+    const report = runStructural(
+      [{ path: 'a.md', source: fixed?.source ?? '' }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-013');
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-004');
+  });
+
+  it('P0-4: YAML-опасные заголовки экранируются (# true, # - dash, # 123)', () => {
+    for (const [heading, expected] of [
+      ['true', 'title: "true"'],
+      ['- dash', 'title: "- dash"'],
+      ['123', 'title: "123"'],
+    ] as const) {
+      const source = `# ${heading}\n\nПользователь входит в систему.\n`;
+      const [fixed] = planFixes([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+      expect(fixed?.source).toContain(expected);
+      const report = runStructural(
+        [{ path: 'a.md', source: fixed?.source ?? '' }],
+        structuredClone(DEFAULT_CONFIG),
+      );
+      expect(report.summary.errors).toBe(0);
+    }
+  });
+
+  it('P0-5: с пресетом zooticket генерируемые ID валидны для prd/nfr/user-story/use-case', () => {
+    const config = applySaKitPreset(structuredClone(DEFAULT_CONFIG), 'zooticket');
+    const cases: [string, string][] = [
+      ['prd', 'id: FR-01'],
+      ['nfr', 'id: NFR-01'],
+      ['user-story', 'id: US-001'],
+      ['use-case', 'id: UC-01'],
+    ];
+    for (const [type, expected] of cases) {
+      const source = `---\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\nТекст требования.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+      const [fixed] = planFixes([{ path: 'a.md', source }], structuredClone(config));
+      expect(fixed?.source).toContain(expected);
+      const report = runStructural(
+        [{ path: 'a.md', source: fixed?.source ?? '' }],
+        structuredClone(config),
+      );
+      expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-002');
+    }
+  });
+
+  it('P1-22: синтезированный frontmatter материализуется целиком, id/title не теряются', () => {
+    const source = `# FR-01 — Отчёт
+
+| Поле | Значение |
+|---|---|
+| Приоритет | high |
+
+Текст требования.
+
+## Критерии приёмки
+
+- AC1: Отчёт готов.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const [fixed] = planFixes([{ path: 'fr.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fixed?.source).toContain('id: FR-01');
+    expect(fixed?.source).toContain('title: Отчёт');
+    expect(fixed?.source).toContain('type: prd');
+    expect(fixed?.source).toContain('status: draft');
+    const report = runStructural(
+      [{ path: 'fr.md', source: fixed?.source ?? '' }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-001');
+    expect(ids).not.toContain('SA-STR-004');
+  });
+
+  it('P0-5: следующий номер считается по существующим ID формата пресета', () => {
+    const config = applySaKitPreset(structuredClone(DEFAULT_CONFIG), 'zooticket');
+    const existing = `---\nid: FR-07\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nТекст.\n`;
+    const fresh = `---\ntype: prd\ntitle: N\nstatus: draft\n---\n\n# N\n\nТекст.\n`;
+    const fixes = planFixes(
+      [
+        { path: 'fr07.md', source: existing },
+        { path: 'new.md', source: fresh },
+      ],
+      config,
+    );
+    expect(fixes[1]?.source).toContain('id: FR-08');
+  });
 });
 
 describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
@@ -92,6 +205,21 @@ describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
     const plan = planQuickFixForDiagnostic(file, config, diagnosticOf('SA-STR-001'));
     expect(plan?.newSource).toContain('id: US-001');
     expect(plan?.title).toContain('frontmatter');
+  });
+
+  it('P0-9: quick-fix учитывает занятые ID воркспейса и не дублирует US-001', () => {
+    const existing = {
+      path: 'existing.md',
+      source: '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n',
+    };
+    const report = runStructural([file], structuredClone(DEFAULT_CONFIG));
+    const diag = report.files[0]?.diagnostics.find((x) => x.ruleId === 'SA-STR-001');
+    if (!diag) throw new Error('нет SA-STR-001');
+    const plan = planQuickFixForDiagnostic(file, config, diag, {
+      workspaceInputs: [existing],
+    });
+    expect(plan?.newSource).toContain('id: US-002');
+    expect(plan?.newSource).not.toContain('id: US-001');
   });
 
   it('SA-STR-006 без suggestion: quick-fix нет (null)', () => {

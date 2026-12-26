@@ -249,6 +249,41 @@ try {
     `links=${docLinks.length}`,
   );
 
+  // P0-9: quick-fix SA-STR-001 на новом документе не должен дублировать US-001 из корпуса
+  const freshUri = pathToFileURL(join(repoRoot, 'spec', 'examples', 'p0-9-fresh.md')).href;
+  const markFresh = messages.length;
+  notify('textDocument/didOpen', {
+    textDocument: {
+      uri: freshUri,
+      languageId: 'markdown',
+      version: 1,
+      text: '# Свежая история\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+    },
+  });
+  const freshDiag = await waitFor(
+    (m) =>
+      m.method === 'textDocument/publishDiagnostics' &&
+      m.params?.uri === freshUri &&
+      (m.params.diagnostics ?? []).some((d) => d.code === 'SA-STR-001'),
+    'publishDiagnostics SA-STR-001 (fresh)',
+    markFresh,
+  );
+  const diag001 = freshDiag.params.diagnostics.find((d) => d.code === 'SA-STR-001');
+  const freshActionId = request('textDocument/codeAction', {
+    textDocument: { uri: freshUri },
+    range: diag001.range,
+    context: { diagnostics: [diag001] },
+  });
+  const freshResp = await waitFor((m) => m.id === freshActionId, 'codeAction SA-STR-001 (fresh)');
+  const freshText = freshResp.result?.[0]?.edit?.changes?.[freshUri]?.[0]?.newText ?? '';
+  const generatedId = /id: (US-\d+)/.exec(freshText)?.[1];
+  const generatedNum = generatedId ? Number(generatedId.slice(3)) : 0;
+  check(
+    'P0-9: quick-fix учитывает воркспейс — сгенерирован свободный ID, не US-001',
+    generatedNum > 20,
+    `generated=${generatedId ?? '(нет)'}`,
+  );
+
   const badLines = badText.split('\n').length - 1;
   const markChange = messages.length;
   notify('textDocument/didChange', {

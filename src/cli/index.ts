@@ -32,6 +32,7 @@ import {
   SEMANTIC_RULES,
   type SemanticProvider,
   saveBaseline,
+  splitCollection,
   TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
@@ -78,9 +79,9 @@ function readInputs(paths: string[], cwd: string): { path: string; source: strin
 }
 
 function parseFailUnder(v: string): number {
-  const n = Number.parseInt(v, 10);
-  if (Number.isNaN(n) || n < 0 || n > 100)
-    throw new Error('--fail-under должен быть числом 0..100');
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 100)
+    throw new Error('--fail-under должен быть целым числом 0..100');
   return n;
 }
 
@@ -150,20 +151,19 @@ program
   .option('--agent-command <cmd>', 'команда CLI-агента для --semantic agent')
   .option(
     '--agent-arg <arg>',
-    'аргумент CLI-агента (повторяемая)',
-    (v: string, prev: string[]) => [...prev, v],
-    [] as string[],
+    'аргумент CLI-агента (повторяемая; без флага — semantic.args из конфига)',
+    (v: string, prev: string[] | undefined) => [...(prev ?? []), v],
   )
   .option('--fail-under <n>', 'порог score для exit 1', parseFailUnder)
   .option('--no-cache', 'не использовать кэш семантики')
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
   .option(
     '--preset <name>',
-    'пресет конвенций (zooticket|speckit|openspec), повторяемая',
+    'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
     (v: string, prev: string[]) => [...prev, v],
     [] as string[],
   )
-  .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit/baseline.json)')
+  .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)')
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .option(
@@ -207,6 +207,11 @@ program
         command: opts.agentCommand as string | undefined,
         agentArgs: opts.agentArg as string[] | undefined,
       });
+      if (opts.fixSemantic && !provider) {
+        throw new Error(
+          '--fix-semantic требует --semantic direct|agent: без семантического провайдера замены применять не к чему',
+        );
+      }
       if (provider) {
         if (opts.dryRun && !opts.fixSemantic) {
           console.error('sa-kit: --dry-run без --fix-semantic игнорируется');
@@ -216,12 +221,27 @@ program
           dir: resolve(cwd, config.cache.dir),
         });
         const byPath = new Map(inputs.map((i) => [i.path, i]));
+        // Виртуальные документы коллекций (fr.md#FR-01) группируем по реальному
+        // файлу: семантика гоняется один раз на файл, находки раскладываются
+        // по виртуальным документам по строкам цитат.
+        const groups = new Map<string, typeof report.files>();
         for (const fileReport of report.files) {
-          const input = byPath.get(fileReport.path);
-          if (!input) continue;
+          const realPath = fileReport.path.split('#')[0] ?? fileReport.path;
+          const list = groups.get(realPath) ?? [];
+          list.push(fileReport);
+          groups.set(realPath, list);
+        }
+        for (const [realPath, fileReports] of groups) {
+          const input = byPath.get(realPath);
+          if (!input) {
+            console.error(
+              `sa-kit: --semantic: входной файл не найден для отчёта ${realPath} (${fileReports.length} документ(ов) пропущено)`,
+            );
+            continue;
+          }
           const result = await assessDocument(
             provider,
-            { id: fileReport.id, path: fileReport.path, source: input.source },
+            { id: fileReports[0]?.id ?? null, path: realPath, source: input.source },
             { cache },
           );
           if (opts.fixSemantic && result.findings.some((f) => f.replacement)) {
@@ -231,29 +251,40 @@ program
                 for (const f of result.findings) {
                   if (f.replacement) {
                     console.error(
-                      `[dry-run] ${fileReport.path}: "${f.evidenceQuote}" -> "${f.replacement}"`,
+                      `[dry-run] ${realPath}: "${f.evidenceQuote}" -> "${f.replacement}"`,
                     );
                   }
                 }
               } else {
-                writeFileSync(resolve(cwd, fileReport.path), newSource, 'utf8');
-                console.error(`sa-kit: --fix-semantic обновил ${fileReport.path}`);
+                writeFileSync(resolve(cwd, realPath), newSource, 'utf8');
+                console.error(`sa-kit: --fix-semantic обновил ${realPath}`);
               }
             }
           }
-          if (result.findings.length > 0) {
-            report = mergeDiagnostics(
-              report,
-              fileReport.path,
-              diagnosticsFromFindings(result.findings, input.source),
-              config,
+          if (result.findings.length === 0) continue;
+          const allDiags = diagnosticsFromFindings(result.findings, input.source);
+          const isCollection = fileReports.some((f) => f.path !== realPath);
+          if (!isCollection) {
+            report = mergeDiagnostics(report, realPath, allDiags, config);
+            continue;
+          }
+          const parts = splitCollection(parseDocument(input.path, input.source));
+          for (const fileReport of fileReports) {
+            const part = parts.find((p) => p.path === fileReport.path);
+            const from = part?.headings[0]?.line ?? 1;
+            const to = part?.collectionEndLine ?? Number.MAX_SAFE_INTEGER;
+            const scoped = allDiags.filter(
+              (d) => d.range.start.line >= from && d.range.start.line <= to,
             );
+            if (scoped.length > 0) {
+              report = mergeDiagnostics(report, fileReport.path, scoped, config);
+            }
           }
         }
       }
       const baselineArg = (opts.baselineUpdate ?? opts.baseline) as boolean | string | undefined;
       if (baselineArg !== undefined) {
-        const bpPath = baselineArg === true ? '.sa-kit/baseline.json' : (baselineArg as string);
+        const bpPath = baselineArg === true ? '.sa-kit-baseline.json' : (baselineArg as string);
         const bp = resolve(cwd, bpPath);
         if (opts.baselineUpdate !== undefined) {
           const bl = createBaseline(report);
@@ -319,9 +350,6 @@ program
       const coverageThreshold = opts.failUnderCoverage as number | undefined;
       if (opts.format === 'json') {
         console.log(JSON.stringify(report, null, 2));
-        if (coverageThreshold !== undefined && report.coverage.percent < coverageThreshold) {
-          process.exitCode = 1;
-        }
       } else {
         console.log(
           `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total})`,
@@ -339,11 +367,11 @@ program
             console.log(`  ${t.name}: ${t.requirements.join(', ')}`);
           }
         }
-        if (coverageThreshold !== undefined) {
-          if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
-        } else if (report.requirements.some((r) => r.refs.length === 0)) {
-          process.exitCode = 1;
-        }
+      }
+      if (coverageThreshold !== undefined) {
+        if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
+      } else if (report.requirements.some((r) => r.refs.length === 0)) {
+        process.exitCode = 1;
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
@@ -472,6 +500,10 @@ program
       child.on('error', (err) => {
         clearTimeout(timer);
         resolvePromise({ ok: false, detail: String(err) });
+      });
+      child.stdin.on('error', (err) => {
+        clearTimeout(timer);
+        resolvePromise({ ok: false, detail: `stdin: ${String(err)}` });
       });
       child.stdin.write(
         `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'sa-kit-doctor', version: CORE_VERSION } } })}\n`,

@@ -21,6 +21,7 @@ let statusBar: vscode.StatusBarItem;
 const codeLensEmitter = new vscode.EventEmitter<void>();
 const lastScores = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+let lintWorkspaceCache: { at: number; path: string; inputs: { path: string; source: string }[] } | undefined;
 
 function buildConfig(folderPath: string, settingsUri: vscode.Uri): SaKitConfig {
   let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
@@ -85,28 +86,78 @@ function updateStatusBar(doc: vscode.TextDocument | undefined, errors: number | 
   statusBar.show();
 }
 
-function lintDocument(doc: vscode.TextDocument, notify = false): void {
+async function workspaceInputsForLint(
+  doc: vscode.TextDocument,
+  folderPath: string,
+): Promise<{ path: string; source: string }[]> {
+  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  if (
+    lintWorkspaceCache &&
+    Date.now() - lintWorkspaceCache.at < 3000 &&
+    lintWorkspaceCache.path === folderPath
+  ) {
+    const inputs = [...lintWorkspaceCache.inputs];
+    const idx = inputs.findIndex((i) => i.path === relPath);
+    const cur = { path: relPath, source: doc.getText() };
+    if (idx >= 0) inputs[idx] = cur;
+    else inputs.push(cur);
+    return inputs;
+  }
+  const uris = await vscode.workspace.findFiles(
+    '**/*.md',
+    '**/{node_modules,.git,dist,coverage}/**',
+    500,
+  );
+  const inputs: { path: string; source: string }[] = [];
+  for (const uri of uris) {
+    try {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      if (bytes.byteLength > 512_000) continue;
+      inputs.push({
+        path: vscode.workspace.asRelativePath(uri, false),
+        source: new TextDecoder('utf-8').decode(bytes),
+      });
+    } catch {
+      // пропускаем недоступные файлы
+    }
+  }
+  const idx = inputs.findIndex((i) => i.path === relPath);
+  const cur = { path: relPath, source: doc.getText() };
+  if (idx >= 0) inputs[idx] = cur;
+  else inputs.push(cur);
+  lintWorkspaceCache = { at: Date.now(), path: folderPath, inputs: [...inputs] };
+  return inputs;
+}
+
+async function lintDocument(doc: vscode.TextDocument, notify = false): Promise<void> {
   if (!isLintable(doc)) return;
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
-  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const folderPath = folder?.uri.fsPath ?? '';
+  const cfg = buildConfig(folderPath, doc.uri);
   const relPath = vscode.workspace.asRelativePath(doc.uri, false);
-  const report = runStructural([{ path: relPath, source: doc.getText() }], cfg);
+  const inputs = await workspaceInputsForLint(doc, folderPath);
+  const report = runStructural(inputs, cfg);
+  const ownFiles = report.files.filter((file) => {
+    const base = file.path.split('#')[0] ?? file.path;
+    return base === relPath;
+  });
 
   const diagnostics: vscode.Diagnostic[] = [];
-  for (const file of report.files) {
+  for (const file of ownFiles) {
     for (const d of file.diagnostics) diagnostics.push(toVsDiagnostic(d));
   }
   collection.set(doc.uri, diagnostics);
-  lastScores.set(doc.uri.toString(), report.summary.score);
+  const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
+  const warnings = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
+  const score = ownFiles.length === 0 ? 100 : Math.round(ownFiles.reduce((s, f) => s + f.score, 0) / ownFiles.length);
+  lastScores.set(doc.uri.toString(), score);
   codeLensEmitter.fire();
-  updateStatusBar(doc, report.summary.errors);
+  updateStatusBar(doc, errors);
 
-  output.appendLine(
-    `${relPath}: score=${report.summary.score} errors=${report.summary.errors} warnings=${report.summary.warnings}`,
-  );
+  output.appendLine(`${relPath}: score=${score} errors=${errors} warnings=${warnings}`);
   if (notify) {
     void vscode.window.showInformationMessage(
-      `SA-Kit: score ${report.summary.score}, ошибок ${report.summary.errors}, предупреждений ${report.summary.warnings}`,
+      `SA-Kit: score ${score}, ошибок ${errors}, предупреждений ${warnings}`,
     );
   }
 }
@@ -175,16 +226,20 @@ async function lintWorkspace(): Promise<void> {
   );
 }
 
-function provideQuickFixes(
+async function provideQuickFixes(
   doc: vscode.TextDocument,
   _range: vscode.Range,
   context: vscode.CodeActionContext,
-): vscode.CodeAction[] {
+): Promise<vscode.CodeAction[]> {
   if (!isLintable(doc)) return [];
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
   const source = doc.getText();
   const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  const workspaceInputs = (await collectWorkspaceInputs(doc)).map((i) => ({
+    path: i.path,
+    source: i.source,
+  }));
   const actions: vscode.CodeAction[] = [];
   for (const vd of context.diagnostics) {
     if (vd.source !== 'sa-kit') continue;
@@ -212,7 +267,9 @@ function provideQuickFixes(
       },
       source: 'structural',
     };
-    const plan = planQuickFixForDiagnostic({ path: relPath, source }, cfg, coreDiag);
+    const plan = planQuickFixForDiagnostic({ path: relPath, source }, cfg, coreDiag, {
+      workspaceInputs,
+    });
     if (!plan) continue;
     const action = new vscode.CodeAction(plan.title, vscode.CodeActionKind.QuickFix);
     action.diagnostics = [vd];
@@ -411,14 +468,24 @@ export function activate(context: vscode.ExtensionContext): void {
       if (isLintable(doc)) lintDocument(doc);
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (isLintable(doc)) lintDocument(doc);
+      if (isLintable(doc)) {
+        lintWorkspaceCache = undefined;
+        void lintDocument(doc);
+      }
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (isLintable(e.document)) scheduleLint(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
+      lintWorkspaceCache = undefined;
       collection.delete(doc.uri);
       lastScores.delete(doc.uri.toString());
+      const key = doc.uri.toString();
+      const timer = timers.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        timers.delete(key);
+      }
     }),
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       updateStatusBar(editor?.document, undefined);

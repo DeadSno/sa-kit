@@ -26,6 +26,8 @@ jobs:
         run: node scripts/lsp-physical-test.mjs
       - name: Semantic physical test (HTTP-стаб + CLI --fix-semantic)
         run: node scripts/semantic-physical-test.mjs
+      - name: CLI physical test (exit-коды, --fix, агент, кэш, baseline)
+        run: node scripts/cli-physical-test.mjs
       - name: MCP HTTP physical test (реальный процесс, токен)
         run: node scripts/mcp-http-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)

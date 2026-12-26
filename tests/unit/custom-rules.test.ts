@@ -118,6 +118,12 @@ describe('custom declarative rules (rule-паки)', () => {
       validateCustomRules([{ ...MANUAL_RULE, pattern: '(a|b)*$' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
     expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a|aa){10,}' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a+){2,4}$' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
       validateCustomRules([{ ...MANUAL_RULE, pattern: '(a)\\1' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
     expect(() =>

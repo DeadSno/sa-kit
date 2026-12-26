@@ -1,5 +1,5 @@
 import type { SaKitConfig } from '../config/index.js';
-import { TYPE_PREFIX } from '../ids/index.js';
+import { patternForType, TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument } from '../parser/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
@@ -12,19 +12,113 @@ export interface FixResult {
 }
 
 function yamlScalar(value: string): string {
-  return /[:#[\]{}>|*&!%@`]/.test(value) || value.trim() !== value ? JSON.stringify(value) : value;
+  if (value === '') return '""';
+  const needsQuote =
+    value.trim() !== value ||
+    /^(?:true|false|yes|no|on|off|null|~)$/i.test(value) ||
+    /^[+-]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ||
+    /^\d{4}-\d{2}-\d{2}/.test(value) ||
+    /^[-?:](?:\s|$)/.test(value) ||
+    /^['"!&*{},[\]|>@`%]/.test(value) ||
+    /:\s/.test(value) ||
+    /\s#/.test(value) ||
+    /[:#[\]{}>|*&!%@`]/.test(value);
+  return needsQuote ? JSON.stringify(value) : value;
 }
 
-function nextIdForType(type: string, used: Set<string>): string {
-  const prefix = TYPE_PREFIX[type] ?? 'US';
-  const re = new RegExp(`^${prefix}-(\\d+)$`);
+function domainFromUsed(used: Set<string>): string | undefined {
+  const counts = new Map<string, number>();
+  for (const id of used) {
+    const m = id.match(/^UC-([A-Z]{2,4})-\d+$/);
+    if (m?.[1]) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+}
+
+function digitsWidth(raw: string): number {
+  const exact = raw.match(/\\d\{(\d+)(?:,(\d*))?\}/);
+  if (exact?.[1]) return Number.parseInt(exact[1], 10);
+  const bracket = raw.match(/\[0-9\]\{(\d+)(?:,(\d*))?\}/);
+  if (bracket?.[1]) return Number.parseInt(bracket[1], 10);
+  return 3;
+}
+
+/** Строит следующий ID по кастомному паттерну ids.patterns; null — паттерн не разобран. */
+function idFromPattern(
+  type: string,
+  raw: string,
+  used: Set<string>,
+  domain: string | undefined,
+): string | null {
+  const pattern = patternForType(type, { [type]: raw });
   let max = 0;
   for (const id of used) {
-    const m = id.match(re);
+    if (!pattern.test(id)) continue;
+    const m = id.match(/(\d+)$/);
     if (m?.[1]) max = Math.max(max, Number.parseInt(m[1], 10));
   }
-  const next = max + 1;
-  const id = `${prefix}-${String(next).padStart(3, '0')}`;
+  const digits = String(max + 1).padStart(digitsWidth(raw), '0');
+  let s = raw.trim();
+  if (s.startsWith('^')) s = s.slice(1);
+  if (s.endsWith('$') && !s.endsWith('\\$')) s = s.slice(0, -1);
+  const unwrap = (body: string): string =>
+    body.startsWith('(?:') && body.endsWith(')') ? body.slice(3, -1) : body;
+  s = unwrap(s);
+  if (s.startsWith('^')) s = s.slice(1);
+  if (s.endsWith('$') && !s.endsWith('\\$')) s = s.slice(0, -1);
+  // Домен use-case: опциональная группа — по конвенции корпуса, иначе без домена.
+  s = s.replace(/\(\?:-\[A-Z\]\{2,4\}\)(\?)?|-\[A-Z\]\{2,4\}/g, (whole) => {
+    if (whole.startsWith('(?:')) {
+      const optional = whole.endsWith('?');
+      const replacement = domain ? `-${domain}` : optional ? '' : '-XX';
+      return replacement;
+    }
+    return `-${domain ?? 'XX'}`;
+  });
+  s = s.replace(/\[A-Z\]\{\d+(?:,\d*)?\}/g, domain ?? 'XX');
+  const prefix = TYPE_PREFIX[type] ?? 'US';
+  s = s.replace(/\(\?:(?:US|UC|FR|NFR|TC)(?:\|(?:US|UC|FR|NFR|TC))*\)/g, (whole) => {
+    const alts = whole
+      .replace(/^\(\?:/, '')
+      .replace(/^\(/, '')
+      .replace(/\)$/, '')
+      .split('|');
+    return alts.includes(prefix) ? prefix : (alts[0] ?? whole);
+  });
+  s = s.replace(
+    /\\d\{\d+(?:,\d*)?\}|\\d\+|\\d|\[0-9\]\{\d+(?:,\d*)?\}|\[0-9\]\+|\[0-9\]/g,
+    '\u0001',
+  );
+  s = s.replace(/\\([.\-\\])/g, '$1');
+  if (/[()[\]{}*+?|]/.test(s)) return null;
+  if (!s.includes('\u0001')) return null;
+  return s.replaceAll('\u0001', digits);
+}
+
+function nextIdForType(
+  type: string,
+  used: Set<string>,
+  customPatterns: Record<string, string> = {},
+): string {
+  const prefix = TYPE_PREFIX[type] ?? 'US';
+  const domain = type === 'use-case' ? domainFromUsed(used) : undefined;
+  const raw = customPatterns[type];
+  let id: string | null = null;
+  if (raw) {
+    id = idFromPattern(type, raw, used, domain);
+  }
+  if (!id) {
+    const pattern = patternForType(type, customPatterns);
+    let max = 0;
+    for (const candidate of used) {
+      const m = candidate.match(new RegExp(`^${prefix}-(?:[A-Z]{2,4}-)?(\\d+)$`));
+      if (m?.[1] && (pattern.test(candidate) || !raw)) {
+        max = Math.max(max, Number.parseInt(m[1], 10));
+      }
+    }
+    const body = type === 'use-case' && domain ? `${prefix}-${domain}` : prefix;
+    id = `${body}-${String(max + 1).padStart(3, '0')}`;
+  }
   used.add(id);
   return id;
 }
@@ -38,9 +132,25 @@ function titleFromDoc(doc: ParsedDocument): string {
   return stripped || h1.text;
 }
 
+function synthesizeFieldLines(fm: Frontmatter): [string, string][] {
+  const orderedKeys = ['id', 'type', 'title', 'status', 'priority', 'version', 'supersedes'];
+  const out: [string, string][] = [];
+  const seen = new Set<string>();
+  const push = (k: string, v: unknown): void => {
+    if (seen.has(k) || k === 'lint') return;
+    if (typeof v === 'string' && v !== '') out.push([k, v]);
+    else if (typeof v === 'number') out.push([k, String(v)]);
+    seen.add(k);
+  };
+  for (const k of orderedKeys) push(k, fm[k]);
+  for (const [k, v] of Object.entries(fm)) push(k, v);
+  return out;
+}
+
 function fixFrontmatter(
   file: InputFile,
   usedIds: Set<string>,
+  config: SaKitConfig,
 ): { source: string; changed: boolean } {
   const doc = parseDocument(file.path, file.source);
   if (doc.frontmatterError) return { source: file.source, changed: false };
@@ -51,20 +161,39 @@ function fixFrontmatter(
   if (!fm.status) missing.push(['status', 'draft']);
   if (!fm.id) {
     const type = fm.type ?? 'user-story';
-    missing.push(['id', nextIdForType(type, usedIds)]);
+    missing.push(['id', nextIdForType(type, usedIds, config.ids.patterns)]);
   }
   if (missing.length === 0) return { source: file.source, changed: false };
 
-  const linesToInsert = missing.map(([k, v]) => `${k}: ${yamlScalar(v)}`);
   const lines = file.source.split('\n');
   const hasYamlBlock = lines[0]?.trim() === '---';
   if (hasYamlBlock) {
     const closeIdx = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
     if (closeIdx > 0) {
-      lines.splice(closeIdx, 0, ...linesToInsert);
+      // Пустые существующие поля заменяем на месте (иначе дубль ключа в YAML),
+      // отсутствующие — вставляем перед закрывающим ---.
+      const linesToInsert: string[] = [];
+      for (const [k, v] of missing) {
+        const line = `${k}: ${yamlScalar(v)}`;
+        const keyRe = new RegExp(`^${k}\\s*:`);
+        const existingIdx = lines.findIndex((l, i) => i > 0 && i < closeIdx && keyRe.test(l));
+        if (existingIdx > 0) lines[existingIdx] = line;
+        else linesToInsert.push(line);
+      }
+      if (linesToInsert.length > 0) lines.splice(closeIdx, 0, ...linesToInsert);
       return { source: lines.join('\n'), changed: true };
     }
   }
+  // Синтезированный frontmatter (шапка-таблица/ID в заголовке без YAML-блока):
+  // материализуем все синтезированные поля, иначе настоящий YAML из одного
+  // недостающего поля при следующем парсинге перекроет синтез и потеряет id/title/type.
+  const synthesized = doc.frontmatter !== null && lines[0]?.trim() !== '---';
+  const fieldMap = new Map<string, string>(
+    synthesized ? synthesizeFieldLines(doc.frontmatter ?? {}) : [],
+  );
+  for (const [k, v] of missing) fieldMap.set(k, v);
+  const uniqueFields = [...fieldMap.entries()];
+  const linesToInsert = uniqueFields.map(([k, v]) => `${k}: ${yamlScalar(v)}`);
   const block = ['---', ...linesToInsert, '---', ''].join('\n');
   return { source: `${block}\n${file.source}`, changed: true };
 }
@@ -91,6 +220,10 @@ function appendSection(source: string, heading: string, body: string): string {
 export interface PlanFixesOptions {
   /** Применять только фикс одного правила (для editor quick-fix). */
   onlyRule?: string;
+  /** Дополнительные файлы воркспейса только для учёта уже занятых ID (quick-fix). */
+  workspaceInputs?: InputFile[];
+  /** Явно занятые ID (альтернатива workspaceInputs). */
+  usedIds?: Iterable<string>;
 }
 
 export function planFixes(
@@ -102,14 +235,17 @@ export function planFixes(
   const stepEnabled = (rules: string[]): boolean => !only || rules.includes(only);
   const off = (ruleId: string): boolean => config.rules[ruleId] === 'off';
   const usedIds = new Set<string>();
-  for (const f of files) {
+  const seedUsedIds = (f: InputFile): void => {
     const doc = parseDocument(f.path, f.source);
     if (doc.frontmatter?.id) usedIds.add(doc.frontmatter.id);
     for (const h of doc.headings) {
       const m = h.text.match(/^(US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/);
       if (m?.[0]) usedIds.add(m[0]);
     }
-  }
+  };
+  for (const f of files) seedUsedIds(f);
+  for (const f of opts.workspaceInputs ?? []) seedUsedIds(f);
+  for (const id of opts.usedIds ?? []) usedIds.add(id);
 
   return files.map((file) => {
     const applied: string[] = [];
@@ -118,7 +254,7 @@ export function planFixes(
     const fmFix =
       (off('SA-STR-001') && off('SA-STR-004')) || !stepEnabled(['SA-STR-001', 'SA-STR-004'])
         ? { source, changed: false }
-        : fixFrontmatter({ path: file.path, source }, usedIds);
+        : fixFrontmatter({ path: file.path, source }, usedIds, config);
     if (fmFix.changed) {
       source = fmFix.source;
       applied.push('SA-STR-001', 'SA-STR-004');
@@ -128,7 +264,9 @@ export function planFixes(
     const text = doc.segments.map((s) => s.text).join(' ');
     const isUserStory = doc.frontmatter?.type === 'user-story';
     const hasTriad =
-      /(как|as)\s+[^.]{0,120}?(хочу|want)/iu.test(text) && /(чтобы|so that)/iu.test(text);
+      /(?<![A-Za-zА-Яа-яЁё0-9])(как|as)(?![A-Za-zА-Яа-яЁё0-9])\s+[^.]{0,120}?(?<![A-Za-zА-Яа-яЁё0-9])(хочу|want)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
+        text,
+      ) && /(?<![A-Za-zА-Яа-яЁё0-9])(чтобы|so that)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(text);
     if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');
@@ -199,6 +337,7 @@ export function planQuickFixForDiagnostic(
   file: InputFile,
   config: SaKitConfig,
   diagnostic: Diagnostic,
+  opts: { workspaceInputs?: InputFile[]; usedIds?: Iterable<string> } = {},
 ): QuickFixPlan | null {
   if (diagnostic.suggestion) {
     return {
@@ -207,7 +346,11 @@ export function planQuickFixForDiagnostic(
       newSource: replaceRangeText(file.source, diagnostic.range, diagnostic.suggestion),
     };
   }
-  const [fixed] = planFixes([file], config, { onlyRule: diagnostic.ruleId });
+  const [fixed] = planFixes([file], config, {
+    onlyRule: diagnostic.ruleId,
+    workspaceInputs: opts.workspaceInputs,
+    usedIds: opts.usedIds,
+  });
   if (!fixed?.changed) return null;
   const relevant =
     diagnostic.ruleId === 'SA-STR-001' || diagnostic.ruleId === 'SA-STR-004'

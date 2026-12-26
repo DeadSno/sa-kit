@@ -78,6 +78,89 @@ describe('collection mode (документы-коллекции ZooTicket)', ()
     expect(report.summary.errors).toBe(0);
   });
 
+  it('P0-8: чужой H2 после подсекций #### обрезает секцию, вложенный #### US-001 — своя секция', () => {
+    const source = `# Требования
+
+### FR-01
+
+#### Формулировка
+
+Система должна показывать слоты. Маркер-ФР1.
+
+#### US-001
+
+Как пользователь, я хочу видеть слоты, чтобы планировать визит.
+
+##### Критерии приёмки
+
+- AC1: Слот виден.
+
+## Приложение
+
+Чужой текст маркер-чужой.
+
+### FR-02
+
+#### Формулировка
+
+Система должна рассчитывать сумму. Маркер-ФР2.
+
+#### Критерии приёмки
+
+- AC1: Сумма верна.
+`;
+    const doc = parseDocument('fr.md', source);
+    const parts = splitCollection(doc);
+    expect(parts.map((p) => p.frontmatter?.id)).toEqual(['FR-01', 'US-001', 'FR-02']);
+    const texts = parts.map((p) => (p.segments ?? []).map((s) => s.text).join(' '));
+    expect(texts[0]).toContain('Маркер-ФР1');
+    expect(texts[0]).not.toContain('Маркер-ФР2');
+    expect(texts[1]).not.toContain('маркер-чужой');
+    expect(texts[1]).toContain('Слот виден');
+    expect(texts[2]).toContain('Маркер-ФР2');
+  });
+
+  it('P0-8: SA-STR-008 не читает пункты списка за границей виртуальной секции', () => {
+    const source = `# Требования
+
+### FR-01
+
+#### Формулировка
+
+Система должна показывать слоты.
+
+#### Критерии приёмки
+
+Текст без пунктов списка.
+
+### FR-02
+
+#### Формулировка
+
+Система должна рассчитывать сумму.
+
+#### Критерии приёмки
+
+- AC1: Сумма верна.
+`;
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.collections.enabled = true;
+    const report = runStructural([{ path: 'fr.md', source }], config);
+    const fr01 = report.files.find((f) => f.id === 'FR-01');
+    const fr02 = report.files.find((f) => f.id === 'FR-02');
+    expect(fr01?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-008');
+    expect(fr02?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-008');
+  });
+
+  it('P0-8: pathConvention не применяется к виртуальным секциям коллекции', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.collections.enabled = true;
+    config.ids.pathConvention = true;
+    const report = runStructural([{ path: 'fr.md', source: COLLECTION }], config);
+    const ids = report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
+    expect(ids).not.toContain('SA-STR-015');
+  });
+
   it('без collections.enabled документ не режется', () => {
     const report = runStructural(
       [{ path: 'fr.md', source: COLLECTION }],

@@ -151,7 +151,26 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
     const id = h.text.match(HEADING_ID_RE)?.[0];
     if (!id) return;
     const next = sections[idx + 1];
-    const endLine = next ? next.line - 1 : lines.length;
+    // Граница секции: следующий ID-заголовок либо чужой заголовок, уводящий
+    // иерархию выше подсекций этой секции. Подсекции в ZooTicket инвертированы
+    // («## Критерии» внутри «### FR-01»), поэтому порог — глубина первого
+    // собственного подсекционного заголовка, а не самой секции.
+    const sectionLineSet = new Set(sections.map((s) => s.line));
+    const upperBound = next ? next.line : lines.length + 1;
+    const firstInner = doc.headings.find(
+      (x) => x.line > h.line && x.line < upperBound && !sectionLineSet.has(x.line),
+    );
+    const shallowLimit = firstInner ? firstInner.depth : h.depth;
+    let boundary = upperBound;
+    for (const x of doc.headings) {
+      if (x.line <= h.line) continue;
+      if (x.line >= upperBound) break;
+      if (x.depth < shallowLimit) {
+        boundary = x.line;
+        break;
+      }
+    }
+    const endLine = boundary - 1;
     const fm = metaToFrontmatter(parseMetaTable(lines, h.line + 1, endLine));
     fm.id ??= id;
     fm.type ??= typeByIdPrefix(id);
@@ -162,6 +181,7 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
       frontmatter: fm,
       frontmatterError: null,
       collectionSection: true,
+      collectionEndLine: endLine,
       headings: doc.headings.filter((x) => x.line >= h.line && x.line <= endLine),
       segments: doc.segments.filter(
         (s) => s.range.start.line >= h.line && s.range.start.line <= endLine,

@@ -28,8 +28,14 @@ export type PackFile = z.infer<typeof PackFileSchema>;
 
 const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
   { re: /\\[1-9]/, reason: 'обратные ссылки запрещены (риск ReDoS)' },
-  { re: /\([^)]*[*+?][^)]*\)\s*[*+]/, reason: 'вложенные квантификаторы' },
-  { re: /\([^)]*\|[^)]*\)\s*[*+]/, reason: 'альтернация под внешним квантификатором' },
+  {
+    re: /\([^)]*[*+?][^)]*\)\s*(?:[*+]|\{\d)/,
+    reason: 'вложенные квантификаторы (включая {n,m})',
+  },
+  {
+    re: /\([^)]*\|[^)]*\)\s*(?:[*+]|\{\d)/,
+    reason: 'альтернация под внешним квантификатором (включая {n,m})',
+  },
   { re: /[*+]\?[*+]/, reason: 'соседние квантификаторы' },
 ];
 
@@ -256,6 +262,15 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
       .map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`)
       .join('\n');
     throw new Error(`Invalid config ${sourcePath}:\n${issues}`);
+  }
+  for (const [type, pattern] of Object.entries(result.data.ids.patterns)) {
+    try {
+      new RegExp(pattern);
+    } catch (err) {
+      throw new Error(
+        `Invalid config ${sourcePath}: ids.patterns["${type}"] — некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
   }
   return result.data;
 }
