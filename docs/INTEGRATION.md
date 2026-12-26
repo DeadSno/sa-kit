@@ -33,6 +33,46 @@
 { "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "sa-kit-mcp"] } } }
 ```
 
+## Baseline и автофиксы (CLI)
+
+```bash
+npx sa-kit lint spec/**/*.md --baseline-update   # зафиксировать текущие нарушения
+npx sa-kit lint spec/**/*.md --baseline          # падают только новые нарушения
+npx sa-kit lint spec/**/*.md --fix               # скелеты frontmatter/критериев/негатива
+```
+
+Baseline по умолчанию — `.sa-kit/baseline.json` (fingerprints нарушений), коммитится в репозиторий.
+
+## GitHub Action
+
+Готовый composite-action лежит в каталоге `action/` этого репозитория:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+steps:
+  - uses: DeadSno/sa-kit/action@v0.0.1
+    with:
+      paths: 'spec/**/*.md'
+      preset: zooticket
+```
+
+SARIF по умолчанию загружается в code scanning, нарушения видны аннотациями в PR.
+
+## Spec Kit и OpenSpec
+
+SA-Kit ставится quality-гейтом перед генерацией: `/speckit.specify` сначала поедает
+требования — прогоните `sa-kit lint` по входным FR/US до этого шага.
+Пресеты `speckit`/`openspec` отключают ID/AC-правила под их форматы артефактов
+(остаются словарь, триада EN и проверка ссылок), шаблоны создаются так:
+
+```bash
+npx sa-kit init --target speckit --dir specs/my-feature
+npx sa-kit init --target openspec --dir openspec/specs/my-capability
+npx sa-kit lint specs/my-feature --preset speckit
+```
+
 ## CLI-агент как семантический провайдер (без MCP)
 
 В `sa-kit.config.json`:

@@ -4,6 +4,7 @@ import {
   parseDocument,
   runStructural,
   splitCollection,
+  TARGET_TEMPLATES,
 } from '../../src/core/index.js';
 
 const COLLECTION = `# Функциональные требования (FR)
@@ -134,6 +135,20 @@ describe('preset zooticket', () => {
     expect(cfg.ids.patterns.prd).toBe('^FR-\\d{2}$');
     expect(cfg.ids.patterns['user-story']).toBe('^US-\\d{3}$');
     expect(cfg.dictionaries.languages).toEqual(expect.arrayContaining(['ru', 'en']));
+  });
+
+  it('пресеты speckit/openspec: коллекции + отключённые ID/AC правила, шаблоны на месте', () => {
+    for (const name of ['speckit', 'openspec'] as const) {
+      const cfg = applySaKitPreset(structuredClone(DEFAULT_CONFIG), name);
+      expect(cfg.collections.enabled).toBe(true);
+      expect(cfg.rules['SA-STR-001']).toBe('off');
+      expect(cfg.rules['SA-STR-007']).toBe('off');
+      expect(cfg.dictionaries.languages).toContain('en');
+    }
+    expect(TARGET_TEMPLATES.speckit).toContain('FR-001');
+    expect(TARGET_TEMPLATES.speckit).toContain('## User Scenarios & Testing');
+    expect(TARGET_TEMPLATES.openspec).toContain('### Requirement:');
+    expect(TARGET_TEMPLATES.openspec).toContain('#### Scenario:');
   });
 
   it('неизвестный пресет бросает ошибку', () => {

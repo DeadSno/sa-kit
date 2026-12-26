@@ -1,0 +1,81 @@
+name: SA-Kit lint
+description: Линтер требований SA-Kit (структурная проверка, опционально SARIF в code scanning)
+author: Vladislav (DeadSno)
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  paths:
+    description: Пути/глобы требований (пусто — include из sa-kit.config.json)
+    required: false
+    default: ''
+  version:
+    description: Версия sa-kit из npm
+    required: false
+    default: '0.0.1'
+  format:
+    description: Формат отчёта (sarif|text|json)
+    required: false
+    default: 'sarif'
+  fail-under:
+    description: Порог score для падения (пусто — из конфига)
+    required: false
+    default: ''
+  preset:
+    description: Пресет конвенций (zooticket|speckit|openspec)
+    required: false
+    default: ''
+  collections:
+    description: Включить режим документов-коллекций
+    required: false
+    default: 'false'
+  upload-sarif:
+    description: Загрузить SARIF в GitHub code scanning
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+
+    - id: lint
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
+        INPUT_PRESET: ${{ inputs.preset }}
+        INPUT_COLLECTIONS: ${{ inputs.collections }}
+      run: |
+        args=(lint --format "$INPUT_FORMAT")
+        if [ -n "$INPUT_FAIL_UNDER" ]; then args+=(--fail-under "$INPUT_FAIL_UNDER"); fi
+        if [ -n "$INPUT_PRESET" ]; then args+=(--preset "$INPUT_PRESET"); fi
+        if [ "$INPUT_COLLECTIONS" = "true" ]; then args+=(--collections); fi
+        set +e
+        if [ "$INPUT_FORMAT" = "sarif" ]; then
+          # shellcheck disable=SC2086
+          npx -y "sa-kit@$INPUT_VERSION" "${args[@]}" $INPUT_PATHS > sa-kit.sarif
+        else
+          # shellcheck disable=SC2086
+          npx -y "sa-kit@$INPUT_VERSION" "${args[@]}" $INPUT_PATHS
+        fi
+        code=$?
+        set -e
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.upload-sarif == 'true' && inputs.format == 'sarif'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: sa-kit.sarif
+        category: sa-kit
+
+    - if: steps.lint.outputs.exit_code != '0' && steps.lint.outputs.exit_code != ''
+      shell: bash
+      run: |
+        echo "::error::SA-Kit lint завершился с кодом ${{ steps.lint.outputs.exit_code }}"
+        exit 1

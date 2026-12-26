@@ -1,3 +1,63 @@
+export const TARGET_TEMPLATE_TYPES = ['speckit', 'openspec'] as const;
+export type TargetTemplateType = (typeof TARGET_TEMPLATE_TYPES)[number];
+
+export function isTargetTemplateType(v: string): v is TargetTemplateType {
+  return (TARGET_TEMPLATE_TYPES as readonly string[]).includes(v);
+}
+
+export const TARGET_TEMPLATES: Record<TargetTemplateType, string> = {
+  speckit: `# Feature Specification: [НАЗВАНИЕ ФИЧИ]
+
+**Feature Branch**: \`[###-feature-name]\`
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - [Название истории] (Priority: P1)
+
+As a [роль], I want [действие], so that [ценность].
+
+**Why this priority**: [обоснование]
+
+**Independent Test**: [как проверить историю независимо]
+
+**Acceptance Scenarios**:
+
+1. **Given** [состояние], **When** [действие], **Then** [результат]
+
+---
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: Система ДОЛЖНА [обязательное поведение]
+- **FR-002**: Система ДОЛЖНА [обязательное поведение]
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: [измеримый результат]
+`,
+  openspec: `# [Название capability]
+
+## Purpose
+
+[Назначение capability одним-двумя предложениями.]
+
+## Requirements
+
+### Requirement: [Имя требования]
+
+Система ДОЛЖНА [нормативное поведение с SHALL/MUST-аналогом на русском или английском].
+
+#### Scenario: [Имя сценария]
+
+- **WHEN** [условие]
+- **THEN** [ожидаемый результат]
+`,
+};
+
 export const TEMPLATE_TYPES = ['user-story', 'use-case', 'prd'] as const;
 export type TemplateType = (typeof TEMPLATE_TYPES)[number];
 

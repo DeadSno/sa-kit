@@ -53,6 +53,12 @@ npx sa-kit lint zooticket/docs/01-requirements --preset zooticket
 по заголовкам секций `### FR-01 …`; адаптер шапки-таблицы синтезирует frontmatter
 из таблицы «Статус/Приоритет» и ID в H1, если YAML-frontmatter нет.
 
+Baseline (`--baseline-update` / `--baseline`) фиксирует текущие нарушения, чтобы
+падали только новые; `--fix` добавляет скелеты frontmatter, критериев и негативного
+сценария. GitHub Action с SARIF-аннотациями — в [`action/`](action/README.md);
+пресеты `speckit`/`openspec` и `init --target` — для spec-driven пайплайнов
+(см. [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+
 ## Разработка
 
 ```bash

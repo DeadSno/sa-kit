@@ -3,26 +3,33 @@ import { join, relative, resolve } from 'node:path';
 import { Command } from 'commander';
 import fg from 'fast-glob';
 import {
+  applyBaseline,
   applySaKitPreset,
   assessDocument,
   buildWorkspaceIndex,
   CORE_VERSION,
   createAgentProvider,
   createAnthropicProvider,
+  createBaseline,
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   FileCache,
   formatReport,
+  isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
+  loadBaseline,
   loadConfig,
   mergeDiagnostics,
   parseDocument,
+  planFixes,
   type ReportFormat,
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
   type SemanticProvider,
+  saveBaseline,
+  TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
 } from '../core/index.js';
@@ -149,10 +156,13 @@ program
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
   .option(
     '--preset <name>',
-    'пресет конвенций (zooticket), повторяемая',
+    'пресет конвенций (zooticket|speckit|openspec), повторяемая',
     (v: string, prev: string[]) => [...prev, v],
     [] as string[],
   )
+  .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit/baseline.json)')
+  .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
+  .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .action(async (paths: string[], opts) => {
     try {
       const cwd = process.cwd();
@@ -168,7 +178,19 @@ program
         );
         return;
       }
-      const inputs = readInputs(files, cwd);
+      let inputs = readInputs(files, cwd);
+      if (opts.fix) {
+        const fixes = planFixes(inputs, config);
+        let changed = 0;
+        inputs = fixes.map((f) => {
+          if (f.changed) {
+            writeFileSync(resolve(cwd, f.path), f.source, 'utf8');
+            changed++;
+          }
+          return { path: f.path, source: f.source };
+        });
+        console.error(`sa-kit: --fix изменил файлов: ${changed}`);
+      }
       let report = runStructural(inputs, config);
 
       const provider = await resolveSemanticProvider(opts.semantic as string, config, {
@@ -199,6 +221,23 @@ program
               config,
             );
           }
+        }
+      }
+      const baselineArg = (opts.baselineUpdate ?? opts.baseline) as boolean | string | undefined;
+      if (baselineArg !== undefined) {
+        const bpPath = baselineArg === true ? '.sa-kit/baseline.json' : (baselineArg as string);
+        const bp = resolve(cwd, bpPath);
+        if (opts.baselineUpdate !== undefined) {
+          const bl = createBaseline(report);
+          saveBaseline(bp, bl);
+          report = applyBaseline(report, bl, config).report;
+          console.error(`sa-kit: baseline записан (${bl.entries.length} записей): ${bp}`);
+        } else if (existsSync(bp)) {
+          const applied = applyBaseline(report, loadBaseline(bp), config);
+          report = applied.report;
+          console.error(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
+        } else {
+          console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
         }
       }
       console.log(formatReport(report, parseFormat(opts.format as string)));
@@ -243,24 +282,42 @@ program
   .command('init')
   .description('Создать шаблон требования')
   .option('--type <type>', 'user-story|use-case|prd', 'user-story')
-  .option('--dir <dir>', 'каталог назначения', 'spec')
-  .option('--name <file>', 'имя файла (по умолчанию <type>.md)')
+  .option('--dir <dir>', 'каталог назначения (по умолчанию spec, для --target — по фреймворку)')
+  .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
   .option('--force', 'перезаписать существующий файл')
+  .option('--target <target>', 'speckit|openspec: шаблон под spec-driven фреймворк')
   .action((opts) => {
     try {
+      const targetKind = opts.target as string | undefined;
+      if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
+        fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec`);
+        return;
+      }
       const type = opts.type as string;
-      if (!isTemplateType(type)) {
+      if (!targetKind && !isTemplateType(type)) {
         fail(`Неизвестный тип "${type}": ожидается user-story|use-case|prd`);
         return;
       }
-      const dir = resolve(process.cwd(), opts.dir as string);
+      const defaultDir = targetKind
+        ? targetKind === 'speckit'
+          ? 'specs/example-feature'
+          : 'openspec/specs/example-capability'
+        : 'spec';
+      const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? defaultDir);
       mkdirSync(dir, { recursive: true });
-      const target = join(dir, (opts.name as string | undefined) ?? `${type}.md`);
+      const fileName = (opts.name as string | undefined) ?? (targetKind ? 'spec.md' : `${type}.md`);
+      const target = join(dir, fileName);
       if (existsSync(target) && !opts.force) {
         fail(`Файл уже существует: ${target} (используйте --force)`);
         return;
       }
-      writeFileSync(target, TEMPLATES[type], 'utf8');
+      writeFileSync(
+        target,
+        targetKind
+          ? TARGET_TEMPLATES[targetKind]
+          : TEMPLATES[type as 'user-story' | 'use-case' | 'prd'],
+        'utf8',
+      );
       console.log(`Создан ${target}`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

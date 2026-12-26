@@ -64,15 +64,15 @@ export const SaKitConfigSchema = z.object({
   collections: z
     .object({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
-  presets: z.array(z.enum(['zooticket'])).default([]),
+  presets: z.array(z.enum(['zooticket', 'speckit', 'openspec'])).default([]),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
 
 export const DEFAULT_CONFIG: SaKitConfig = SaKitConfigSchema.parse({});
 
-export type SaKitPreset = 'zooticket';
-export const SA_KIT_PRESETS: readonly SaKitPreset[] = ['zooticket'];
+export type SaKitPreset = 'zooticket' | 'speckit' | 'openspec';
+export const SA_KIT_PRESETS: readonly SaKitPreset[] = ['zooticket', 'speckit', 'openspec'];
 
 /** Пресет конвенций ZooTicket (DeadSno/sa-portfolio): коллекции FR, схемы FR-NN/US-NNN/UC-<домен>-NN. */
 export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConfig {
@@ -87,6 +87,37 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
       ...next.ids.patterns,
     };
     const langs = new Set<string>([...next.dictionaries.languages, 'ru', 'en']);
+    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    return next;
+  }
+  if (preset === 'speckit') {
+    // Spec Kit: specs/<feature>/spec.md без frontmatter; работают словарь, триада EN и ссылки.
+    next.collections.enabled = true;
+    next.ids.patterns = { prd: '^FR-\\d{3}$', ...next.ids.patterns };
+    next.rules = {
+      'SA-STR-001': 'off',
+      'SA-STR-002': 'off',
+      'SA-STR-004': 'off',
+      'SA-STR-007': 'off',
+      'SA-STR-008': 'off',
+      ...next.rules,
+    };
+    const langs = new Set<string>([...next.dictionaries.languages, 'en']);
+    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    return next;
+  }
+  if (preset === 'openspec') {
+    // OpenSpec: ### Requirement: … / #### Scenario: … без ID и критериев-заголовков.
+    next.collections.enabled = true;
+    next.rules = {
+      'SA-STR-001': 'off',
+      'SA-STR-002': 'off',
+      'SA-STR-004': 'off',
+      'SA-STR-007': 'off',
+      'SA-STR-008': 'off',
+      ...next.rules,
+    };
+    const langs = new Set<string>([...next.dictionaries.languages, 'en']);
     next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
     return next;
   }

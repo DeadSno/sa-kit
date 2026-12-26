@@ -72,6 +72,12 @@ export function runStructural(files: InputFile[], config: SaKitConfig): Report {
   return { schemaVersion: 1, files: fileReports, summary, exitCode };
 }
 
+/** Пересобирает отчёт из файловых результатов (score, summary, exitCode). */
+export function rebuildReport(files: FileReport[], config: SaKitConfig): Report {
+  const { exitCode, ...summary } = summarize(files, config);
+  return { schemaVersion: 1, files, summary, exitCode };
+}
+
 /** Добавляет диагностики (например, семантические) в отчёт и пересчитывает score/exit. */
 export function mergeDiagnostics(
   report: Report,
