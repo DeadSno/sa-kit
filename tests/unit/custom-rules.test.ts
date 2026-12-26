@@ -110,6 +110,21 @@ describe('custom declarative rules (rule-паки)', () => {
     );
   });
 
+  it('ReDoS-гвард отклоняет вложенные квантификаторы и обратные ссылки', () => {
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a+)+$' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a|b)*$' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a)\\1' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: 'a'.repeat(501) }], 'config.json'),
+    ).toThrow(/500 символов/);
+  });
+
   it('packs: JSON-пак рядом с конфигом подгружается, дубли с inline запрещены', () => {
     const base = mkdtempSync(join(tmpdir(), 'sa-kit-pack-'));
     mkdirSync(join(base, 'packs'), { recursive: true });

@@ -1,0 +1,10 @@
+repos:
+  - repo: https://github.com/DeadSno/sa-kit
+    rev: main
+    hooks:
+      - id: sa-kit-lint
+        name: SA-Kit lint
+        description: Структурная проверка требований (нужен установленный sa-kit в PATH)
+        entry: sa-kit lint
+        language: system
+        types_or: [markdown]

@@ -26,6 +26,24 @@ export const PackFileSchema = z.object({
 });
 export type PackFile = z.infer<typeof PackFileSchema>;
 
+const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
+  { re: /\\[1-9]/, reason: 'обратные ссылки запрещены (риск ReDoS)' },
+  { re: /\([^)]*[*+?][^)]*\)\s*[*+]/, reason: 'вложенные квантификаторы' },
+  { re: /\([^)]*\|[^)]*\)\s*[*+]/, reason: 'альтернация под внешним квантификатором' },
+  { re: /[*+]\?[*+]/, reason: 'соседние квантификаторы' },
+];
+
+export function assertSafePattern(pattern: string, ruleId: string, sourcePath: string): void {
+  if (pattern.length > 500) {
+    throw new Error(`Правило ${ruleId} в ${sourcePath}: паттерн длиннее 500 символов`);
+  }
+  for (const { re, reason } of UNSAFE_PATTERNS) {
+    if (re.test(pattern)) {
+      throw new Error(`Правило ${ruleId} в ${sourcePath}: небезопасный паттерн (${reason})`);
+    }
+  }
+}
+
 export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: string): void {
   const seen = new Set<string>();
   for (const rule of rules) {
@@ -33,6 +51,7 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       throw new Error(`Дубликат кастомного правила ${rule.id} в ${sourcePath}`);
     }
     seen.add(rule.id);
+    assertSafePattern(rule.pattern, rule.id, sourcePath);
     try {
       new RegExp(rule.pattern, 'iu');
     } catch (err) {
