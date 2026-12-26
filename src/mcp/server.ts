@@ -126,6 +126,10 @@ export function createServer(deps: McpDeps = {}): McpServer {
           .boolean()
           .optional()
           .describe('Учитывать markdown тест-кейсы (TC-разделы) как источники трасс'),
+        junitFiles: z
+          .array(z.string())
+          .optional()
+          .describe('Пути JUnit XML отчётов реальных прогонов внутри воркспейса'),
       }),
     },
     async (args) => runTool('sa_trace_requirements', args, root),

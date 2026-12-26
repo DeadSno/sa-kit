@@ -1,7 +1,7 @@
 import type { SaKitConfig } from '../config/index.js';
 import { TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument } from '../parser/index.js';
-import type { Diagnostic, Frontmatter, ParsedDocument } from '../types/index.js';
+import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
 
 export interface FixResult {
@@ -219,4 +219,22 @@ export function planQuickFixForDiagnostic(
     title: QUICKFIX_TITLES[diagnostic.ruleId] ?? 'SA-Kit: исправить',
     newSource: fixed.source,
   };
+}
+
+/** Применяет replacement из semantic findings к тексту (первое вхождение каждой цитаты, от конца документа). */
+export function applySemanticReplacements(source: string, findings: SemanticFinding[]): string {
+  const reps = findings
+    .filter((f) => f.replacement)
+    .map((f) => ({
+      quote: f.evidenceQuote,
+      replacement: f.replacement as string,
+      index: source.indexOf(f.evidenceQuote),
+    }))
+    .filter((r) => r.index >= 0)
+    .sort((a, b) => b.index - a.index);
+  let out = source;
+  for (const r of reps) {
+    out = out.slice(0, r.index) + r.replacement + out.slice(r.index + r.quote.length);
+  }
+  return out;
 }

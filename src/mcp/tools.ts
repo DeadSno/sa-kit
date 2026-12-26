@@ -192,12 +192,18 @@ export async function callTool(
         ).keys(),
       ];
       const includeDocs = args.includeDocs === true;
+      const junitFiles = Array.isArray(args.junitFiles)
+        ? args.junitFiles
+            .filter((p): p is string => typeof p === 'string')
+            .map((p) => resolveConfined(root, p))
+        : undefined;
       return traceRequirements({
         rootDir: codeRoot,
         requirementIds: ids,
         exclude: config.exclude,
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
+        junitFiles,
       });
     }
     case 'sa_init_template': {

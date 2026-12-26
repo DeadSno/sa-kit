@@ -7,6 +7,7 @@ import fg from 'fast-glob';
 import {
   applyBaseline,
   applySaKitPreset,
+  applySemanticReplacements,
   assessDocument,
   buildWorkspaceIndex,
   CORE_VERSION,
@@ -165,6 +166,11 @@ program
   .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit/baseline.json)')
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
+  .option(
+    '--fix-semantic',
+    'применять replacement из семантических findings в файлы (нужен --semantic direct|agent)',
+  )
+  .option('--dry-run', 'для --fix-semantic: только показать план замен, не писать файлы')
   .action(async (paths: string[], opts) => {
     try {
       const cwd = process.cwd();
@@ -202,6 +208,9 @@ program
         agentArgs: opts.agentArg as string[] | undefined,
       });
       if (provider) {
+        if (opts.dryRun && !opts.fixSemantic) {
+          console.error('sa-kit: --dry-run без --fix-semantic игнорируется');
+        }
         const cache = new FileCache({
           enabled: config.cache.enabled && opts.cache !== false,
           dir: resolve(cwd, config.cache.dir),
@@ -215,6 +224,23 @@ program
             { id: fileReport.id, path: fileReport.path, source: input.source },
             { cache },
           );
+          if (opts.fixSemantic && result.findings.some((f) => f.replacement)) {
+            const newSource = applySemanticReplacements(input.source, result.findings);
+            if (newSource !== input.source) {
+              if (opts.dryRun) {
+                for (const f of result.findings) {
+                  if (f.replacement) {
+                    console.error(
+                      `[dry-run] ${fileReport.path}: "${f.evidenceQuote}" -> "${f.replacement}"`,
+                    );
+                  }
+                }
+              } else {
+                writeFileSync(resolve(cwd, fileReport.path), newSource, 'utf8');
+                console.error(`sa-kit: --fix-semantic обновил ${fileReport.path}`);
+              }
+            }
+          }
           if (result.findings.length > 0) {
             report = mergeDiagnostics(
               report,
@@ -262,6 +288,12 @@ program
   )
   .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
   .option(
+    '--junit <path>',
+    'JUnit XML отчёт реального прогона тестов (повторяемая)',
+    (v: string, prev: string[]) => [...prev, v],
+    [] as string[],
+  )
+  .option(
     '--preset <name>',
     'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
     (v: string, prev: string[]) => [...prev, v],
@@ -282,6 +314,7 @@ program
         requirementIds: ids,
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
+        junitFiles: ((opts.junit as string[]) ?? []).map((p) => resolve(cwd, p)),
       });
       const coverageThreshold = opts.failUnderCoverage as number | undefined;
       if (opts.format === 'json') {

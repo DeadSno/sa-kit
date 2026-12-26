@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { baseId, ID_TOKEN_REGEX } from '../ids/index.js';
 import type { TraceRef, TraceReport } from '../types/index.js';
@@ -38,6 +38,34 @@ export interface TraceOptions {
   includeDocs?: boolean;
   /** Glob-паттерны документов, которые нельзя считать тестами (обычно include требований). */
   excludeDocs?: string[];
+  /** JUnit XML отчёты реальных прогонов тестов (pytest/JUnit/Go). */
+  junitFiles?: string[];
+}
+
+export interface JUnitCase {
+  testName: string;
+  text: string;
+  line: number;
+}
+
+export function parseJUnitXml(source: string): JUnitCase[] {
+  const cases: JUnitCase[] = [];
+  const re = /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
+  for (const m of source.matchAll(re)) {
+    const attrs = new Map<string, string>();
+    for (const a of (m[1] ?? '').matchAll(/([\w.-]+)="([^"]*)"/g)) {
+      if (a[1] && a[2] !== undefined) attrs.set(a[1], a[2]);
+    }
+    const name = attrs.get('name') ?? '(unnamed)';
+    const classname = attrs.get('classname');
+    const body = (m[2] ?? '').replace(/<[^>]+>/g, ' ');
+    cases.push({
+      testName: classname ? `${classname}.${name}` : name,
+      text: `${classname ?? ''} ${name} ${body}`,
+      line: source.slice(0, m.index).split('\n').length,
+    });
+  }
+  return cases;
 }
 
 interface ScanState {
@@ -157,6 +185,24 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
       });
     } catch {
       // недоступный файл пропускаем: трейсер — best-effort отчёт, не падаем на одном файле
+    }
+  }
+
+  for (const junitPath of opts.junitFiles ?? []) {
+    const abs = resolve(opts.rootDir, junitPath);
+    let xml: string;
+    try {
+      xml = await readFile(abs, 'utf8');
+    } catch {
+      throw new Error(`JUnit файл не найден или не читается: ${abs}`);
+    }
+    const rel = relative(opts.rootDir, abs);
+    const refFile = rel && !rel.startsWith('..') ? rel : abs;
+    for (const tc of parseJUnitXml(xml)) {
+      const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      for (const m of tc.text.matchAll(tokenRe)) {
+        addRef(baseId(m[0]), { file: refFile, line: tc.line, testName: tc.testName });
+      }
     }
   }
 

@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { traceRequirements } from '../../src/core/tracer/index.js';
+import { parseJUnitXml, traceRequirements } from '../../src/core/tracer/index.js';
 
 describe('traceRequirements', () => {
   it('находит ID в коде, непокрытые требования и orphan-ID', async () => {
@@ -95,5 +95,29 @@ describe('traceRequirements', () => {
     const fr01Refs = withDocs.requirements.find((r) => r.id === 'FR-01')?.refs ?? [];
     expect(fr01Refs.length).toBeGreaterThan(0);
     expect(fr01Refs.every((r) => r.testName?.startsWith('TC-'))).toBe(true);
+  });
+
+  it('JUnit XML: parseJUnitXml + trace из отчёта прогона', async () => {
+    const xml = readFileSync(join(process.cwd(), 'tests', 'fixtures', 'junit-results.xml'), 'utf8');
+    const cases = parseJUnitXml(xml);
+    expect(cases).toHaveLength(2);
+    expect(cases[0]?.testName).toBe('test_checkout.test_checkout_happy_path');
+    expect(cases[0]?.text).toContain('US-001');
+
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-junit-'));
+    writeFileSync(join(root, 'results.xml'), xml, 'utf8');
+    const report = await traceRequirements({
+      rootDir: root,
+      requirementIds: ['US-001', 'US-002', 'US-003'],
+      junitFiles: [join(root, 'results.xml')],
+    });
+    expect(report.requirements.find((r) => r.id === 'US-001')?.refs[0]?.testName).toBe(
+      'test_checkout.test_checkout_happy_path',
+    );
+    expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.file).toBe('results.xml');
+    expect(report.coverage).toEqual({ covered: 2, total: 3, percent: 67 });
+    expect(report.tests.map((t) => t.name)).toContain(
+      'test_checkout.test_checkout_rejects_empty_cart',
+    );
   });
 });

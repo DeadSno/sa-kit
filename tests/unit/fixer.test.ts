@@ -1,4 +1,8 @@
-import { planFixes, planQuickFixForDiagnostic } from '../../src/core/fixer/index.js';
+import {
+  applySemanticReplacements,
+  planFixes,
+  planQuickFixForDiagnostic,
+} from '../../src/core/fixer/index.js';
 import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
 
 const NO_FM = `# Вход по паролю
@@ -116,5 +120,33 @@ describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
       suggestion: 'отвечать за p95 < 300 мс',
     });
     expect(plan?.newSource).toBe('# T\n\nСистема должна отвечать за p95 < 300 мс.\n');
+  });
+
+  it('applySemanticReplacements: несколько замен без сдвига, отсутствующая цитата игнорируется', () => {
+    const source = 'Система должна работать быстро и надёжно.';
+    const out = applySemanticReplacements(source, [
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'm',
+        evidenceQuote: 'работать быстро',
+        replacement: 'отвечать за p95 < 300 мс',
+      },
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'm',
+        evidenceQuote: 'надёжно',
+        replacement: 'без потери данных (RPO = 0)',
+      },
+      {
+        ruleId: 'SA-SEM-001',
+        severity: 'warn',
+        message: 'nope',
+        evidenceQuote: 'такой цитаты нет',
+        replacement: 'x',
+      },
+    ]);
+    expect(out).toBe('Система должна отвечать за p95 < 300 мс и без потери данных (RPO = 0).');
   });
 });
