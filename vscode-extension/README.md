@@ -1,7 +1,8 @@
 # SA-Kit для VS Code
 
 Diagnostics по правилам SA-STR-* в Markdown-файлах требований, CodeLens со score,
-статус-бар, команды `SA-Kit: Lint Current File` и `SA-Kit: Lint Workspace`.
+статус-бар, команды `SA-Kit: Lint Current File` и `SA-Kit: Lint Workspace`,
+QuickFix лампочкой у диагностики (frontmatter, скелеты разделов).
 Конфиг читается из `sa-kit.config.json` рабочей папки; настройки `saKit.preset`,
 `saKit.collections`, `saKit.failUnder` переопределяют его в редакторе.
 

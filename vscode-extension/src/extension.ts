@@ -3,6 +3,7 @@ import {
   applySaKitPreset,
   DEFAULT_CONFIG,
   loadConfig,
+  planQuickFixForDiagnostic,
   runStructural,
   type Diagnostic,
   type SaKitConfig,
@@ -170,6 +171,56 @@ async function lintWorkspace(): Promise<void> {
   );
 }
 
+function provideQuickFixes(
+  doc: vscode.TextDocument,
+  _range: vscode.Range,
+  context: vscode.CodeActionContext,
+): vscode.CodeAction[] {
+  if (!isLintable(doc)) return [];
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const source = doc.getText();
+  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  const actions: vscode.CodeAction[] = [];
+  for (const vd of context.diagnostics) {
+    if (vd.source !== 'sa-kit') continue;
+    const rawCode = vd.code;
+    const ruleId =
+      typeof rawCode === 'string'
+        ? rawCode
+        : rawCode && typeof rawCode === 'object'
+          ? String(rawCode.value)
+          : undefined;
+    if (!ruleId) continue;
+    const severity: Diagnostic['severity'] =
+      vd.severity === vscode.DiagnosticSeverity.Error
+        ? 'error'
+        : vd.severity === vscode.DiagnosticSeverity.Warning
+          ? 'warn'
+          : 'info';
+    const coreDiag: Diagnostic = {
+      ruleId,
+      severity,
+      message: vd.message,
+      range: {
+        start: { line: vd.range.start.line + 1, column: vd.range.start.character + 1 },
+        end: { line: vd.range.end.line + 1, column: vd.range.end.character + 1 },
+      },
+      source: 'structural',
+    };
+    const plan = planQuickFixForDiagnostic({ path: relPath, source }, cfg, coreDiag);
+    if (!plan) continue;
+    const action = new vscode.CodeAction(plan.title, vscode.CodeActionKind.QuickFix);
+    action.diagnostics = [vd];
+    const edit = new vscode.WorkspaceEdit();
+    const lastLine = doc.lineAt(doc.lineCount - 1);
+    edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount - 1, lastLine.text.length), plan.newSource);
+    action.edit = edit;
+    actions.push(action);
+  }
+  return actions;
+}
+
 function scheduleLint(doc: vscode.TextDocument): void {
   const key = doc.uri.toString();
   const existing = timers.get(key);
@@ -208,6 +259,11 @@ export function activate(context: vscode.ExtensionContext): void {
     statusBar,
     codeLensEmitter,
     vscode.languages.registerCodeLensProvider({ language: LANGUAGE_ID, scheme: 'file' }, lensProvider),
+    vscode.languages.registerCodeActionsProvider(
+      { language: LANGUAGE_ID, scheme: 'file' },
+      { provideCodeActions: provideQuickFixes },
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+    ),
     vscode.commands.registerCommand('saKit.lintFile', () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {
