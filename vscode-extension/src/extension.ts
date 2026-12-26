@@ -6,6 +6,7 @@ import {
   hoverForPosition,
   loadConfig,
   planQuickFixForDiagnostic,
+  planRename,
   runStructural,
   tokenAtLine,
   type Diagnostic,
@@ -315,6 +316,28 @@ async function provideHover(
   );
 }
 
+async function provideRenameEdits(
+  doc: vscode.TextDocument,
+  position: vscode.Position,
+  newName: string,
+): Promise<vscode.WorkspaceEdit> {
+  const found = tokenAtLine(doc.lineAt(position.line).text, position.character);
+  if (!found) throw new Error('SA-Kit: позиция не на ID требования');
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const inputs = await collectWorkspaceInputs(doc);
+  const plan = planRename(inputs, found.token, newName, cfg);
+  const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
+  const edit = new vscode.WorkspaceEdit();
+  for (const file of plan.files) {
+    const uri = uriByPath.get(file.path) ?? doc.uri;
+    for (const e of file.edits) {
+      edit.replace(uri, new vscode.Range(e.line, e.character, e.line, e.endCharacter), e.newText);
+    }
+  }
+  return edit;
+}
+
 function scheduleLint(doc: vscode.TextDocument): void {
   const key = doc.uri.toString();
   const existing = timers.get(key);
@@ -363,6 +386,10 @@ export function activate(context: vscode.ExtensionContext): void {
       { provideDefinition },
     ),
     vscode.languages.registerHoverProvider({ language: LANGUAGE_ID, scheme: 'file' }, { provideHover }),
+    vscode.languages.registerRenameProvider(
+      { language: LANGUAGE_ID, scheme: 'file' },
+      { provideRenameEdits },
+    ),
     vscode.commands.registerCommand('saKit.lintFile', () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {
