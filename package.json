@@ -1,0 +1,82 @@
+{
+  "name": "sa-kit",
+  "version": "0.0.1",
+  "description": "System Analysis as Code — линтер требований (структурная проверка без LLM, семантика через хост или провайдер) с CLI и MCP-сервером",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sa-kit": "./dist/cli/index.js",
+    "sa-kit-mcp": "./dist/mcp/server.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./core": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./mcp": {
+      "import": "./dist/mcp/server.js",
+      "types": "./dist/mcp/server.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "templates",
+    "spec"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "pnpm build && pnpm test"
+  },
+  "keywords": [
+    "system-analysis",
+    "business-analysis",
+    "requirements",
+    "lint",
+    "mcp",
+    "user-story",
+    "traceability"
+  ],
+  "author": "Vladislav <deadsno>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DeadSno/sa-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DeadSno/sa-kit/issues"
+  },
+  "homepage": "https://github.com/DeadSno/sa-kit#readme",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@10.34.10",
+  "dependencies": {
+    "commander": "^12.1.0",
+    "fast-glob": "^3.3.2",
+    "remark": "^15.0.1",
+    "remark-frontmatter": "^5.0.0",
+    "yaml": "^2.6.1",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.0"
+  }
+}

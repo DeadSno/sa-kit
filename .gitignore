@@ -1,0 +1,6 @@
+node_modules/
+dist/
+coverage/
+.sa-kit/
+*.tgz
+.DS_Store

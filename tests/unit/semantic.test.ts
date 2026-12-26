@@ -1,0 +1,69 @@
+import {
+  diagnosticsFromFindings,
+  extractJson,
+  validateFindings,
+} from '../../src/core/semantic/index.js';
+
+const SOURCE = '# T\n\nСистема должна работать быстро и надёжно.\n';
+
+describe('validateFindings', () => {
+  it('принимает находку с реальной цитатой, отбрасывает выдуманную', () => {
+    const result = validateFindings(
+      [
+        {
+          ruleId: 'SA-SEM-003',
+          severity: 'warn',
+          message: 'Неизмеримо',
+          evidenceQuote: 'работать быстро',
+        },
+        {
+          ruleId: 'SA-SEM-001',
+          severity: 'warn',
+          message: 'Выдумка',
+          evidenceQuote: 'такого текста нет',
+        },
+      ],
+      SOURCE,
+    );
+    expect(result.findings).toHaveLength(1);
+    expect(result.dropped).toBe(1);
+  });
+
+  it('понижает error модели до warn (ADR-8)', () => {
+    const result = validateFindings(
+      [{ ruleId: 'SA-SEM-001', severity: 'error', message: 'm', evidenceQuote: 'работать быстро' }],
+      SOURCE,
+    );
+    expect(result.findings[0]?.severity).toBe('warn');
+  });
+
+  it('принимает обёртку {findings: [...]} и режет битые записи', () => {
+    const result = validateFindings(
+      {
+        findings: [
+          { ruleId: 'XX', severity: 'warn', message: 'm', evidenceQuote: 'работать быстро' },
+        ],
+      },
+      SOURCE,
+    );
+    expect(result.findings).toHaveLength(0);
+    expect(result.dropped).toBe(1);
+  });
+});
+
+describe('diagnosticsFromFindings', () => {
+  it('ставит позицию по цитате', () => {
+    const diags = diagnosticsFromFindings(
+      [{ ruleId: 'SA-SEM-003', severity: 'warn', message: 'm', evidenceQuote: 'работать быстро' }],
+      SOURCE,
+    );
+    expect(diags[0]?.range.start.line).toBe(3);
+    expect(diags[0]?.source).toBe('semantic');
+  });
+});
+
+describe('extractJson', () => {
+  it('парсит fenced JSON', () => {
+    expect(extractJson('текст ```json\n{"findings": []}\n``` ещё')).toEqual({ findings: [] });
+  });
+});

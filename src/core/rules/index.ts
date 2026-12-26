@@ -1,0 +1,391 @@
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { SaKitConfig } from '../config/index.js';
+import type { WorkspaceIndex } from '../ids/index.js';
+import {
+  baseId,
+  extractReferences,
+  findLineOfField,
+  KNOWN_TYPES,
+  patternForType,
+} from '../ids/index.js';
+import { locateInSegment, topRange } from '../parser/index.js';
+import type { Diagnostic, ParsedDocument, Severity, SourceRange } from '../types/index.js';
+import { EN_VAGUE_WORDS, RU_VAGUE_WORDS } from './dictionaries.js';
+
+export interface RuleContext {
+  doc: ParsedDocument;
+  config: SaKitConfig;
+  index: WorkspaceIndex;
+}
+
+export interface RuleDef {
+  id: string;
+  title: string;
+  defaultSeverity: Severity;
+  types?: string[];
+  check: (ctx: RuleContext) => Diagnostic[];
+}
+
+function diag(ruleId: string, severity: Severity, message: string, range: SourceRange): Diagnostic {
+  return { ruleId, severity, message, range, source: 'structural' };
+}
+
+function joinedText(doc: ParsedDocument): string {
+  return doc.segments.map((s) => s.text).join(' ');
+}
+
+function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
+  return doc.headings.some((h) => re.test(h.text));
+}
+
+function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
+  const lines = doc.source.split('\n');
+  const heading = doc.headings.find((h) => headingRe.test(h.text));
+  if (!heading) return '';
+  const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
+  const endLine = next ? next.line - 1 : lines.length;
+  return lines.slice(heading.line, endLine).join('\n');
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const BOUNDARY_BEFORE = '(?<![A-Za-zА-Яа-яЁё0-9])';
+const BOUNDARY_AFTER = '(?![A-Za-zА-Яа-яЁё0-9])';
+
+export const RULES: RuleDef[] = [
+  {
+    id: 'SA-STR-001',
+    title: 'Требуется идентификатор (поле id во frontmatter)',
+    defaultSeverity: 'error',
+    check: ({ doc }) =>
+      doc.frontmatter?.id
+        ? []
+        : [
+            diag(
+              'SA-STR-001',
+              'error',
+              'Нет идентификатора: заполните поле "id" во frontmatter, например US-042',
+              topRange(),
+            ),
+          ],
+  },
+  {
+    id: 'SA-STR-002',
+    title: 'Идентификатор не соответствует формату типа документа',
+    defaultSeverity: 'error',
+    check: ({ doc, config }) => {
+      const id = doc.frontmatter?.id;
+      if (!id) return [];
+      const pattern = patternForType(doc.frontmatter?.type, config.ids.patterns);
+      if (pattern.test(id)) return [];
+      const line = findLineOfField(doc.source, 'id');
+      return [
+        diag(
+          'SA-STR-002',
+          'error',
+          `ID "${id}" не соответствует формату для типа "${doc.frontmatter?.type ?? '?'}": ожидается ${pattern.source}`,
+          { start: { line, column: 1 }, end: { line, column: 1 } },
+        ),
+      ];
+    },
+  },
+  {
+    id: 'SA-STR-003',
+    title: 'Дубликат идентификатора в воркспейсе',
+    defaultSeverity: 'error',
+    check: ({ doc, index }) => {
+      const id = doc.frontmatter?.id;
+      if (!id) return [];
+      const list = index.get(id) ?? [];
+      if (list.length <= 1 || list[0] === doc) return [];
+      const line = findLineOfField(doc.source, 'id');
+      return [
+        diag('SA-STR-003', 'error', `Дубликат ID ${id}: уже объявлен в ${list[0]?.path}`, {
+          start: { line, column: 1 },
+          end: { line, column: 1 },
+        }),
+      ];
+    },
+  },
+  {
+    id: 'SA-STR-004',
+    title: 'Обязательные поля frontmatter: type, title, status',
+    defaultSeverity: 'error',
+    check: ({ doc }) => {
+      const fm = doc.frontmatter;
+      if (!fm) return [];
+      const out: Diagnostic[] = [];
+      for (const field of ['type', 'title', 'status'] as const) {
+        if (!fm[field]) {
+          out.push(
+            diag(
+              'SA-STR-004',
+              'error',
+              `Не заполнено обязательное поле frontmatter "${field}"`,
+              topRange(),
+            ),
+          );
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-005',
+    title: 'Триада истории «роль → хочу → чтобы» (RU/EN)',
+    defaultSeverity: 'warn',
+    types: ['user-story'],
+    check: ({ doc }) => {
+      const text = joinedText(doc);
+      const roleGoal = /(как|as)\s+[^.\n]{0,120}?(хочу|want)/iu.test(text);
+      const benefit = /(чтобы|so that)/iu.test(text);
+      if (roleGoal && benefit) return [];
+      const missing = [
+        !roleGoal ? '«Как …, я хочу …»' : null,
+        !benefit ? '«чтобы …» (ценность)' : null,
+      ]
+        .filter(Boolean)
+        .join(' и ');
+      return [
+        diag('SA-STR-005', 'warn', `Не найдена часть триады истории: ${missing}`, topRange()),
+      ];
+    },
+  },
+  {
+    id: 'SA-STR-006',
+    title: 'Слова-туманы (непроверяемые формулировки, словари RU/EN)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const allow = new Set(config.dictionaries.allow.map((w) => w.toLowerCase()));
+      const words: string[] = [];
+      if (config.dictionaries.languages.includes('ru')) words.push(...RU_VAGUE_WORDS);
+      if (config.dictionaries.languages.includes('en')) words.push(...EN_VAGUE_WORDS);
+      words.push(...config.dictionaries.extra);
+      const unique = [...new Set(words.map((w) => w.toLowerCase()))].filter((w) => !allow.has(w));
+      const out: Diagnostic[] = [];
+      absorb: for (const segment of doc.segments) {
+        for (const word of unique) {
+          const re = new RegExp(`${BOUNDARY_BEFORE}${escapeRegExp(word)}${BOUNDARY_AFTER}`, 'giu');
+          let m = re.exec(segment.text);
+          while (m !== null) {
+            out.push(
+              diag(
+                'SA-STR-006',
+                'warn',
+                `Слово-туман "${m[0]}": замените измеримым критерием`,
+                locateInSegment(segment, m.index, m[0].length),
+              ),
+            );
+            if (out.length >= 20) break absorb;
+            m = re.exec(segment.text);
+          }
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-007',
+    title: 'Нет раздела критериев приёмки',
+    defaultSeverity: 'error',
+    check: ({ doc }) =>
+      hasHeading(doc, /(критер|acceptance|условия приёмки|условия выполнения|definition of done)/i)
+        ? []
+        : [
+            diag(
+              'SA-STR-007',
+              'error',
+              'Нет заголовка критериев приёмки (например "Критерии приёмки")',
+              topRange(),
+            ),
+          ],
+  },
+  {
+    id: 'SA-STR-008',
+    title: 'Критерии приёмки без пунктов списка',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const section = sectionText(doc, /(критер|acceptance)/i);
+      if (!section) return [];
+      const items = section.split('\n').filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
+      return items.length > 0
+        ? []
+        : [
+            diag(
+              'SA-STR-008',
+              'warn',
+              'В критериях приёмки нет пунктов списка: добавьте проверяемые пункты AC1, AC2, …',
+              topRange(),
+            ),
+          ];
+    },
+  },
+  {
+    id: 'SA-STR-009',
+    title: 'Нет негативного сценария / обработки ошибок',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
+      return /(негативн|ошибк|исключ|сбо|недопустим|error|exception|negative|failure|invalid)/i.test(
+        haystack,
+      )
+        ? []
+        : [
+            diag(
+              'SA-STR-009',
+              'warn',
+              'Не описан негативный сценарий: что происходит при ошибке или недопустимом вводе',
+              topRange(),
+            ),
+          ];
+    },
+  },
+  {
+    id: 'SA-STR-010',
+    title: 'Ссылка на несуществующее требование',
+    defaultSeverity: 'error',
+    check: ({ doc, index }) => {
+      const own = doc.frontmatter?.id;
+      return extractReferences(doc)
+        .filter((ref) => baseId(ref.id) !== own && !index.has(baseId(ref.id)))
+        .map((ref) =>
+          diag('SA-STR-010', 'error', `Ссылка на отсутствующее требование ${ref.id}`, ref.range),
+        );
+    },
+  },
+  {
+    id: 'SA-STR-011',
+    title: 'Битая локальная ссылка в Markdown',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      const docDir = dirname(resolve(doc.path));
+      for (const link of doc.links) {
+        const url = link.url.trim();
+        if (!url || /^(https?:|mailto:|#|\/\/|data:)/i.test(url)) continue;
+        const target = url.split('#')[0];
+        if (!target) continue;
+        const decoded = decodeURIComponent(target);
+        if (!existsSync(join(docDir, decoded))) {
+          out.push(
+            diag('SA-STR-011', 'warn', `Локальный файл по ссылке не найден: ${url}`, link.range),
+          );
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-012',
+    title: 'Плейсхолдеры TODO/TBD/XXX/FIXME',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const re = new RegExp(`${BOUNDARY_BEFORE}(TODO|TBD|XXX|FIXME)${BOUNDARY_AFTER}`, 'g');
+        let m = re.exec(segment.text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-012',
+              'warn',
+              `Незавершённая часть документа: маркер ${m[1]}`,
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          m = re.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-013',
+    title: 'Некорректный frontmatter',
+    defaultSeverity: 'error',
+    check: ({ doc }) =>
+      doc.frontmatterError
+        ? [diag('SA-STR-013', 'error', `Frontmatter: ${doc.frontmatterError}`, topRange())]
+        : [],
+  },
+  {
+    id: 'SA-STR-014',
+    title: 'Нет заголовка уровня 1',
+    defaultSeverity: 'warn',
+    check: ({ doc }) =>
+      doc.headings.some((h) => h.depth === 1)
+        ? []
+        : [
+            diag(
+              'SA-STR-014',
+              'warn',
+              'Нет заголовка # уровня 1 с названием документа',
+              topRange(),
+            ),
+          ],
+  },
+  {
+    id: 'SA-STR-015',
+    title: 'Файл назван не по конвенции <ID>.md (опция ids.pathConvention)',
+    defaultSeverity: 'error',
+    check: ({ doc, config }) => {
+      if (!config.ids.pathConvention) return [];
+      const id = doc.frontmatter?.id;
+      if (!id) return [];
+      const base = doc.path.split(/[\\/]/).pop() ?? doc.path;
+      return base === `${id}.md`
+        ? []
+        : [
+            diag(
+              'SA-STR-015',
+              'error',
+              `Имя файла "${base}" не соответствует ID: ожидается ${id}.md`,
+              topRange(),
+            ),
+          ];
+    },
+  },
+  {
+    id: 'SA-STR-016',
+    title: 'Неизвестное значение поля type',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const type = doc.frontmatter?.type;
+      if (!type || KNOWN_TYPES.includes(type)) return [];
+      return [
+        diag(
+          'SA-STR-016',
+          'warn',
+          `Неизвестный тип "${type}": ожидается один из ${KNOWN_TYPES.join(', ')}`,
+          topRange(),
+        ),
+      ];
+    },
+  },
+];
+
+export function listRuleDefinitions(): { id: string; title: string; defaultSeverity: Severity }[] {
+  return RULES.map((r) => ({ id: r.id, title: r.title, defaultSeverity: r.defaultSeverity }));
+}
+
+export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
+  const disabled = new Set(ctx.doc.frontmatter?.lint?.disable ?? []);
+  const out: Diagnostic[] = [];
+  for (const rule of RULES) {
+    if (disabled.has(rule.id)) continue;
+    if (rule.types && ctx.doc.frontmatter?.type && !rule.types.includes(ctx.doc.frontmatter.type)) {
+      continue;
+    }
+    const override = ctx.config.rules[rule.id];
+    if (override === 'off') continue;
+    const diags = rule.check(ctx).map((d) => ({
+      ...d,
+      severity: override ?? d.severity,
+    }));
+    out.push(...diags);
+  }
+  return out;
+}

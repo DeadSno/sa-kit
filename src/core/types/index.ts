@@ -1,0 +1,101 @@
+import type { Root } from 'mdast';
+
+export const CORE_VERSION = '0.0.1';
+
+export type Severity = 'error' | 'warn' | 'info';
+export type DiagnosticSource = 'structural' | 'semantic' | 'trace';
+export type DocType = 'user-story' | 'use-case' | 'prd' | 'nfr';
+
+export interface TextPosition {
+  line: number;
+  column: number;
+}
+
+export interface SourceRange {
+  start: TextPosition;
+  end: TextPosition;
+}
+
+export interface Diagnostic {
+  ruleId: string;
+  severity: Severity;
+  message: string;
+  range: SourceRange;
+  source: DiagnosticSource;
+}
+
+export interface Frontmatter {
+  id?: string;
+  type?: string;
+  title?: string;
+  status?: string;
+  priority?: string;
+  version?: string | number;
+  supersedes?: string;
+  lint?: { disable?: string[] };
+  [key: string]: unknown;
+}
+
+export interface HeadingRef {
+  depth: number;
+  text: string;
+  range: SourceRange;
+  line: number;
+}
+
+export interface TextSegment {
+  text: string;
+  range: SourceRange;
+}
+
+export interface LinkRef {
+  url: string;
+  range: SourceRange;
+}
+
+export interface ParsedDocument {
+  path: string;
+  source: string;
+  frontmatter: Frontmatter | null;
+  frontmatterError: string | null;
+  tree: Root;
+  headings: HeadingRef[];
+  segments: TextSegment[];
+  links: LinkRef[];
+}
+
+export interface FileReport {
+  path: string;
+  id: string | null;
+  score: number;
+  diagnostics: Diagnostic[];
+}
+
+export interface Report {
+  schemaVersion: 1;
+  files: FileReport[];
+  summary: { errors: number; warnings: number; infos: number; score: number };
+  exitCode: 0 | 1;
+}
+
+export interface IdReference {
+  id: string;
+  range: SourceRange;
+}
+
+export interface SemanticFinding {
+  ruleId: string;
+  severity: Severity;
+  message: string;
+  evidenceQuote: string;
+}
+
+export interface TraceRef {
+  file: string;
+  line: number;
+}
+
+export interface TraceReport {
+  requirements: { id: string; refs: TraceRef[] }[];
+  orphans: { id: string; refs: TraceRef[] }[];
+}

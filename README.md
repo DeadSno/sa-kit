@@ -1,0 +1,48 @@
+# SA-Kit
+
+**System Analysis as Code** — линтер требований на Markdown: детерминированно проверяет
+структуру требований (ID, триаду истории, критерии приёмки, слова-туманы RU+EN), а семантику
+делегирует LLM хоста (Cursor / OpenCode / DeepSeek-harness через MCP) или внешнему провайдеру
+(OpenAI-совместимые API, Anthropic, локальный Ollama, CLI-агенты). Строит трассировку
+требование → тест по ID.
+
+Версия прототипа: **0.0.1**. Node ≥ 22.12.
+
+## Быстрый старт
+
+```bash
+npx sa-kit lint spec/**/*.md        # структурная проверка, без сети и ключей
+npx sa-kit init --type user-story   # шаблон в spec/user-story.md
+npx sa-kit trace .                  # требование → тесты по ID
+```
+
+Exit-коды: `0` — чисто, `1` — ошибки или score ниже порога, `2` — конфиг/IO/внутренняя ошибка.
+
+## MCP: семантика через модель хоста
+
+SA-Kit не требует API-ключей: MCP-инструменты `sa_semantic_start` / `sa_semantic_submit`
+дают модели вашего Cursor/OpenCode промпт и JSON-схему, а результат валидируют и проверяют
+по тексту документа (анти-галлюцинация по `evidenceQuote`). Готовые сниппеты конфигов —
+в [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+Структурные проверки (`sa_lint_structural`) работают полностью локально и офлайн; дефолт
+`privacy: "local-only"` запрещает сетевые вызовы из самого sa-kit.
+
+## Что проверяется
+
+Правила `SA-STR-001…015`: наличие и формат ID (`US-042`), дубли ID в воркспейсе, обязательные
+поля frontmatter, триада «роль → цель → ценность» (RU и EN), слова-туманы по словарям RU+EN,
+критерии приёмки, негативный сценарий, битые ссылки на другие требования, TODO/TBD.
+Семантические правила `SA-SEM-*`: двусмысленность, противоречия, неизмеримость, неполнота —
+никогда не `error` по умолчанию.
+
+Подробно: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Конфиг: `sa-kit.config.json`
+(пример — `sa-kit.config.example.json`), секреты — только через env `SA_KIT_LLM_API_KEY`.
+
+## Разработка
+
+```bash
+pnpm install
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+node dist/cli/index.js lint spec/examples/good/auth-login.md
+```
