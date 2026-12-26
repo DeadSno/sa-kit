@@ -1,6 +1,7 @@
 import { DEFAULT_CONFIG } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
+  computeDocumentLinks,
   findDeclarationLocations,
   hoverForPosition,
   tokenAtLine,
@@ -70,6 +71,22 @@ describe('navigation core', () => {
       character: 0,
     });
     expect(none).toBeNull();
+  });
+
+  it('computeDocumentLinks: токены и markdown-ссылки ведут на объявления', () => {
+    const inputs = [
+      { path: 'us.md', source: DOC },
+      {
+        path: 'link.md',
+        source: '# T\n\nСм. US-001 и [FR-01](fr.md).\n',
+      },
+      {
+        path: 'fr.md',
+        source: '---\nid: FR-01\ntype: prd\ntitle: Слоты\nstatus: draft\n---\n\n# FR-01 — Слоты\n',
+      },
+    ];
+    const links = computeDocumentLinks(inputs, 'link.md');
+    expect(links.map((l) => l.targetPath)).toEqual(['us.md', 'fr.md']);
   });
 
   it('buildRequirementIndex считает упоминания по корпусу', () => {

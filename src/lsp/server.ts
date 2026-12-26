@@ -7,6 +7,7 @@ import {
   CodeActionKind,
   createConnection,
   DiagnosticSeverity,
+  type DocumentLink,
   type DocumentSymbol,
   type FoldingRange,
   type Hover,
@@ -22,6 +23,7 @@ import {
   applySaKitPreset,
   baseId,
   CORE_VERSION,
+  computeDocumentLinks,
   DEFAULT_CONFIG,
   type Diagnostic,
   findDeclarationLocations as findDeclarationLocationsCore,
@@ -219,6 +221,7 @@ export function createLspServer() {
         hoverProvider: true,
         documentSymbolProvider: true,
         foldingRangeProvider: true,
+        documentLinkProvider: {},
         renameProvider: { prepareProvider: true },
       },
       serverInfo: { name: 'sa-kit-lsp', version: CORE_VERSION },
@@ -456,6 +459,21 @@ export function createLspServer() {
     if (!doc) return null;
     const ranges = computeFoldingRanges(doc.getText());
     return ranges.length > 0 ? ranges : null;
+  });
+
+  connection.onDocumentLinks((params): DocumentLink[] | null => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) return null;
+    const inputs = allInputs();
+    const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
+    const links = computeDocumentLinks(inputs, relPathForUri(doc.uri)).map((l) => ({
+      range: {
+        start: { line: l.line, character: l.character },
+        end: { line: l.line, character: l.endCharacter },
+      },
+      target: uriByPath.get(l.targetPath) ?? l.targetPath,
+    }));
+    return links.length > 0 ? links : null;
   });
 
   connection.onShutdown(() => {

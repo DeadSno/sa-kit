@@ -182,6 +182,77 @@ export function planRename(
   return { oldId: oldBase, newId, files };
 }
 
+export interface DocumentLinkTarget {
+  line: number;
+  character: number;
+  endCharacter: number;
+  targetPath: string;
+}
+
+/** Ссылки документа на объявления требований: токены ID в тексте и markdown-ссылки с ID в URL. */
+export function computeDocumentLinks(
+  inputs: NavInput[],
+  currentPath: string,
+): DocumentLinkTarget[] {
+  const current = inputs.find((i) => i.path === currentPath);
+  if (!current) return [];
+  const declCache = new Map<string, DeclarationLocation[]>();
+  const declarationsOf = (token: string): DeclarationLocation[] => {
+    const base = baseId(token);
+    const cached = declCache.get(base);
+    if (cached) return cached;
+    const decls = findDeclarationLocations(inputs, base);
+    declCache.set(base, decls);
+    return decls;
+  };
+
+  const links: DocumentLinkTarget[] = [];
+  const seen = new Set<string>();
+  const push = (link: DocumentLinkTarget): void => {
+    const key = `${link.line}:${link.character}:${link.targetPath}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    links.push(link);
+  };
+
+  current.source.split('\n').forEach((lineText, lineIdx) => {
+    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+    for (const m of lineText.matchAll(re)) {
+      if (m.index === undefined) continue;
+      const decls = declarationsOf(m[0]);
+      const selfDecl = decls.some(
+        (d) => d.path === currentPath && d.line === lineIdx && d.character === m.index,
+      );
+      if (selfDecl) continue;
+      const target = decls[0];
+      if (target) {
+        push({
+          line: lineIdx,
+          character: m.index,
+          endCharacter: m.index + m[0].length,
+          targetPath: target.path,
+        });
+      }
+    }
+  });
+
+  const doc = parseDocument(currentPath, current.source);
+  for (const link of doc.links) {
+    const tokenInUrl = link.url.match(ID_TOKEN_REGEX)?.[0];
+    if (!tokenInUrl) continue;
+    const target = declarationsOf(tokenInUrl)[0];
+    if (!target) continue;
+    push({
+      line: link.range.start.line - 1,
+      character: link.range.start.column - 1,
+      endCharacter: link.range.end.column - 1,
+      targetPath: target.path,
+    });
+  }
+
+  return links.sort((a, b) => a.line - b.line || a.character - b.character);
+}
+
 export type HoverInfo =
   | {
       kind: 'requirement';

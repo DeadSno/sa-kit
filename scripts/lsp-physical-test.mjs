@@ -228,6 +228,27 @@ try {
     `edits=${tcEdits.length} error=${tcResp.error?.message ?? '(нет)'}`,
   );
 
+  const linkDocUri = pathToFileURL(join(repoRoot, 'spec', 'examples', 'portfolio', 'link-check.md')).href;
+  notify('textDocument/didOpen', {
+    textDocument: {
+      uri: linkDocUri,
+      languageId: 'markdown',
+      version: 1,
+      text: '# T\n\nСм. UC-OP-01 и [FR-01](FR-01-timeslot.md).\n',
+    },
+  });
+  const docLinkId = request('textDocument/documentLink', {
+    textDocument: { uri: linkDocUri },
+  });
+  const docLinkResp = await waitFor((m) => m.id === docLinkId, 'documentLink result');
+  const docLinks = docLinkResp.result ?? [];
+  check(
+    'documentLink: токен и markdown-ссылка ведут на объявления',
+    docLinks.some((l) => String(l.target).includes('UC-OP-01-purchase')) &&
+      docLinks.some((l) => String(l.target).includes('FR-01-timeslot')),
+    `links=${docLinks.length}`,
+  );
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);
