@@ -60,6 +60,11 @@ Baseline (`--baseline-update` / `--baseline`) фиксирует текущие 
 (см. [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 Цифры прогонов на живых корпусах ZooTicket и теории — [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
+Свои правила без кода: декларативные rule-паки (`SA-CUS-NNN`) в конфиге
+(`customRules`) или JSON-файлах (`packs`, пример — `spec/packs/example.json`):
+regex-паттерны по тексту и обязательные разделы, severity и перекрытие
+обычными `rules`-настройками.
+
 ## LSP
 
 `sa-kit-lsp` — language server для любых LSP-клиентов (VS Code через расширение выше,

@@ -27,7 +27,7 @@ ID правил не переиспользуются.
 
 ## Модули core
 
-`parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы и сплит коллекций по `### FR-01`) · `ids` (паттерны, индекс с heading-ID, ссылки) · `rules`
+`parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы и сплит коллекций по `### FR-01`) · `ids` (паттерны, индекс с heading-ID, ссылки) · `rules` (встроенные + декларативные кастомные из конфига/паков)
 (реестр + словари `dictionaries/{ru,en}`) · `validator` (structural runner, scoring) ·
 `semantic` (порт + openai-compatible/anthropic fetch-адаптеры + agent-cli сабпроцесс + кэш) ·
 `tracer` · `reporter` (text/json/sarif) · `config` · `prompts` (версионированные промпт-паки).
