@@ -26,3 +26,11 @@
 {"id":"C26","text":"Система не допускает выбор слота, у которого нет свободных мест.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio FR-01 AC2"}
 {"id":"C27","text":"The system responds with p95 latency below 300 ms.","section":"Формулировка","expect":null,"source":"constructed EN"}
 {"id":"C28","text":"Система отображает сообщение об ошибке при отказе платежа и не создаёт заказ.","section":"Критерии приёмки","expect":null,"source":"sa-portfolio UC-OP-01 альтернативный поток"}
+{"id":"C29","text":"Выявление требований — это не «сбор» готового списка из голов заказчиков, а совместная работа по поиску, уточнению и конструированию требований. Этот тезис совпадает с позицией BABOK.","section":"Формулировка","expect":"SA-STR-018","source":"system-analysis-theory Тема 2:1203"}
+{"id":"C30","text":"Хороший аналитик переводит бизнес-пожелания в измеримые NFR: не «быстро», а «p95 < 300 мс».","section":"Формулировка","expect":"SA-STR-006","source":"system-analysis-theory Тема 7:1507"}
+{"id":"C31","text":"NoSQL — не синоним «быстро и без схемы».","section":"Формулировка","expect":"SA-STR-006","source":"system-analysis-theory Тема 9:222"}
+{"id":"C32","text":"ID — уникальный номер тест-кейса.","section":"Формулировка","expect":null,"source":"sa-portfolio test-cases-uc-op-01:20 (определение из шаблона)"}
+{"id":"C33","text":"Требование стейкхолдера описывает потребность конкретной роли, которая ведёт к этой цели.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 2:1349 (местоимение не в начале предложения)"}
+{"id":"C34","text":"Подтверждение приходит синхронно или через webhook.","section":"Формулировка","expect":null,"source":"constructed (пара к C09 без «и/или»)"}
+{"id":"C35","text":"Обработка заявок осуществляется посредством ручного ввода оператором.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (пассивный шаблон)"}
+{"id":"C36","text":"The interface should be modern and easy to use.","section":"Формулировка","expect":"SA-STR-006","source":"constructed EN"}
