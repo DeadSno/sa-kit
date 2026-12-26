@@ -56,6 +56,17 @@ describe('QuARS-эвристики SA-STR-017…020', () => {
     expect(formulation).toContain('Этот отчёт');
   });
 
+  it('006 стемминг: словоформы удобного/современного ловятся только со стеммингом', () => {
+    const body = 'Форма подходит для удобного просмотра и современного вида.';
+    expect(idsFor(body)).toContain('SA-STR-006');
+
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.dictionaries.stemmed = false;
+    const report = runStructural([{ path: 'h.md', source: wrap(body) }], config);
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-006');
+  });
+
   it('019: пассивные конструкции', () => {
     expect(idsFor('Должно быть обеспечено сохранение данных.')).toContain('SA-STR-019');
   });

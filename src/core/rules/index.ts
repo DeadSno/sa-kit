@@ -11,7 +11,7 @@ import {
 } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import type { Diagnostic, ParsedDocument, Severity, SourceRange } from '../types/index.js';
-import { EN_VAGUE_WORDS, RU_VAGUE_WORDS } from './dictionaries.js';
+import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from './dictionaries.js';
 
 export interface RuleContext {
   doc: ParsedDocument;
@@ -50,6 +50,13 @@ function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stemPattern(stem: string): string {
+  const body = [...stem]
+    .map((ch) => (ch === 'е' || ch === 'ё' ? '[её]' : escapeRegExp(ch)))
+    .join('');
+  return `${body}(?:[а-яё]+)?`;
 }
 
 const BOUNDARY_BEFORE = '(?<![A-Za-zА-Яа-яЁё0-9])';
@@ -160,17 +167,36 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const allow = new Set(config.dictionaries.allow.map((w) => w.toLowerCase()));
-      const words: string[] = [];
-      if (config.dictionaries.languages.includes('ru')) words.push(...RU_VAGUE_WORDS);
-      if (config.dictionaries.languages.includes('en')) words.push(...EN_VAGUE_WORDS);
-      words.push(...config.dictionaries.extra);
-      const unique = [...new Set(words.map((w) => w.toLowerCase()))].filter((w) => !allow.has(w));
+      const terms: { label: string; pattern: string }[] = [];
+      const seenPatterns = new Set<string>();
+      const pushTerm = (label: string, pattern: string): void => {
+        if (allow.has(label) || seenPatterns.has(pattern)) return;
+        seenPatterns.add(pattern);
+        terms.push({ label, pattern });
+      };
+      if (config.dictionaries.languages.includes('ru')) {
+        for (const w of RU_VAGUE_WORDS) {
+          const lw = w.toLowerCase();
+          const stem =
+            config.dictionaries.stemmed && !w.includes(' ') ? RU_STEM_BY_WORD[lw] : undefined;
+          if (stem) pushTerm(stem, stemPattern(stem));
+          else pushTerm(lw, escapeRegExp(w));
+        }
+      }
+      if (config.dictionaries.languages.includes('en')) {
+        for (const w of EN_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      for (const w of config.dictionaries.extra) pushTerm(w.toLowerCase(), escapeRegExp(w));
       const out: Diagnostic[] = [];
       absorb: for (const segment of doc.segments) {
-        for (const word of unique) {
-          const re = new RegExp(`${BOUNDARY_BEFORE}${escapeRegExp(word)}${BOUNDARY_AFTER}`, 'giu');
+        for (const term of terms) {
+          const re = new RegExp(`${BOUNDARY_BEFORE}${term.pattern}${BOUNDARY_AFTER}`, 'giu');
           let m = re.exec(segment.text);
           while (m !== null) {
+            if (allow.has(m[0].toLowerCase())) {
+              m = re.exec(segment.text);
+              continue;
+            }
             out.push(
               diag(
                 'SA-STR-006',

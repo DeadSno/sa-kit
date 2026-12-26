@@ -20,11 +20,13 @@ export const SaKitConfigSchema = z.object({
       languages: z.array(z.enum(['ru', 'en'])).default(['ru', 'en']),
       extra: z.array(z.string()).default([]),
       allow: z.array(z.string()).default([]),
+      stemmed: z.boolean().default(true),
     })
     .default(() => ({
       languages: ['ru' as const, 'en' as const],
       extra: [] as string[],
       allow: [] as string[],
+      stemmed: true,
     })),
   ids: z
     .object({
