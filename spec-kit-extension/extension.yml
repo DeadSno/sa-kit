@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: "sa-kit"
   name: "SA-Kit Requirements Linter"
-  version: "0.0.2"
+  version: "0.0.3"
   description: "Structural and semantic requirements quality gate powered by sa-kit"
   author: "Vladislav (DeadSno)"
   repository: "https://github.com/DeadSno/sa-kit"

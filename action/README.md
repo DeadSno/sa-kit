@@ -1,7 +1,7 @@
 # GitHub Action: SA-Kit lint
 
 ```yaml
-- uses: DeadSno/sa-kit/action@v0.0.2
+- uses: DeadSno/sa-kit/action@v0.0.3
   with:
     paths: 'spec/**/*.md'
     preset: zooticket   # опционально
@@ -15,4 +15,4 @@ permissions:
   security-events: write
 ```
 
-Вход `version` по умолчанию `0.0.2` — указывайте версию пакета из npm явно при обновлениях.
+Вход `version` по умолчанию `0.0.3` — указывайте версию пакета из npm явно при обновлениях.

@@ -74,7 +74,7 @@ permissions:
   contents: read
   security-events: write
 steps:
-  - uses: DeadSno/sa-kit/action@v0.0.2
+  - uses: DeadSno/sa-kit/action@v0.0.3
     with:
       paths: 'spec/**/*.md'
       preset: zooticket
