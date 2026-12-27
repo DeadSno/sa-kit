@@ -15,6 +15,12 @@ $ARGUMENTS
 
 ## Steps
 
+### Step 0: Прочитать настройки команды (если есть)
+
+Если существует `.specify/extensions/sa-kit/sa-kit-config.yml`, прочитай его:
+`paths` — каталог спецификаций по умолчанию (когда аргументы команды пусты),
+`extra_args` — дополнительные аргументы для `sa-kit lint`. Пресет всегда `speckit`.
+
 ### Step 1: Запустить линтер
 
 Пресет `speckit` отключает правила ID/AC-заголовков под формат Spec Kit и оставляет
@@ -34,7 +40,7 @@ npx -y sa-kit lint specs --preset speckit $ARGUMENTS
 
 ### Step 3: Гейт перед реализацией
 
-Если в выводе есть `error` (`SA-STR-001…028`), не переходи к `/speckit.plan` или
+Если в выводе есть `error` (`SA-STR-001…029`), не переходи к `/speckit.plan` или
 `/speckit.implement`, пока нарушения не исправлены или не зафиксированы через
 `--baseline-update`. Для семантической проверки используйте MCP-инструменты
 `sa_semantic_start`/`sa_semantic_submit` (см. README sa-kit).

@@ -240,6 +240,19 @@ export const SaKitConfigSchema = z.strictObject({
       allow: [] as string[],
       stemmed: true,
     })),
+  // F-27: глоссарий принятых терминов для SA-STR-029 (синонимы forbidden флагаются).
+  glossary: z
+    .strictObject({
+      terms: z
+        .array(
+          z.strictObject({
+            preferred: z.string().min(1),
+            forbidden: z.array(z.string().min(1)).default([]),
+          }),
+        )
+        .default([]),
+    })
+    .default(() => ({ terms: [] })),
   ids: z
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),

@@ -81,6 +81,44 @@
       ],
       "additionalProperties": false
     },
+    "glossary": {
+      "default": {
+        "terms": []
+      },
+      "type": "object",
+      "properties": {
+        "terms": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "preferred": {
+                "type": "string",
+                "minLength": 1
+              },
+              "forbidden": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "preferred",
+              "forbidden"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "terms"
+      ],
+      "additionalProperties": false
+    },
     "ids": {
       "default": {
         "patterns": {},
@@ -413,6 +451,7 @@
     "include",
     "exclude",
     "dictionaries",
+    "glossary",
     "ids",
     "rules",
     "thresholds",

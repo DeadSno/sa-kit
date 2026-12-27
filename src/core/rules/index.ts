@@ -1232,6 +1232,44 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-27: глоссарий/controlled vocabulary — запрещённые синонимы вместо принятого термина.
+    // Без заданного glossary в конфиге правило неактивно (terms пуст по умолчанию).
+    id: 'SA-STR-029',
+    title: 'Термин вне глоссария: синоним вместо принятого термина',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const terms = config.glossary?.terms ?? [];
+      if (terms.length === 0) return [];
+      const out: Diagnostic[] = [];
+      absorb29: for (const segment of doc.segments) {
+        for (const term of terms) {
+          for (const forbidden of term.forbidden) {
+            const phrase = forbidden.trim();
+            if (!phrase) continue;
+            const re = cachedRegExp(
+              `${BOUNDARY_BEFORE}${escapeRegExp(phrase)}${BOUNDARY_AFTER}`,
+              'giu',
+            );
+            re.lastIndex = 0;
+            let m = re.exec(segment.text);
+            while (m !== null) {
+              out.push(
+                diag(
+                  'SA-STR-029',
+                  `Термин «${m[0]}» не из глоссария: используйте принятый термин «${term.preferred}»`,
+                  locateInSegment(segment, m.index, m[0].length),
+                ),
+              );
+              if (out.length >= 20) break absorb29;
+              m = re.exec(segment.text);
+            }
+          }
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {

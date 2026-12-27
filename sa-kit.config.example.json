@@ -2,6 +2,7 @@
   "include": ["spec/**/*.md", "requirements/**/*.md"],
   "exclude": ["node_modules/**", "dist/**", ".git/**", "coverage/**"],
   "dictionaries": { "languages": ["ru", "en"], "extra": [], "allow": [] },
+  "glossary": { "terms": [] },
   "ids": { "patterns": {}, "pathConvention": false },
   "rules": { "SA-STR-006": "warn" },
   "thresholds": { "failUnder": 70, "dedupMaxDocs": 500 },

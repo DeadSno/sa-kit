@@ -133,6 +133,17 @@
 
 Проверено: unit-тесты шаблонов, temp-прогоны CLI `init --target gost/ears` → lint (gost: только warn SA-STR-021; ears: чисто).
 
+### Проход 2026-12-27 (18): F-28 (живая проверка Spec Kit extension, задача закрыта)
+
+- **F-28.2 (живая часть)**: `specify-cli 1.5.1` установлен через `uv tool install specify-cli`; в чистом temp-проекте (`specify init demo --non-interactive --ignore-agent-tools`) расширение установлено командой `specify extension add --dev spec-kit-extension` — `extension list` показывает «SA-Kit Requirements Linter (v0.0.3), Commands: 1 | Hooks: 1 | Enabled», скилл `speckit-sa-kit-lint` авто-зарегистрирован. Живая проверка выявила и исправила дефект scaffold'инга конфига: имя цели в `provides.config` должно оканчиваться на `-config.yml` (иначе CLI 1.5.1 пишет «Config templates not scaffolded») — в манифесте `sa-kit-config` → `sa-kit-config.yml`; после исправления конфиг scaffold'ится в `.specify/extensions/sa-kit/sa-kit-config.yml` без предупреждений. Подача в каталог остаётся внешней задачей F-24.2.
+- **P1-44 перепроверка**: страница npm по-прежнему недоступна из этой среды (HTTP 403, браузер — Cloudflare challenge) — задача остаётся открытой внешней.
+
+### Проход 2026-12-27 (19): F-27.1 (SA-STR-029 глоссарий терминов)
+
+- **F-27.1 (частично)**: новое правило SA-STR-029 — запрещённые синонимы из конфигурируемого `glossary.terms` (`{preferred, forbidden[]}`, по умолчанию пуст — правило неактивно) флагаются warn с указанием принятого термина; диапазоны «SA-STR-001…029» в README/ARCHITECTURE/сайте/Spec Kit lint/skill, JSON-схема перегенерирована, пример конфига дополнен, +4 корпусных кейса (428; SA-STR-029 TP=2 FP=0 FN=0, micro TP=280). Остаток F-27.1 (единицы/размерности) и F-27.2 остаются открыты в ROADMAP.
+
+Проверено: 271 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, corpus-eval gate 100% (production), физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон CLI с глоссарием → SA-STR-029, без глоссария — чисто.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

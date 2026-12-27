@@ -184,6 +184,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Составное требование: несколько модальностей \(«должен\/shall\/must»\) в одном предложении — разделите на отдельные требования: «([\s\S]*?)»$/,
     'Compound requirement: multiple modalities ("must/shall") in one sentence — split into separate requirements: "$1"',
   ],
+  [
+    /^Термин «(.+?)» не из глоссария: используйте принятый термин «(.+?)»$/,
+    'Term "$1" is not in the glossary: use the accepted term "$2"',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -225,6 +229,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-026': 'EARS: normative sentence outside the EARS template (only with ears.enabled)',
   'SA-STR-027': 'Normative sentence without modality "must/shall" (only with ears.enabled)',
   'SA-STR-028': 'Compound requirement: multiple imperatives in one sentence',
+  'SA-STR-029': 'Glossary conformance: non-preferred term instead of the accepted term',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

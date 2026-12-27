@@ -44,7 +44,7 @@ description: Полное самодостаточное код-ревью пр�
 после чтения кода, а не по имени файла:
 
 - Ядро `src/core/`: `parser` (frontmatter/коллекции/AsciiDoc), `ids` (паттерны ID,
-  индекс), `rules` + `dictionaries` (SA-STR-001…028, словари RU/EN/de/fr),
+  индекс), `rules` + `dictionaries` (SA-STR-001…029, словари RU/EN/de/fr),
   `fixer` (planFixes/quick-fix/semantic replacements), `semantic` (промпты,
   провайдеры direct/agent, egress/privacy, кэш, retry), `validator` (runStructural,
   метрики качества, merge/rebuild), `baseline`, `incremental`, `tracer`

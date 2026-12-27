@@ -19,7 +19,7 @@ provides:
       file: "commands/lint.md"
       description: "Run SA-Kit requirements lint on the current Spec Kit feature"
   config:
-    - name: "sa-kit-config"
+    - name: "sa-kit-config.yml"
       template: "config/sa-kit-config.template.yml"
       description: "SA-Kit lint options for Spec Kit (preset/paths)"
       required: false

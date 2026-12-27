@@ -422,3 +422,7 @@
 {"id":"S369","text":"Система должна сохранять данные и отправлять уведомления.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-028): negative-single-modal"}
 {"id":"S370","text":"Система должна сохранять данные. Система должна отправлять уведомления.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-028): negative-separate-sentences"}
 {"id":"S371","text":"Система должна молчать и должна игнорировать ввод.","section":"Негативный сценарий","expect":null,"source":"synthetic F-27 (SA-STR-028): negative-section"}
+{"id":"S372","text":"Обращение пользователя обрабатывается системой.","section":"Формулировка","glossary":{"terms":[{"preferred":"заявка","forbidden":["обращение пользователя"]}]},"expect":"SA-STR-029","source":"synthetic F-27 (SA-STR-029): positive-ru"}
+{"id":"S373","text":"The user completes log-on from the main screen.","section":"Формулировка","glossary":{"terms":[{"preferred":"sign-in","forbidden":["log-on"]}]},"expect":"SA-STR-029","source":"synthetic F-27 (SA-STR-029): positive-en"}
+{"id":"S374","text":"Заявка пользователя обрабатывается системой.","section":"Формулировка","glossary":{"terms":[{"preferred":"заявка","forbidden":["обращение пользователя"]}]},"expect":null,"source":"synthetic F-27 (SA-STR-029): negative-preferred"}
+{"id":"S375","text":"Обращение пользователя обрабатывается системой.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-029): negative-no-glossary-config"}

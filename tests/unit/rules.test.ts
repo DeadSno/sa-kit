@@ -1130,6 +1130,50 @@ ${body}
   });
 });
 
+describe('F-27: SA-STR-029 глоссарий терминов', () => {
+  const doc029 = (body: string): string => `---
+id: US-990
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run029 = (body: string, withGlossary = true) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    if (withGlossary) {
+      config.glossary = {
+        terms: [{ preferred: 'заявка', forbidden: ['обращение пользователя'] }],
+      };
+    }
+    const report = runStructural([{ path: 'a.md', source: doc029(body) }], config);
+    return (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-029');
+  };
+
+  it('синоним вместо принятого термина — warn; принятый термин и пустой глоссарий — чисто', () => {
+    const hit = run029('Обращение пользователя обрабатывается системой.');
+    expect(hit).toHaveLength(1);
+    expect(hit[0]?.message).toContain('заявка');
+    expect(run029('Заявка пользователя обрабатывается системой.')).toHaveLength(0);
+    expect(run029('Обращение пользователя обрабатывается системой.', false)).toHaveLength(0);
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

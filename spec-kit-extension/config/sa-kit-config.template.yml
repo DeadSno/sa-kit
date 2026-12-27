@@ -1,5 +1,6 @@
-# Шаблон настроек расширения SA-Kit для Spec Kit (информационный, не парсится sa-kit):
-# команда speckit.sa-kit.lint всегда запускает `sa-kit lint --preset speckit`;
-# дополнительные пути/опции передаются через $ARGUMENTS команды, например:
-#   /speckit.sa-kit.lint specs/001-feature --fail-under 80
-# Правила пресета speckit настраиваются в sa-kit.config.json проекта (rules/presets).
+# Настройки команды speckit.sa-kit.lint.
+# Этот файл scaffolding'ится в .specify/extensions/sa-kit/sa-kit-config.yml;
+# команда читает его перед запуском линтера (sa-kit сам эти ключи не парсит).
+preset: speckit # пресет sa-kit (команда всегда запускает --preset speckit)
+paths: "specs" # каталог спецификаций по умолчанию, если аргументы команды пусты
+extra_args: "" # дополнительные аргументы для sa-kit lint, например "--fail-under 80"
