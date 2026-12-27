@@ -219,6 +219,14 @@ describe('F-23: ReqIF 1.0 и Jira-экспорт', () => {
     expect(xml).toContain('<ATTRIBUTE-DEFINITION-ENUMERATION');
     expect(xml).toContain('<ENUM-VALUE');
     expect(xml).toContain('<SPECIFICATION');
+    // P1-42: обязательные ссылки ReqIF 1.0 не должны быть висячими.
+    expect(xml).toContain(
+      '<TYPE><SPEC-OBJECT-TYPE-REF>TYPE-REQUIREMENT</SPEC-OBJECT-TYPE-REF></TYPE>',
+    );
+    expect(xml).toContain('<SPECIFICATION-TYPE IDENTIFIER="SA-KIT-SPEC-TYPE"');
+    expect(xml).toContain(
+      '<TYPE><SPECIFICATION-TYPE-REF>SA-KIT-SPEC-TYPE</SPECIFICATION-TYPE-REF></TYPE>',
+    );
     const back = parseReqif(xml);
     expect(back[0]?.id).toBe('FR-01');
     expect(back[0]?.title).toBe('Отчёт <день> & ночь');

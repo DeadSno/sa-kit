@@ -193,8 +193,9 @@ export function parseReqif(xml: string): ReqifItem[] {
 
 /**
  * F-23.1: экспорт ReqIF 1.0-совместимой структуры — THE-HEADER/REQ-IF-HEADER,
- * CORE-CONTENT/REQ-IF-CONTENT с DATATYPES, SPEC-TYPES (SPEC-OBJECT-TYPE и
- * ATTRIBUTE-DEFINITION-*), SPEC-OBJECTS с типизированными ATTRIBUTE-VALUE.
+ * CORE-CONTENT/REQ-IF-CONTENT с DATATYPES, SPEC-TYPES (SPEC-OBJECT-TYPE,
+ * SPECIFICATION-TYPE и ATTRIBUTE-DEFINITION-*), SPEC-OBJECTS с типом и
+ * типизированными ATTRIBUTE-VALUE (P1-42).
  */
 export function formatReqif(docs: ParsedDocument[]): string {
   const items = itemsOf(docs);
@@ -218,6 +219,7 @@ export function formatReqif(docs: ParsedDocument[]): string {
     .map((i) => {
       const lines = [
         `    <SPEC-OBJECT IDENTIFIER="${escapeXml(i.id)}" LAST-CHANGE="${now}">`,
+        '      <TYPE><SPEC-OBJECT-TYPE-REF>TYPE-REQUIREMENT</SPEC-OBJECT-TYPE-REF></TYPE>',
         '      <VALUES>',
         `        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escapeXml(i.title)}"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>ATTR-TITLE</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>`,
         `        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escapeXml(i.description)}"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>ATTR-DESCRIPTION</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>`,
@@ -279,6 +281,7 @@ ${enumValues('DT-STATUS')}
             </ATTRIBUTE-DEFINITION-ENUMERATION>
           </SPEC-ATTRIBUTES>
         </SPEC-OBJECT-TYPE>
+        <SPECIFICATION-TYPE IDENTIFIER="SA-KIT-SPEC-TYPE" LONG-NAME="SA-Kit Specification" LAST-CHANGE="${now}" DESCRIPTION="Спецификация требований"/>
       </SPEC-TYPES>
       <SPEC-OBJECTS>
 ${objects}

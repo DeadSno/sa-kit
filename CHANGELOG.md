@@ -37,6 +37,12 @@
 
 Проверено: 251 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогоны собранного CLI: `SA-CUS-010: off` из пака → exit 0 без SA-CUS-010, `SA-CUS-999` → exit 2, паттерн `(a{1,2})+$` → exit 2 «небезопасный паттерн», валидный `^FR-\d{2,3}$` → конфиг принимается.
 
+### Проход 2026-12-27 (5): P1-42 (ReqIF 1.0-структура экспорта)
+
+- **P1-42**: `formatReqif` добавляет обязательный `<TYPE><SPEC-OBJECT-TYPE-REF>TYPE-REQUIREMENT</SPEC-OBJECT-TYPE-REF></TYPE>` в каждый `<SPEC-OBJECT>` и определяет `<SPECIFICATION-TYPE IDENTIFIER="SA-KIT-SPEC-TYPE">` в `<SPEC-TYPES>` — ссылка из `<SPECIFICATION>` больше не висячая (`src/core/exporter/index.ts`). Регрессия в `tests/unit/generate.test.ts` проверяет обе ссылки и round-trip `formatReqif` → `parseReqif`. Внешняя валидация XSD не проводилась (OMG XSD вернул 403 из среды).
+
+Проверено: 251 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон `dist/cli/index.js export --format reqif`: обе ссылки присутствуют, round-trip через `parseReqif` сохраняет `id/title/type/status/description`.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
