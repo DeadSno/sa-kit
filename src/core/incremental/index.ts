@@ -3,7 +3,7 @@ import type { SaKitConfig } from '../config/index.js';
 import { baseId, buildWorkspaceIndex, extractReferences } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import type { ParsedDocument, Report } from '../types/index.js';
-import { type InputFile, runStructural } from '../validator/index.js';
+import { computeQualityMetrics, type InputFile, runStructural } from '../validator/index.js';
 
 export interface IncrementalReport {
   changedFiles: string[];
@@ -104,18 +104,20 @@ export function runIncremental(
       }
     );
   });
-  // Пересобираем summary из смешанных отчётов через rebuildReport (готовит score/exit/metrics).
+  // Пересобираем summary из смешанных отчётов: метрики пересчитываем по merged
+  // файлам, а не теряем (P2-20.1); notice берём из свежего полного прогона.
   void workspaceIndex;
   return {
     changedFiles,
     affectedFiles: affectedPaths,
     unchangedFiles,
-    report: rebuildFromFiles(mergedFiles, config),
+    report: rebuildReport(
+      mergedFiles,
+      config,
+      computeQualityMetrics(docs, mergedFiles),
+      rechecked.notice ?? previous.notice,
+    ),
   };
 }
 
 import { rebuildReport } from '../validator/index.js';
-
-function rebuildFromFiles(files: Report['files'], config: SaKitConfig): Report {
-  return rebuildReport(files, config);
-}

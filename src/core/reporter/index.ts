@@ -51,8 +51,8 @@ const EN_PHRASES: [string, string][] = [
     'Reference without a target: point to a section, document or requirement',
   ],
   [
-    'AC без измеримого критерия (нужны число или единица измерения)',
-    'AC without a measurable criterion (a number or unit is needed)',
+    'AC без измеримого критерия (нужны число с единицей или пороговое сравнение)',
+    'AC without a measurable criterion (a number with a unit or a threshold comparison is needed)',
   ],
   ['Слабая модальность', 'Weak modality'],
   [
@@ -234,8 +234,24 @@ function escapeHtml(s: string): string {
 
 export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   const s = report.summary;
+  const en = locale === 'en';
+  const metricLabels =
+    locale === 'en'
+      ? ['completeness', 'clarity', 'testability', 'traceability', 'consistency']
+      : ['Полнота', 'Понятность', 'Тестируемость', 'Трассируемость', 'Согласованность'];
+  const metricValues = s.metrics
+    ? [
+        s.metrics.completeness,
+        s.metrics.clarity,
+        s.metrics.testability,
+        s.metrics.traceability ?? 'n/a',
+        s.metrics.consistency,
+      ]
+    : [];
   const metrics = s.metrics
-    ? `<tr><td>completeness</td><td>${s.metrics.completeness}</td></tr><tr><td>clarity</td><td>${s.metrics.clarity}</td></tr><tr><td>testability</td><td>${s.metrics.testability}</td></tr><tr><td>traceability</td><td>${s.metrics.traceability ?? 'n/a'}</td></tr><tr><td>consistency</td><td>${s.metrics.consistency}</td></tr>`
+    ? metricLabels
+        .map((label, i) => `<tr><td>${label}</td><td>${metricValues[i]}</td></tr>`)
+        .join('')
     : '';
   const files = report.files
     .map((f) => {
@@ -245,12 +261,12 @@ export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
             `<tr><td>${d.range.start.line}:${d.range.start.column}</td><td>${escapeHtml(d.severity)}</td><td>${escapeHtml(d.ruleId)}</td><td>${escapeHtml(translateMessage(d.message, locale))}</td></tr>`,
         )
         .join('\n');
-      return `<h2>${escapeHtml(f.path)}${f.id ? ` [${escapeHtml(f.id)}]` : ''} — score ${f.score}</h2><table><thead><tr><th>Поз.</th><th>Severity</th><th>Правило</th><th>Сообщение</th></tr></thead><tbody>${rows}</tbody></table>`;
+      return `<h2>${escapeHtml(f.path)}${f.id ? ` [${escapeHtml(f.id)}]` : ''} — score ${f.score}</h2><table><thead><tr><th>${en ? 'Pos.' : 'Поз.'}</th><th>Severity</th><th>${en ? 'Rule' : 'Правило'}</th><th>${en ? 'Message' : 'Сообщение'}</th></tr></thead><tbody>${rows}</tbody></table>`;
     })
     .join('\n');
   return `<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><title>SA-Kit отчёт</title><style>body{font-family:system-ui,sans-serif;margin:2rem}table{border-collapse:collapse;margin-bottom:1.5rem}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}h2{font-size:1rem}</style></head>
-<body><h1>SA-Kit — отчёт</h1>
+<html lang="${locale}"><head><meta charset="utf-8"><title>SA-Kit ${en ? 'report' : 'отчёт'}</title><style>body{font-family:system-ui,sans-serif;margin:2rem}table{border-collapse:collapse;margin-bottom:1.5rem}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}h2{font-size:1rem}</style></head>
+<body><h1>SA-Kit — ${en ? 'report' : 'отчёт'}</h1>
 <p>errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}</p>
 ${metrics ? `<table>${metrics}</table>` : ''}
 ${files}
@@ -272,7 +288,11 @@ export function formatBadge(report: Report): string {
 
 function csvCell(v: string | number): string {
   const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  // Формульная инъекция (P2-22): ячейка, начинающаяся с =, +, -, @ (после ведущих
+  // пробелов/таба), в spreadsheet становится формулой — нейтрализуем префиксом.
+  const dangerous = /^[ \t]*[=+\-@]/.test(s) || s.startsWith('\t') || s.startsWith('\r');
+  const safe = dangerous ? `'${s}` : s;
+  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
 /** CSV-диагностики для spreadsheet-обработки (F-13.1). */

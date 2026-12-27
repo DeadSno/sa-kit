@@ -13,6 +13,11 @@ function yamlTitle(title: string): string {
   return /[:#"'\n]/.test(title) || title.trim() !== title ? JSON.stringify(title) : title;
 }
 
+/** Одна строка для заголовка/пунктов списка: переносы → пробел (P2-25). */
+function oneLine(s: string): string {
+  return s.replace(/\r\n|\r|\n/g, ' ').trim();
+}
+
 function domainOf(path: string): string {
   const first = path.split('/').filter(Boolean)[0] ?? 'api';
   const letters = first.replace(/[^A-Za-z]/g, '').toUpperCase();
@@ -48,12 +53,12 @@ export function importOpenApi(spec: unknown): ImportedDoc[] {
       const describe = (code: string): string => {
         const r = responses[code];
         const desc = isRecord(r) && typeof r.description === 'string' ? r.description : '';
-        return `${methodUpper} ${path} возвращает код ${code}${desc ? ` (${desc})` : ''}`;
+        return oneLine(`${methodUpper} ${path} возвращает код ${code}${desc ? ` (${desc})` : ''}`);
       };
       const acItems =
         positive.length > 0
           ? positive.map((c, i) => `- AC${i + 1}: ${describe(c)}`)
-          : [`- AC1: ${methodUpper} ${path} выполняется успешно (HTTP 2xx)`];
+          : [`- AC1: ${oneLine(`${methodUpper} ${path} выполняется успешно (HTTP 2xx)`)}`];
       const negItems =
         negative.length > 0
           ? negative.map((c, i) => `- ACneg${i + 1}: ${describe(c)}`)
@@ -72,7 +77,7 @@ export function importOpenApi(spec: unknown): ImportedDoc[] {
           'status: draft',
           '---',
           '',
-          `# ${title}`,
+          `# ${oneLine(title)}`,
           '',
           description,
           '',

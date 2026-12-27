@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  applyBaseline,
+  createBaseline,
   DEFAULT_CONFIG,
   listRuleDefinitions,
   runStructural,
@@ -40,6 +42,21 @@ describe('structural rules на фикстурах', () => {
 
   it('missing-id: SA-STR-001', () => {
     expect(ruleIds('edge-cases/missing-id.md')).toContain('SA-STR-001');
+  });
+
+  it('P1-33.2: непарсящийся frontmatter даёт только SA-STR-013, без дубля SA-STR-001', () => {
+    const report = runStructural(
+      [
+        {
+          path: 'a.md',
+          source: `---\nid:\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nТекст.\n`,
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).toContain('SA-STR-013');
+    expect(ids).not.toContain('SA-STR-001');
   });
 
   it('ambiguous-words: несколько SA-STR-006', () => {
@@ -346,6 +363,79 @@ status: draft
     expect(diags).toHaveLength(1);
     expect(diags[0]?.message).toContain('supersedes');
   });
+
+  it('P1-24: легитимная проза FR→US — warn, а не error; отсутствующая цель — error', () => {
+    const fr = mk('FR-100', 'prd').replace(
+      'Как пользователь',
+      'Это требование реализует US-001. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'fr.md', source: fr },
+        { path: 'us.md', source: mk('US-001', 'user-story') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.severity).toBe('warn');
+
+    const missing = runStructural(
+      [
+        {
+          path: 'us.md',
+          source: mk('US-200', 'user-story').replace(
+            'Как пользователь',
+            'См. US-999. Как пользователь',
+          ),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const missDiags = missing.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(missDiags).toHaveLength(1);
+    expect(missDiags[0]?.severity).toBe('error');
+    expect(missing.exitCode).toBe(1);
+  });
+
+  it('P1-24.2: глагол из предыдущего предложения не определяет связь; «требование US-001» без отношения — нет диагностики', () => {
+    const us = mk('US-300', 'user-story').replace(
+      'Как пользователь',
+      'Система реализует оплату. Подробнее в NFR-01. Как пользователь',
+    );
+    const fr = mk('FR-300', 'prd').replace(
+      'Как пользователь',
+      'Это требование US-300 описывает вход. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'us.md', source: us },
+        { path: 'nfr.md', source: mk('NFR-01', 'nfr') },
+        { path: 'fr.md', source: fr },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const all = report.files.flatMap((f) => f.diagnostics);
+    expect(all.filter((d) => d.ruleId === 'SA-STR-010')).toEqual([]);
+  });
+
+  it('P1-24.2: явный маркер implements: — строгий error при неверном типе', () => {
+    const fr = mk('FR-400', 'prd').replace(
+      'Как пользователь',
+      'implements: US-400. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'fr.md', source: fr },
+        { path: 'us.md', source: mk('US-400', 'user-story') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.severity).toBe('error');
+    expect(diags[0]?.message).toContain('implements');
+  });
 });
 
 describe('P2-1: единый источник severity', () => {
@@ -401,7 +491,7 @@ ${body}
 Ошибка ввода.
 `;
 
-  it('021: AC без числа/единицы диагностируется, с цифрой — нет', () => {
+  it('021: AC без числа/единицы диагностируется, с единицей — нет', () => {
     const report = runStructural(
       [{ path: 'a.md', source: story('Система должна работать.') }],
       structuredClone(DEFAULT_CONFIG),
@@ -411,12 +501,117 @@ ${body}
     expect(diags[0]?.message).toContain('AC2');
   });
 
+  it('P1-30.3: на CRLF-документе SA-STR-021 находится и сообщение без \\r', () => {
+    const crlfSource = story('Система должна работать.').replaceAll('\n', '\r\n');
+    const report = runStructural(
+      [{ path: 'a.md', source: crlfSource }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-021') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).not.toContain('\r');
+  });
+
+  it('P1-25: голые цифры не измеримы (2 роли, OAuth 2.0, даты, серии); ≤2 с, 99,9 %, пороги — измеримы; диагностика на строке пункта', () => {
+    const source = `---
+id: US-900
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Поддерживает 2 роли.
+- AC2: Совместимо с OAuth 2.0.
+- AC3: Действует с 2026-01-01 для серии US-001 документов.
+- AC4: Отвечает за ≤2 с.
+- AC5: Доступность 99,9 %.
+- AC6: Не более 3 попыток входа.
+- AC7: Интерфейс удобный и современный.
+- AC8: Запрос возвращает код 201.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-021') ?? [];
+    expect(diags.map((d) => d.message)).toEqual([
+      expect.stringContaining('AC1'),
+      expect.stringContaining('AC2'),
+      expect.stringContaining('AC3'),
+      expect.stringContaining('AC7'),
+    ]);
+    // AC1 — строка 14 исходника (диагностика не на заголовке раздела)
+    expect(diags[0]?.range.start.line).toBe(14);
+  });
+
   it('022: слабая модальность в нормативном разделе', () => {
     const report = runStructural(
       [{ path: 'a.md', source: story('Система может сохранять черновик.') }],
       structuredClone(DEFAULT_CONFIG),
     );
     expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-022');
+  });
+
+  it('P1-26: негативный сценарий исключён, can — info, опциональный MAY — без warn', () => {
+    const source = `---
+id: US-902
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+The system can handle many roles. Система может сохранять черновик. The system MAY cache results (optional).
+
+## Негативный сценарий
+
+Система может вернуть ошибку. Это поведение описано отдельно.
+
+## Критерии приёмки
+
+- AC1: Система отвечает за 2 секунды.
+
+## Негативный сценарий обработки
+
+Пользователь может ввести пустое значение.
+`;
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-022') ?? [];
+    const warns = diags.filter((d) => d.severity === 'warn');
+    const infos = diags.filter((d) => d.severity === 'info');
+    // warn — только «может сохранять» в Формулировке; can — info; MAY/негатив — ничего
+    expect(warns).toHaveLength(1);
+    expect(warns[0]?.message).toContain('может');
+    expect(infos).toHaveLength(1);
+    expect(infos[0]?.message).toContain('can');
+    // 018: местоимение в негативном сценарии тоже не флагается общим классификатором
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-018');
+  });
+
+  it('P1-26: опциональное требование с may и маркером optional не даёт warn', () => {
+    const report = runStructural(
+      [
+        {
+          path: 'a.md',
+          source: story('The system may export data (optional).'),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-022') ?? [];
+    expect(diags.filter((d) => d.severity === 'warn')).toEqual([]);
   });
 
   it('023: неизвестный статус и superseded без ссылки', () => {
@@ -437,6 +632,70 @@ ${body}
     expect(
       superseded.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-023').length,
     ).toBeGreaterThan(0);
+  });
+
+  it('P1-28.1: кастомные статусы из конфига не получают warn о неизвестном статусе', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.statuses = ['draft', 'done', 'active'];
+    const report = runStructural(
+      [
+        {
+          path: 'a.md',
+          source: story('Текст.').replace('status: draft', 'status: done'),
+        },
+      ],
+      config,
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-023') ?? [];
+    expect(diags).toEqual([]);
+  });
+
+  it('P1-28.2: цикл supersedes A→B→A и самоссылка диагностируются', () => {
+    const supDoc = (id: string, target: string): string => `---
+id: ${id}
+type: user-story
+title: T
+status: superseded
+supersedes: ${target}
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: done
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const cyclic = runStructural(
+      [
+        { path: 'a.md', source: supDoc('US-001', 'US-002') },
+        { path: 'b.md', source: supDoc('US-002', 'US-001') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const cycleMsgs = cyclic.files.flatMap((f) =>
+      f.diagnostics
+        .filter((d) => d.ruleId === 'SA-STR-023' && d.message.includes('Цикл'))
+        .map((d) => d.message),
+    );
+    expect(cycleMsgs).toEqual([
+      expect.stringContaining('US-001 → US-002 → US-001'),
+      expect.stringContaining('US-002 → US-001 → US-002'),
+    ]);
+
+    const self = runStructural(
+      [{ path: 'a.md', source: supDoc('US-001', 'US-001') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const selfDiags = self.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-023') ?? [];
+    expect(selfDiags.map((d) => d.message)).toEqual([
+      expect.stringContaining('Цикл в цепочке supersedes: US-001 → US-001'),
+    ]);
   });
 });
 
@@ -520,6 +779,107 @@ status: draft
     );
     expect(hits).toEqual(['a.md']);
   });
+
+  it('P1-27.1: шаблонные AC/негатив и скелет не дают ложного дубликата разных ресурсов', () => {
+    const tpl = (id: string, formulation: string): string => `---
+id: ${id}
+type: use-case
+title: Шаблонный сценарий
+status: draft
+---
+
+# Шаблонный сценарий
+
+Как пользователь, я хочу <действие>, чтобы <ценность>.
+
+## Описание
+
+${formulation}
+
+## Критерии приёмки
+
+- AC1: Операция выполняется успешно (HTTP 2xx).
+- AC2: Результат соответствует запросу вызывающей системы.
+
+## Негативный сценарий
+
+Опишите поведение при недопустимом вводе или ошибке.
+`;
+    const report = runStructural(
+      [
+        {
+          path: 'users.md',
+          source: tpl(
+            'UC-USE-01',
+            'Система создаёт учётную запись покупателя, проверяет адрес электронной почты и отправляет письмо подтверждения администратору магазина.',
+          ),
+        },
+        {
+          path: 'orders.md',
+          source: tpl(
+            'UC-USE-02',
+            'Система формирует счёт на оплату заказа, резервирует складские остатки и уведомляет кладовщика о готовности товаров к отгрузке.',
+          ),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const hits = report.files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').map(() => f.path),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it('P1-27.3: сообщаются все дубли пары, а не только первый', () => {
+    const report = runStructural(
+      [
+        { path: 'a.md', source: dupDoc('US-001') },
+        { path: 'b.md', source: dupDoc('US-002') },
+        { path: 'c.md', source: dupDoc('US-003') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const hitsByPath = report.files.map((f) => ({
+      path: f.path,
+      n: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').length,
+    }));
+    // Пары: (001,002) и (001,003) — на a.md; (002,003) — на b.md
+    expect(hitsByPath).toEqual([
+      { path: 'a.md', n: 2 },
+      { path: 'b.md', n: 1 },
+      { path: 'c.md', n: 0 },
+    ]);
+  });
+
+  it('P1-27.4: лимит дедупликации из конфига отключает проверку с явным notice', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.thresholds.dedupMaxDocs = 1;
+    const report = runStructural(
+      [
+        { path: 'a.md', source: dupDoc('US-001') },
+        { path: 'b.md', source: dupDoc('US-002') },
+      ],
+      config,
+    );
+    expect(report.files.flatMap((f) => f.diagnostics)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ ruleId: 'SA-STR-025' })]),
+    );
+    expect(report.notice).toContain('SA-STR-025 отключена');
+    expect(report.notice).toContain('dedupMaxDocs=1');
+  });
+});
+
+describe('P2-20.1: метрики не теряются на baseline-пути', () => {
+  it('applyBaseline сохраняет summary.metrics исходного отчёта', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const report = runStructural(
+      [{ path: 'good/auth-login.md', source: fixture('good/auth-login.md') }],
+      config,
+    );
+    expect(report.summary.metrics).toBeDefined();
+    const applied = applyBaseline(report, createBaseline(report), config);
+    expect(applied.report.summary.metrics).toEqual(report.summary.metrics);
+  });
 });
 
 describe('F-19.1: DE/FR словари и триада', () => {
@@ -596,6 +956,33 @@ describe('F-05: метрики качества', () => {
       traceability: null,
       consistency: 100,
     });
+  });
+
+  it('P1-25.2: testability — доля измеримых пунктов AC, а не «хоть один»', () => {
+    const source = `---
+id: US-901
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+- AC2: Интерфейс удобный.
+- AC3: Поддерживает 2 роли и OAuth 2.0.
+- AC4: Всё быстро и качественно.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(report.summary.metrics?.testability).toBe(25);
   });
 
   it('плохая фикстура: completeness и clarity ниже 100', () => {

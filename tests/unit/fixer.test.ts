@@ -221,6 +221,85 @@ status: draft
     );
     expect(fixes[1]?.source).toContain('id: FR-08');
   });
+
+  it('P1-33.1: пустой id (YAML null) заполняется на месте, а не отказ целиком', () => {
+    const source = `---
+id:
+type: user-story
+title: Вход
+status: draft
+---
+
+# Вход
+
+Как пользователь, я хочу входить, чтобы видеть заказы.
+
+## Критерии приёмки
+
+- AC1: done
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const [fixed] = planFixes([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fixed?.changed).toBe(true);
+    expect(fixed?.source).toContain('id: US-001');
+    expect(fixed?.source.match(/^id:/gm)).toHaveLength(1);
+    expect(fixed?.source).toContain('title: Вход');
+    const report = runStructural(
+      [{ path: 'a.md', source: fixed?.source ?? '' }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-013');
+    expect(ids).not.toContain('SA-STR-001');
+  });
+
+  it('P1-33.1: дублирующиеся ключи YAML — явный отказ только для этого файла', () => {
+    const source = `---
+id: US-001
+id: US-002
+type: user-story
+title: Вход
+status: draft
+---
+
+# Вход
+
+Текст.
+`;
+    const [fixed, other] = planFixes(
+      [
+        { path: 'dup.md', source },
+        { path: 'ok.md', source: NO_FM },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(fixed?.changed).toBe(false);
+    expect(fixed?.source).toBe(source);
+    expect(fixed?.skippedReason).toContain('дублирующиеся ключи');
+    expect(other?.changed).toBe(true);
+  });
+
+  it('P1-30.2: --fix на CRLF-документе не смешивает окончания строк', () => {
+    for (const original of [NO_FM, PARTIAL_FM]) {
+      const crlf = original.replaceAll('\n', '\r\n');
+      const [fixed] = planFixes([{ path: 'a.md', source: crlf }], structuredClone(DEFAULT_CONFIG));
+      expect(fixed?.changed).toBe(true);
+      expect(fixed?.source).not.toMatch(/(?<!\r)\n/);
+      expect(fixed?.source).toContain('## Негативный сценарий');
+    }
+    const [fixed] = planFixes(
+      [{ path: 'a.md', source: NO_FM.replaceAll('\n', '\r\n') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const report = runStructural(
+      [{ path: 'a.md', source: fixed?.source ?? '' }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.errors).toBe(0);
+  });
 });
 
 describe('planQuickFixForDiagnostic (editor quick-fix)', () => {

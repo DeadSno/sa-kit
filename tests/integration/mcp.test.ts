@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { tokenMatches } from '../../src/mcp/http.js';
+import { startHttpServer, tokenMatches } from '../../src/mcp/http.js';
 import { createServer } from '../../src/mcp/server.js';
 import { callTool } from '../../src/mcp/tools.js';
 
@@ -248,6 +248,136 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P0-18: submit_batch в path-режиме без дублей файлов и фантомных SA-STR-003/025', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-mcp-batch-'));
+    try {
+      const docA = `---\nid: US-101\ntype: user-story\ntitle: A\nstatus: draft\n---\n\n# A\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+      const docB = docA
+        .replace('id: US-101', 'id: US-102')
+        .replaceAll('# A', '# B')
+        .replace('title: A', 'title: B')
+        .replace(
+          'Как пользователь, я хочу действие, чтобы была польза.',
+          'Система формирует квартальный отчёт по продажам, сверяет суммы с бухгалтерией и отправляет итог ответственному сотруднику в рабочем чате.',
+        );
+      writeFileSync(join(root, 'a.md'), docA, 'utf8');
+      writeFileSync(join(root, 'b.md'), docB, 'utf8');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      const payload = (await callTool(
+        'sa_semantic_submit_batch',
+        {
+          documents: [
+            {
+              path: 'a.md',
+              findings: [
+                {
+                  ruleId: 'SA-SEM-001',
+                  severity: 'warn',
+                  message: 'замечание по A',
+                  evidenceQuote: 'Проверяемо',
+                },
+              ],
+            },
+            {
+              path: 'b.md',
+              findings: [
+                {
+                  ruleId: 'SA-SEM-001',
+                  severity: 'warn',
+                  message: 'замечание по B',
+                  evidenceQuote: 'Проверяемо',
+                },
+              ],
+            },
+          ],
+        },
+        root,
+      )) as {
+        perDocument: { path: string; accepted: number }[];
+        report: {
+          files: {
+            path: string;
+            diagnostics: { ruleId: string; severity: string }[];
+          }[];
+          summary: { errors: number; warnings: number; infos: number };
+        };
+      };
+      const paths = payload.report.files.map((f) => f.path);
+      expect([...paths].sort()).toEqual(['a.md', 'b.md']);
+      expect(new Set(paths).size).toBe(paths.length);
+      const allRuleIds = payload.report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
+      expect(allRuleIds).not.toContain('SA-STR-003');
+      expect(allRuleIds).not.toContain('SA-STR-025');
+      const sum = payload.report.files.reduce(
+        (acc, f) => ({
+          errors: acc.errors + f.diagnostics.filter((d) => d.severity === 'error').length,
+          warnings: acc.warnings + f.diagnostics.filter((d) => d.severity === 'warn').length,
+          infos: acc.infos + f.diagnostics.filter((d) => d.severity === 'info').length,
+        }),
+        { errors: 0, warnings: 0, infos: 0 },
+      );
+      expect(payload.report.summary).toMatchObject(sum);
+      expect(payload.perDocument).toEqual([
+        { path: 'a.md', requirementId: 'US-101', accepted: 1, dropped: 0 },
+        { path: 'b.md', requirementId: 'US-102', accepted: 1, dropped: 0 },
+      ]);
+      // Семантические диагностики слиты ровно по одной на файл
+      const semCount = payload.report.files.reduce(
+        (n, f) => n + f.diagnostics.filter((d) => d.ruleId === 'SA-SEM-001').length,
+        0,
+      );
+      expect(semCount).toBe(2);
+
+      // Дубль пути в одном батче: файл один, идентичная находка не дублируется
+      const dupFinding = {
+        ruleId: 'SA-SEM-001',
+        severity: 'warn',
+        message: 'замечание по A',
+        evidenceQuote: 'Проверяемо',
+      };
+      const dupPayload = (await callTool(
+        'sa_semantic_submit_batch',
+        {
+          documents: [
+            { path: 'a.md', findings: [dupFinding] },
+            { path: 'a.md', findings: [dupFinding] },
+          ],
+        },
+        root,
+      )) as typeof payload;
+      expect(dupPayload.report.files.map((f) => f.path).sort()).toEqual(['a.md', 'b.md']);
+      expect(
+        dupPayload.report.files
+          .find((f) => f.path === 'a.md')
+          ?.diagnostics.filter((d) => d.ruleId === 'SA-SEM-001'),
+      ).toHaveLength(1);
+      expect(dupPayload.perDocument).toEqual([
+        { path: 'a.md', requirementId: 'US-101', accepted: 1, dropped: 0 },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-32: HTTP MCP на не-loopback хосте без токена не стартует, на loopback — стартует', async () => {
+    await expect(startHttpServer({ port: 0, host: '0.0.0.0' })).rejects.toThrow(
+      /без токена запрещён/,
+    );
+    await expect(startHttpServer({ port: 0, host: '192.0.2.1' })).rejects.toThrow(
+      /SA_KIT_MCP_TOKEN/,
+    );
+    const loopback = await startHttpServer({ port: 0, host: '127.0.0.1' });
+    try {
+      expect(loopback.port).toBeGreaterThan(0);
+    } finally {
+      await loopback.close();
     }
   });
 

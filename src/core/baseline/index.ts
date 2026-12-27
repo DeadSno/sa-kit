@@ -93,7 +93,11 @@ export function applyBaseline(
       ? f
       : { ...f, score: scoreFor(diagnostics), diagnostics };
   });
-  return { report: rebuildReport(files, config), suppressed };
+  // Метрики и notice исходного отчёта не теряем (P2-20.1).
+  return {
+    report: rebuildReport(files, config, report.summary.metrics, report.notice),
+    suppressed,
+  };
 }
 
 export function loadBaseline(path: string): Baseline {

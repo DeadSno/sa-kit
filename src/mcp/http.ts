@@ -7,6 +7,7 @@ import {
   toNodeHandler,
 } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
+import { isLoopbackHost } from '../core/index.js';
 import { createServer as createMcpServer } from './server.js';
 
 export interface HttpServerOptions {
@@ -31,9 +32,18 @@ export function tokenMatches(provided: string | undefined, expected: string): bo
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Streamable HTTP MCP на loopback (DNS-rebinding guards из SDK), опциональный Bearer-токен. */
+/**
+ * Streamable HTTP MCP на loopback (DNS-rebinding guards из SDK), опциональный Bearer-токен.
+ * На не-loopback хосте токен обязателен (P1-32): без него все инструменты, включая
+ * пишущие и сетевые, оказались бы доступны сети.
+ */
 export async function startHttpServer(opts: HttpServerOptions): Promise<RunningHttpServer> {
   const host = opts.host ?? '127.0.0.1';
+  if (!isLoopbackHost(host) && !opts.token) {
+    throw new Error(
+      `HTTP MCP на хосте ${host} без токена запрещён: задайте SA_KIT_MCP_TOKEN или слушайте loopback (127.0.0.1/localhost/::1)`,
+    );
+  }
   const handler = createMcpHandler(() => createMcpServer({ rootDir: opts.rootDir }));
   const nodeHandler = toNodeHandler(handler);
   const validateHost = localhostHostValidation();

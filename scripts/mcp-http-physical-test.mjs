@@ -4,7 +4,7 @@
  * настоящий HTTP-клиент SDK, проверка токена.
  * Использование: pnpm build && node scripts/mcp-http-physical-test.mjs
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,25 @@ function check(label, cond, detail = '') {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
   if (!cond) process.exitCode = 1;
 }
+
+// P1-32: HTTP на не-loopback хосте без токена обязан отказать при старте
+const refused = spawnSync(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
+  cwd: repoRoot,
+  env: {
+    ...process.env,
+    SA_KIT_MCP_PORT: '3718',
+    SA_KIT_MCP_HOST: '0.0.0.0',
+    SA_KIT_MCP_TOKEN: '',
+  },
+  encoding: 'utf8',
+  timeout: 15000,
+});
+check(
+  'P1-32: 0.0.0.0 без токена — отказ старта с понятной ошибкой',
+  refused.status === 1 &&
+    `${refused.stdout ?? ''}${refused.stderr ?? ''}`.includes('без токена запрещён'),
+  `status=${refused.status} error=${refused.error?.message ?? ''} stderr=${String(refused.stderr ?? '').slice(-200)}`,
+);
 
 try {
   const deadline = Date.now() + 20000;

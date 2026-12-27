@@ -107,8 +107,13 @@ function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
   throw new Error('Укажите content или path');
 }
 
-function workspaceInputs(root: string, target?: DocInput): DocInput[] {
-  return workspaceFor(root).listInputs(target ? [target] : []);
+function workspaceInputs(root: string, target?: DocInput | DocInput[]): DocInput[] {
+  return workspaceFor(root).listInputs(target ? (Array.isArray(target) ? target : [target]) : []);
+}
+
+/** Нормализация пути документа батча: без `\` и ведущего `./` (ключ дедупликации). */
+function normalizeDocPath(p: string): string {
+  return p.replaceAll('\\', '/').replace(/^\.\//, '');
 }
 
 /** Линтует целевой документ против полного индекса воркспейса (F-01). */
@@ -194,7 +199,9 @@ export async function callTool(
       ) {
         throw new Error('paths: массив из 1..10 строковых путей');
       }
-      const docs = paths.map((p) => resolveDoc(root, { path: p as string }));
+      // Дубли путей в батче схлопываем (P0-18): один документ — один раз в промпте.
+      const uniquePaths = [...new Set((paths as string[]).map(normalizeDocPath))];
+      const docs = uniquePaths.map((p) => resolveDoc(root, { path: p }));
       if (docs.reduce((sum, d) => sum + d.source.length, 0) > 1_000_000) {
         throw new Error('Суммарный размер документов превышает лимит 1MB');
       }
@@ -228,11 +235,64 @@ export async function callTool(
       if (items.reduce((sum, i) => sum + i.doc.source.length, 0) > 1_000_000) {
         throw new Error('Суммарный размер документов превышает лимит 1MB');
       }
-      const workspace = workspaceInputs(root, items.length === 1 ? items[0]?.doc : undefined);
+      // Дедупликация по пути (P0-18): документы батча идут в воркспейс заменами
+      // по пути (как один документ), а не дописываются к полному корпусу второй
+      // копией; повторяющийся путь объединяет findings всех его вхождений.
+      interface BatchGroup {
+        doc: DocInput;
+        diags: ReturnType<typeof diagnosticsFromFindings>;
+        seenDiags: Set<string>;
+        accepted: number;
+        dropped: number;
+      }
+      const diagKey = (d: ReturnType<typeof diagnosticsFromFindings>[number]): string =>
+        JSON.stringify([
+          d.ruleId,
+          d.severity,
+          d.message,
+          d.range.start.line,
+          d.range.start.column,
+          d.range.end.line,
+          d.range.end.column,
+          d.suggestion ?? '',
+        ]);
+      const groups = new Map<string, BatchGroup>();
+      items.forEach(({ entry, doc }, index) => {
+        assertDocHash(doc.source, entry.docHash, doc.path);
+        const validated = validateFindings(entry.findings, doc.source, {
+          allowErrorSeverity: args.allowErrorSeverity === true,
+        });
+        // Анонимные content-документы без пути различаем синтетическими путями,
+        // иначе они схлопывались бы в один '<mcp>' с чужими находками.
+        const path = doc.path === '<mcp>' ? `<mcp-${index + 1}>` : normalizeDocPath(doc.path);
+        const group = groups.get(path);
+        const fresh = diagnosticsFromFindings(validated.findings, doc.source).filter((d) => {
+          const key = diagKey(d);
+          if (group?.seenDiags.has(key)) return false;
+          group?.seenDiags.add(key);
+          return true;
+        });
+        if (group) {
+          group.doc = { path, source: doc.source };
+          group.diags.push(...fresh);
+          group.accepted += fresh.length;
+          group.dropped += validated.dropped;
+        } else {
+          groups.set(path, {
+            doc: { path, source: doc.source },
+            diags: fresh,
+            seenDiags: new Set(fresh.map(diagKey)),
+            accepted: fresh.length,
+            dropped: validated.dropped,
+          });
+        }
+      });
+      const uniqueDocs = [...groups.values()];
       let report = runStructural(
-        items.length === 1
-          ? workspace
-          : [...workspace, ...items.map((i) => ({ path: i.doc.path, source: i.doc.source }))],
+        workspaceInputs(
+          root,
+          uniqueDocs.map((g) => g.doc),
+        ),
         config,
         { rootDir: realRoot(root) },
       );
@@ -242,22 +302,13 @@ export async function callTool(
         accepted: number;
         dropped: number;
       }[] = [];
-      for (const { entry, doc } of items) {
-        assertDocHash(doc.source, entry.docHash, doc.path);
-        const validated = validateFindings(entry.findings, doc.source, {
-          allowErrorSeverity: args.allowErrorSeverity === true,
-        });
-        report = mergeDiagnostics(
-          report,
-          doc.path,
-          diagnosticsFromFindings(validated.findings, doc.source),
-          config,
-        );
+      for (const group of uniqueDocs) {
+        report = mergeDiagnostics(report, group.doc.path, group.diags, config);
         perDocument.push({
-          path: doc.path,
-          requirementId: parseDocument(doc.path, doc.source).frontmatter?.id ?? null,
-          accepted: validated.findings.length,
-          dropped: validated.dropped,
+          path: group.doc.path,
+          requirementId: parseDocument(group.doc.path, group.doc.source).frontmatter?.id ?? null,
+          accepted: group.accepted,
+          dropped: group.dropped,
         });
       }
       return { report, perDocument };

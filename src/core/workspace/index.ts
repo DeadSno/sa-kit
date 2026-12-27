@@ -61,31 +61,39 @@ export class WorkspaceContext {
    * Сбор входных файлов CLI-семантики (F-01): явные пути/каталоги/glob либо
    * config.include при пустом списке; возвращает абсолютные пути.
    */
-  collectInputs(paths: string[], config: SaKitConfig): string[] {
+  collectInputs(
+    paths: string[],
+    config: SaKitConfig,
+    opts?: { onUnmatched?: (arg: string) => void },
+  ): string[] {
     const cwd = this.rootDir;
     const found = new Set<string>();
-    const addGlob = (pattern: string, globCwd: string): void => {
-      for (const f of fg.sync(pattern, {
+    const addGlob = (pattern: string, globCwd: string): number => {
+      const matches = fg.sync(pattern, {
         cwd: globCwd,
         ignore: config.exclude,
         absolute: true,
         onlyFiles: true,
-      })) {
-        found.add(f);
-      }
+      });
+      for (const f of matches) found.add(f);
+      return matches.length;
     };
     for (const arg of paths) {
+      let matched = 0;
       const absArg = resolve(cwd, arg);
       if (existsSync(absArg)) {
         const st = statSync(absArg);
         if (st.isFile()) {
           found.add(absArg);
-          continue;
+          matched = 1;
+        } else {
+          matched = addGlob('**/*.md', absArg);
         }
-        addGlob('**/*.md', absArg);
-        continue;
+      } else {
+        matched = addGlob(arg, cwd);
       }
-      addGlob(arg, cwd);
+      // Явно указанный путь/glob без совпадений не теряем молча (P2-24.1).
+      if (matched === 0) opts?.onUnmatched?.(arg);
     }
     if (paths.length === 0) for (const pattern of config.include) addGlob(pattern, cwd);
     return [...found].sort();

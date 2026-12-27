@@ -95,6 +95,8 @@ export interface QualityMetrics {
 
 export interface Report {
   schemaVersion: 1;
+  /** Предупреждение уровня прогона (например, отключённая по лимиту проверка дубликатов, P1-27.4). */
+  notice?: string;
   files: FileReport[];
   summary: {
     errors: number;

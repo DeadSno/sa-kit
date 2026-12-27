@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   DEFAULT_CONFIG,
   formatJira,
@@ -47,6 +51,65 @@ describe('generateTests (F-10)', () => {
     expect(file?.content).toContain("describe('US-001");
     expect(file?.content).toContain("it('US-001 AC1:");
   });
+
+  it('P1-30: CRLF-документ — пункты AC извлекаются (generate-tests не молчит)', () => {
+    const crlfDoc = parseDocument('us.md', DOC.replaceAll('\n', '\r\n'));
+    const [file] = generateTests([crlfDoc], 'pytest');
+    expect(file).toBeDefined();
+    expect(file?.content.match(/def test_/g)).toHaveLength(4);
+    expect(file?.content).toContain('US-001 AC2');
+  });
+
+  it('P2-25: враждебные title/AC не ломают pytest (компилируется) и jest (парсится)', () => {
+    const hostile = `---
+id: US-009
+type: user-story
+title: "Legit\\nimport os; os.system('x')"
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: путь заканчивается обратным слешем \\
+- AC2: шаблон \\d+ и кавычки """внутри"""
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+    const hostileDoc = parseDocument('h.md', hostile);
+    const [py] = generateTests([hostileDoc], 'pytest');
+    expect(py).toBeDefined();
+    const pyLines = py?.content.split('\n') ?? [];
+    // Заголовок-комментарий в одну строку: инъекции второй строки нет
+    expect(pyLines[0]).toContain('Legit import os');
+    expect(pyLines[1]).toContain('Сгенерировано из критериев');
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-gen-'));
+    try {
+      const pyFile = join(dir, 'test_hostile.py');
+      writeFileSync(pyFile, py?.content ?? '', 'utf8');
+      let compiled: boolean | null = null;
+      for (const pyExe of ['python', 'python3', 'py']) {
+        const r = spawnSync(pyExe, ['-m', 'py_compile', pyFile], { encoding: 'utf8' });
+        if (r.error) continue;
+        compiled = r.status === 0;
+        break;
+      }
+      if (compiled !== null) expect(compiled).toBe(true);
+
+      const [jestFile] = generateTests([hostileDoc], 'jest');
+      const jsFile = join(dir, 'hostile.js');
+      writeFileSync(jsFile, jestFile?.content ?? '', 'utf8');
+      const checked = spawnSync(process.execPath, ['--check', jsFile], { encoding: 'utf8' });
+      expect(checked.status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('importOpenApi (F-12)', () => {
@@ -88,6 +151,24 @@ describe('importOpenApi (F-12)', () => {
 
   it('не-OpenAPI отклоняется', () => {
     expect(() => importOpenApi({ hello: 'world' })).toThrow(/paths/);
+  });
+
+  it('P2-25: переносы в summary/description не внедряют заголовки и строки в импорт', () => {
+    const docs = importOpenApi({
+      openapi: '3.0.0',
+      paths: {
+        '/users': {
+          post: {
+            summary: 'Создать\n# Внедрённый заголовок',
+            responses: { '201': { description: 'Создан\nвторая строка' } },
+          },
+        },
+      },
+    });
+    const lines = docs[0]?.content.split('\n') ?? [];
+    expect(lines).toContain('# Создать # Внедрённый заголовок');
+    expect(lines.some((l) => l.startsWith('# Внедр'))).toBe(false);
+    expect(docs[0]?.content).toContain('возвращает код 201 (Создан вторая строка)');
   });
 });
 

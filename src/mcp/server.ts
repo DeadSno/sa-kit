@@ -261,13 +261,25 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
     const { startHttpServer } = await import('./http.js');
     const port = Number(process.env.SA_KIT_MCP_PORT ?? '3000');
     const host = process.env.SA_KIT_MCP_HOST ?? '127.0.0.1';
-    const running = await startHttpServer({
-      port,
-      host,
-      token: process.env.SA_KIT_MCP_TOKEN,
-    });
+    let running: Awaited<ReturnType<typeof startHttpServer>>;
+    try {
+      running = await startHttpServer({
+        port,
+        host,
+        token: process.env.SA_KIT_MCP_TOKEN,
+      });
+    } catch (err) {
+      console.error(
+        `sa-kit-mcp: не удалось поднять HTTP-сервер: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      process.exit(1);
+    }
     console.error(
-      `sa-kit-mcp: http listening on http://${running.host}:${running.port}/mcp${process.env.SA_KIT_MCP_TOKEN ? '' : ' (no auth token set)'}`,
+      `sa-kit-mcp: http listening on http://${running.host}:${running.port}/mcp${
+        process.env.SA_KIT_MCP_TOKEN
+          ? ''
+          : ' ВНИМАНИЕ: auth-токен не задан (SA_KIT_MCP_TOKEN) — инструменты MCP доступны без аутентификации; допустимо только на loopback'
+      }`,
     );
   } else {
     await startStdio();

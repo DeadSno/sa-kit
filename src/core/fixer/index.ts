@@ -1,3 +1,4 @@
+import { parse as parseYaml } from 'yaml';
 import type { SaKitConfig } from '../config/index.js';
 import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
@@ -12,6 +13,16 @@ export interface FixResult {
   appliedRules: string[];
   /** Причина отказа от авто-фикса (например, документ-коллекция, P0-17). */
   skippedReason?: string;
+}
+
+/** Исходный EOL файла (P1-30.2): первая `\r\n` означает CRLF-документ. */
+function detectEol(source: string): string {
+  return source.includes('\r\n') ? '\r\n' : '\n';
+}
+
+/** Построчный сплит без `\r` в конце элементов (CRLF и LF дают одинаковые строки). */
+function splitLines(source: string): string[] {
+  return source.split(/\r?\n/);
 }
 
 function yamlScalar(value: string): string {
@@ -148,14 +159,47 @@ function synthesizeFieldLines(fm: Frontmatter): [string, string][] {
   return out;
 }
 
+/**
+ * Восстановление валидных полей из YAML-блока при ошибке «поле не строка» (P1-33.1):
+ * парсер в этом случае отбрасывает весь frontmatter, а фиксеру нужны уцелевшие
+ * строковые поля, чтобы знать, чего не хватает (пустые поля заменяются на месте).
+ */
+function recoverStringFields(lines: string[]): Frontmatter {
+  const closeIdx = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
+  if (closeIdx <= 0) return {};
+  let raw: unknown;
+  try {
+    raw = parseYaml(lines.slice(1, closeIdx).join('\n'));
+  } catch {
+    return {};
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const fm: Frontmatter = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && v !== '') fm[k] = v;
+  }
+  return fm;
+}
+
 function fixFrontmatter(
   file: InputFile,
   usedIds: Set<string>,
   config: SaKitConfig,
 ): { source: string; changed: boolean } {
   const doc = parseDocument(file.path, file.source);
-  if (doc.frontmatterError) return { source: file.source, changed: false };
-  const fm: Frontmatter = doc.frontmatter ?? {};
+  const eol = detectEol(file.source);
+  const lines = splitLines(file.source);
+  const hasYamlBlock = lines[0]?.trim() === '---';
+  let fm: Frontmatter = doc.frontmatter ?? {};
+  if (doc.frontmatterError) {
+    // P1-33.1: ошибка «поле не строка/null» (например, пустой `id:`) чинится на
+    // месте по восстановленным полям; прочие ошибки YAML (битый синтаксис, дубли
+    // ключей) фиксер не трогает — для дублей ключей planFixes отказывает явно.
+    if (!/должно быть строкой/.test(doc.frontmatterError) || !hasYamlBlock) {
+      return { source: file.source, changed: false };
+    }
+    fm = recoverStringFields(lines);
+  }
   const missing: [string, string][] = [];
   if (!fm.title) missing.push(['title', titleFromDoc(doc)]);
   if (!fm.type) missing.push(['type', 'user-story']);
@@ -166,8 +210,6 @@ function fixFrontmatter(
   }
   if (missing.length === 0) return { source: file.source, changed: false };
 
-  const lines = file.source.split('\n');
-  const hasYamlBlock = lines[0]?.trim() === '---';
   if (hasYamlBlock) {
     const closeIdx = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
     if (closeIdx > 0) {
@@ -182,7 +224,7 @@ function fixFrontmatter(
         else linesToInsert.push(line);
       }
       if (linesToInsert.length > 0) lines.splice(closeIdx, 0, ...linesToInsert);
-      return { source: lines.join('\n'), changed: true };
+      return { source: lines.join(eol), changed: true };
     }
   }
   // Синтезированный frontmatter (шапка-таблица/ID в заголовке без YAML-блока):
@@ -195,23 +237,25 @@ function fixFrontmatter(
   for (const [k, v] of missing) fieldMap.set(k, v);
   const uniqueFields = [...fieldMap.entries()];
   const linesToInsert = uniqueFields.map(([k, v]) => `${k}: ${yamlScalar(v)}`);
-  const block = ['---', ...linesToInsert, '---', ''].join('\n');
-  return { source: `${block}\n${file.source}`, changed: true };
+  const block = ['---', ...linesToInsert, '---', ''].join(eol);
+  return { source: `${block}${eol}${file.source}`, changed: true };
 }
 
 function insertAfterH1(source: string, skeleton: string): string {
-  const lines = source.split('\n');
+  const eol = detectEol(source);
+  const lines = splitLines(source);
   const h1Idx = lines.findIndex((l) => /^#\s+/.test(l));
   if (h1Idx >= 0) {
     lines.splice(h1Idx + 1, 0, '', skeleton);
-    return lines.join('\n');
+    return lines.join(eol);
   }
-  return `${source.replace(/\n*$/, '\n')}\n${skeleton}\n`;
+  return `${source.replace(/(?:\r?\n)*$/, eol)}${eol}${skeleton}${eol}`;
 }
 
 function appendSection(source: string, heading: string, body: string): string {
-  const sep = source.endsWith('\n') ? '\n' : '\n\n';
-  return `${source}${sep}${heading}\n\n${body}\n`;
+  const eol = detectEol(source);
+  const sep = /(?:\r\n|\n)$/.test(source) ? eol : `${eol}${eol}`;
+  return `${source}${sep}${heading}${eol}${eol}${body}${eol}`;
 }
 
 /**
@@ -261,6 +305,18 @@ export function planFixes(
         appliedRules: [],
         skippedReason:
           'документ-коллекция: файловый --fix не применяется, исправляйте секции вручную',
+      };
+    }
+    // Дублирующиеся ключи YAML: правки по такому frontmatter небезопасны —
+    // явный отказ только для этого файла (P1-33.1), остальные файлы чинятся как обычно.
+    if (parsed.frontmatterError && /unique|дублир/i.test(parsed.frontmatterError)) {
+      return {
+        path: file.path,
+        source: file.source,
+        changed: false,
+        appliedRules: [],
+        skippedReason:
+          'frontmatter: дублирующиеся ключи YAML — исправьте вручную, авто-фикс для файла пропущен',
       };
     }
     const applied: string[] = [];
@@ -331,8 +387,9 @@ export function minimalTextEdit(oldText: string, newText: string): MinimalTextEd
   if (oldText === newText) {
     return { startLine: 0, startCharacter: 0, endLine: 0, endCharacter: 0, newText: '' };
   }
-  const oldLines = oldText.split('\n');
-  const newLines = newText.split('\n');
+  const eol = detectEol(oldText);
+  const oldLines = splitLines(oldText);
+  const newLines = splitLines(newText);
   let prefix = 0;
   while (
     prefix < oldLines.length &&
@@ -358,7 +415,7 @@ export function minimalTextEdit(oldText: string, newText: string): MinimalTextEd
         startCharacter: oldLines[lastLine]?.length ?? 0,
         endLine: lastLine,
         endCharacter: oldLines[lastLine]?.length ?? 0,
-        newText: `\n${inserted.join('\n')}`,
+        newText: `${eol}${inserted.join(eol)}`,
       };
     }
     return {
@@ -366,7 +423,7 @@ export function minimalTextEdit(oldText: string, newText: string): MinimalTextEd
       startCharacter: 0,
       endLine: lastLine,
       endCharacter: oldLines[lastLine]?.length ?? 0,
-      newText: inserted.join('\n'),
+      newText: inserted.join(eol),
     };
   }
   return {
@@ -374,7 +431,7 @@ export function minimalTextEdit(oldText: string, newText: string): MinimalTextEd
     startCharacter: 0,
     endLine: oldEndLine,
     endCharacter: 0,
-    newText: inserted.length > 0 ? `${inserted.join('\n')}\n` : '',
+    newText: inserted.length > 0 ? `${inserted.join(eol)}${eol}` : '',
   };
 }
 

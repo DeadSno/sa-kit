@@ -236,8 +236,11 @@ export function adocToMarkdown(source: string): string {
   return source
     .split('\n')
     .map((line) => {
-      const h = line.match(/^(={1,6})\s+(.*)$/);
-      if (h?.[1]) return `${'#'.repeat(h[1].length)} ${h[2] ?? ''}`;
+      // CRLF (P1-30): `\r` в конце не даёт `(.*)$` сматчиться — снимаем и возвращаем обратно.
+      const cr = line.endsWith('\r') ? '\r' : '';
+      const clean = cr ? line.slice(0, -1) : line;
+      const h = clean.match(/^(={1,6})\s+(.*)$/);
+      if (h?.[1]) return `${'#'.repeat(h[1].length)} ${h[2] ?? ''}${cr}`;
       return line;
     })
     .join('\n');

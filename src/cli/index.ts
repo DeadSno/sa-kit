@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
@@ -19,6 +19,7 @@ import {
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   FileCache,
+  findConfigFile,
   formatGraph,
   formatJira,
   formatReport,
@@ -31,7 +32,6 @@ import {
   isTemplateType,
   listRuleDefinitions,
   loadBaseline,
-  loadConfig,
   mergeDiagnostics,
   parseDocument,
   planFixes,
@@ -56,8 +56,47 @@ function fail(message: string): void {
   process.exitCode = 2;
 }
 
-function collectFiles(args: string[], config: SaKitConfig, cwd: string): string[] {
-  return workspaceFor(cwd).collectInputs(args, config);
+function collectFiles(
+  args: string[],
+  config: SaKitConfig,
+  cwd: string,
+  opts?: { warnUnmatched?: boolean },
+): string[] {
+  return workspaceFor(cwd).collectInputs(
+    args,
+    config,
+    opts?.warnUnmatched
+      ? {
+          onUnmatched: (arg) =>
+            console.error(`sa-kit: предупреждение: по пути "${arg}" ничего не найдено`),
+        }
+      : undefined,
+  );
+}
+
+/**
+ * Общий сбор документов команд (P2-15.3): файлы → parse → splitCollection.
+ * При warnUnmatched явно указанные пути без совпадений перечисляются в stderr,
+ * а пустой результат по непустым путям — ошибка (P2-24.1).
+ */
+function collectDocs(
+  args: string[],
+  config: SaKitConfig,
+  cwd: string,
+  opts?: { warnUnmatched?: boolean },
+) {
+  const files = collectFiles(args, config, cwd, opts);
+  if (opts?.warnUnmatched && args.length > 0 && files.length === 0) {
+    throw new Error(`Не найдено файлов по указанным путям: ${args.join(', ')}`);
+  }
+  return readInputs(files, cwd).flatMap((f) => {
+    const doc = parseDocument(f.path, f.source);
+    if (config.collections.enabled && !doc.frontmatter?.id) {
+      const parts = splitCollection(doc);
+      if (parts.length > 0) return parts;
+    }
+    return [doc];
+  });
 }
 
 function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
@@ -135,7 +174,10 @@ program
   .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
   .option('--config <path>', 'путь к sa-kit.config.json')
   .option('--format <format>', 'text|json|sarif|html|badge|csv', 'text')
-  .option('--semantic <mode>', 'off|direct|agent (host доступен через MCP)', 'off')
+  .option(
+    '--semantic <mode>',
+    'off|direct|agent (host доступен через MCP; без флага — semantic.mode из конфига)',
+  )
   .option('--model <model>', 'модель для --semantic direct')
   .option('--base-url <url>', 'base URL OpenAI-совместимого провайдера')
   .option('--agent-command <cmd>', 'команда CLI-агента для --semantic agent')
@@ -180,10 +222,12 @@ program
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
       if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;
-      const files = collectFiles(paths, config, cwd);
+      const files = collectFiles(paths, config, cwd, { warnUnmatched: true });
       if (files.length === 0) {
         fail(
-          'Не найдено файлов требований: укажите пути или настройте "include" в sa-kit.config.json',
+          paths.length > 0 && paths.some((p) => p !== '')
+            ? `Не найдено файлов по указанным путям: ${paths.join(', ')}`
+            : 'Не найдено файлов требований: укажите пути или настройте "include" в sa-kit.config.json',
         );
         return;
       }
@@ -218,22 +262,45 @@ program
           .map((r) => r.id);
       }
       let report = runStructural(inputs, config, { traceRequirementIds });
+      if (report.notice) console.error(`sa-kit: предупреждение: ${report.notice}`);
       const statePath = opts.incrementalState as string | undefined;
       if (statePath) {
         const stateFile = resolve(cwd, statePath);
-        const saved = existsSync(stateFile)
-          ? (JSON.parse(readFileSync(stateFile, 'utf8')) as { hashes?: [string, string][] })
-          : {};
-        const state: IncrementalState = { hashes: new Map(saved.hashes ?? []) };
+        // Вспомогательный IO не должен терять отчёт (P2-24.2): битый state —
+        // пустой с предупреждением, незаписываемый каталог — warn в stderr.
+        let state: IncrementalState = { hashes: new Map() };
+        try {
+          if (existsSync(stateFile)) {
+            const saved = JSON.parse(readFileSync(stateFile, 'utf8')) as {
+              hashes?: [string, string][];
+            };
+            state = { hashes: new Map(saved.hashes ?? []) };
+          }
+        } catch (err) {
+          console.error(
+            `sa-kit: предупреждение: не удалось прочитать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)} — состояние считается пустым`,
+          );
+          state = { hashes: new Map() };
+        }
         const inc = runIncremental(inputs, config, state, report);
-        writeFileSync(stateFile, JSON.stringify({ hashes: [...state.hashes] }, null, 2), 'utf8');
+        try {
+          writeFileSync(stateFile, JSON.stringify({ hashes: [...state.hashes] }, null, 2), 'utf8');
+        } catch (err) {
+          console.error(
+            `sa-kit: предупреждение: не удалось записать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
         console.error(
           `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
         );
         report = inc.report;
       }
 
-      const provider = await resolveSemanticProvider(opts.semantic as string, config, {
+      // Без явного флага режим берётся из конфига (P1-34, включая env
+      // SA_KIT_SEMANTIC_MODE, который applyEnvOverrides пишет в ту же настройку);
+      // явный флаг всегда приоритетнее конфига.
+      const semanticMode = (opts.semantic as string | undefined) ?? config.semantic.mode;
+      const provider = await resolveSemanticProvider(semanticMode, config, {
         model: opts.model as string | undefined,
         baseUrl: opts.baseUrl as string | undefined,
         command: opts.agentCommand as string | undefined,
@@ -241,12 +308,12 @@ program
       });
       if (opts.fixSemantic && !provider) {
         throw new Error(
-          '--fix-semantic требует --semantic direct|agent: без семантического провайдера замены применять не к чему',
+          '--fix-semantic требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера замены применять не к чему',
         );
       }
       if ((opts.fixAi || opts.fixAiApply) && !provider) {
         throw new Error(
-          '--fix-ai требует --semantic direct|agent: без семантического провайдера кандидатов правок не получить',
+          '--fix-ai требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера кандидатов правок не получить',
         );
       }
       if (provider) {
@@ -436,17 +503,24 @@ program
       if (baselineArg !== undefined) {
         const bpPath = baselineArg === true ? '.sa-kit-baseline.json' : (baselineArg as string);
         const bp = resolve(cwd, bpPath);
-        if (opts.baselineUpdate !== undefined) {
-          const bl = createBaseline(report);
-          saveBaseline(bp, bl);
-          report = applyBaseline(report, bl, config).report;
-          console.error(`sa-kit: baseline записан (${bl.entries.length} записей): ${bp}`);
-        } else if (existsSync(bp)) {
-          const applied = applyBaseline(report, loadBaseline(bp), config);
-          report = applied.report;
-          console.error(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
-        } else {
-          console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
+        // Битый/незаписываемый baseline не должен терять отчёт линта (P2-24.2).
+        try {
+          if (opts.baselineUpdate !== undefined) {
+            const bl = createBaseline(report);
+            saveBaseline(bp, bl);
+            report = applyBaseline(report, bl, config).report;
+            console.error(`sa-kit: baseline записан (${bl.entries.length} записей): ${bp}`);
+          } else if (existsSync(bp)) {
+            const applied = applyBaseline(report, loadBaseline(bp), config);
+            report = applied.report;
+            console.error(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
+          } else {
+            console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
+          }
+        } catch (err) {
+          console.error(
+            `sa-kit: предупреждение: baseline ${bpPath}: ${err instanceof Error ? err.message : String(err)} — отчёт продолжается без baseline`,
+          );
         }
       }
       if (opts.history) {
@@ -471,11 +545,17 @@ program
           warnings: report.summary.warnings,
           metrics: report.summary.metrics ?? null,
         };
-        writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
-        if (previousScore !== undefined) {
-          const delta = report.summary.score - previousScore;
+        try {
+          writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
+          if (previousScore !== undefined) {
+            const delta = report.summary.score - previousScore;
+            console.error(
+              `sa-kit: trend score ${previousScore} → ${report.summary.score} (${delta >= 0 ? '+' : ''}${delta})`,
+            );
+          }
+        } catch (err) {
           console.error(
-            `sa-kit: trend score ${previousScore} → ${report.summary.score} (${delta >= 0 ? '+' : ''}${delta})`,
+            `sa-kit: предупреждение: не удалось записать историю ${opts.history}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }
@@ -582,15 +662,7 @@ program
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
-      const files = collectFiles([], config, cwd);
-      const docs = readInputs(files, cwd).flatMap((f) => {
-        const doc = parseDocument(f.path, f.source);
-        if (config.collections.enabled && !doc.frontmatter?.id) {
-          const parts = splitCollection(doc);
-          if (parts.length > 0) return parts;
-        }
-        return [doc];
-      });
+      const docs = collectDocs([], config, cwd);
       console.log(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
@@ -604,6 +676,8 @@ program
   .option('--config <path>', 'путь к sa-kit.config.json')
   .option('--framework <name>', 'pytest|jest', 'pytest')
   .option('--out <dir>', 'каталог вывода сгенерированных файлов', 'generated-tests')
+  .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
+  .option('--force', 'перезаписывать существующие сгенерированные файлы')
   .option(
     '--preset <name>',
     'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
@@ -622,23 +696,29 @@ program
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
-      const files = collectFiles(paths, config, cwd);
-      const docs = readInputs(files, cwd).flatMap((f) => {
-        const doc = parseDocument(f.path, f.source);
-        if (config.collections.enabled && !doc.frontmatter?.id) {
-          const parts = splitCollection(doc);
-          if (parts.length > 0) return parts;
-        }
-        return [doc];
-      });
+      const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
       const generated = generateTests(docs, framework as TestFramework);
       const outDir = resolve(cwd, opts.out as string);
       mkdirSync(outDir, { recursive: true });
+      let written = 0;
+      const skipped: string[] = [];
       for (const file of generated) {
-        writeFileSync(join(outDir, file.file), file.content, 'utf8');
-        console.log(`Создан ${join(outDir, file.file)}`);
+        const target = join(outDir, file.file);
+        // Без --force не затираем отредактированные пользователем файлы (P2-15.2).
+        if (existsSync(target) && !opts.force) {
+          skipped.push(target);
+          continue;
+        }
+        writeFileSync(target, file.content, 'utf8');
+        console.log(`Создан ${target}`);
+        written++;
       }
-      console.log(`generate-tests: сгенерировано файлов: ${generated.length}`);
+      for (const target of skipped) {
+        console.log(`Пропущен (уже существует; перезапись — с --force): ${target}`);
+      }
+      console.log(
+        `generate-tests: сгенерировано файлов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
+      );
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -649,6 +729,7 @@ program
   .description('Импортировать OpenAPI в документы прецедентов (use-case)')
   .argument('<file>', 'path к openapi.yaml|openapi.json')
   .option('--output <dir>', 'каталог вывода', 'spec')
+  .option('--force', 'перезаписывать существующие импортированные документы')
   .action((file: string, opts) => {
     try {
       const abs = resolve(process.cwd(), file);
@@ -662,11 +743,25 @@ program
       const docs = importOpenApi(spec);
       const outDir = resolve(process.cwd(), opts.output as string);
       mkdirSync(outDir, { recursive: true });
+      let written = 0;
+      const skipped: string[] = [];
       for (const doc of docs) {
-        writeFileSync(join(outDir, doc.file), doc.content, 'utf8');
-        console.log(`Создан ${join(outDir, doc.file)}`);
+        const target = join(outDir, doc.file);
+        // Без --force не затираем отредактированные пользователем документы (P2-15.2).
+        if (existsSync(target) && !opts.force) {
+          skipped.push(target);
+          continue;
+        }
+        writeFileSync(target, doc.content, 'utf8');
+        console.log(`Создан ${target}`);
+        written++;
       }
-      console.log(`import: сгенерировано документов: ${docs.length}`);
+      for (const target of skipped) {
+        console.log(`Пропущен (уже существует; перезапись — с --force): ${target}`);
+      }
+      console.log(
+        `import: сгенерировано документов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
+      );
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -690,18 +785,13 @@ program
       const cwd = process.cwd();
       const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       if (opts.collections) config.collections.enabled = true;
-      const files = collectFiles(paths, config, cwd);
-      const docs = readInputs(files, cwd).flatMap((f) => {
-        const doc = parseDocument(f.path, f.source);
-        if (config.collections.enabled && !doc.frontmatter?.id) {
-          const parts = splitCollection(doc);
-          if (parts.length > 0) return parts;
-        }
-        return [doc];
-      });
+      const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
       const text = format === 'reqif' ? formatReqif(docs) : formatJira(docs);
       if (opts.output) {
-        writeFileSync(resolve(cwd, opts.output as string), text, 'utf8');
+        const outputPath = resolve(cwd, opts.output as string);
+        // Каталог вывода создаём как у saveBaseline (P2-24.3), а не падаем ENOENT.
+        mkdirSync(dirname(outputPath), { recursive: true });
+        writeFileSync(outputPath, text, 'utf8');
         console.error(`export: записан ${opts.output}`);
       } else {
         console.log(text);
@@ -714,6 +804,7 @@ program
 program
   .command('init')
   .description('Создать шаблон требования')
+  .option('--config <path>', 'путь к sa-kit.config.json')
   .option('--type <type>', 'user-story|use-case|prd', 'user-story')
   .option('--dir <dir>', 'каталог назначения (по умолчанию spec, для --target — по фреймворку)')
   .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
@@ -769,7 +860,10 @@ program
         content = content.replaceAll(/\b(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/g, nextId);
       }
       writeFileSync(target, content, 'utf8');
-      console.log(`Создан ${target}${nextId ? ` (id: ${nextId})` : ''}`);
+      // Печатаем id, который реально в содержимом (P2-26.2): для --target подстановка
+      // nextId в шаблон не выполняется, поэтому сгенерированный для лога id не показываем.
+      const contentId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+      console.log(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -791,14 +885,16 @@ program
     check('Node >= 22.12', maj > 22 || (maj === 22 && min >= 12), `node ${process.versions.node}`);
 
     const cwd = process.cwd();
-    let config: ReturnType<typeof loadConfig>['config'];
+    let config: SaKitConfig;
     try {
-      const loaded = loadConfig(cwd, opts.config as string | undefined);
-      config = loaded.config;
+      // Конфиг — через WorkspaceContext (P2-15.1), как у остальных команд.
+      const explicit = opts.config as string | undefined;
+      config = workspaceFor(cwd, explicit).getConfig();
+      const foundPath = explicit ?? findConfigFile(cwd);
       check(
         'Конфиг',
         true,
-        `${loaded.path ?? 'defaults (файл не найден)'}${loaded.detectedPresets.length > 0 ? ` · авто-пресеты: ${loaded.detectedPresets.join(', ')}` : ''}`,
+        `${foundPath ?? 'defaults (файл не найден)'}${config.presets.length > 0 ? ` · пресеты: ${config.presets.join(', ')}` : ''}`,
       );
       check(
         'Rule-паки и кастомные правила',

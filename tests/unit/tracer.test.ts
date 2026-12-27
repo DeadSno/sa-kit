@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -176,6 +176,39 @@ describe('traceRequirements', () => {
     expect(cases).toHaveLength(1);
     expect(cases[0]?.testName).toBe('suite>login.US-001 & "quoted"');
     expect(cases[0]?.text).toContain('expected <ok>');
+  });
+
+  it('P1-29: CDATA сохраняется, message на самом testcase, битые сущности — U+FFFD', () => {
+    const xml = `<testsuite>
+      <testcase name="t1" classname="c"><failure><![CDATA[US-002 regression <not-a-tag>]]></failure></testcase>
+      <testcase name="t2" message="US-003 failed"/>
+      <testcase name="t3 &#x110000; &#999999999;" message="ok"/>
+    </testsuite>`;
+    let cases: ReturnType<typeof parseJUnitXml> = [];
+    expect(() => {
+      cases = parseJUnitXml(xml);
+    }).not.toThrow();
+    expect(cases).toHaveLength(3);
+    expect(cases[0]?.text).toContain('US-002');
+    expect(cases[1]?.text).toContain('US-003');
+    expect(cases[2]?.testName).toContain('�');
+  });
+
+  it('P1-29.4: JUnit-файл больше лимита — понятная ошибка, а не молчаливое чтение', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-big-'));
+    try {
+      const big = join(root, 'results.xml');
+      writeFileSync(big, `<!--${'x'.repeat(10_000_001)}-->`, 'utf8');
+      await expect(
+        traceRequirements({
+          rootDir: root,
+          requirementIds: ['US-001'],
+          junitFiles: [big],
+        }),
+      ).rejects.toThrow(/превышает лимит/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('F-09: адаптеры Rust/Kotlin/PHP/Cucumber и pytest-маркер', async () => {

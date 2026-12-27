@@ -1,7 +1,7 @@
 import type { SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
-import { runStructuralRules } from '../rules/index.js';
+import { isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
   Diagnostic,
   FileReport,
@@ -27,9 +27,6 @@ function sortDiagnostics(diags: Diagnostic[]): Diagnostic[] {
   );
 }
 
-const MEASURABLE_AC_RE =
-  /(\d|(?<![A-Za-zА-Яа-яЁё0-9])(?:мс|ms|секунд\w*|seconds?|минут\w*|minutes?|байт\w*|bytes?|rps|%)(?![A-Za-zА-Яа-яЁё0-9]))/i;
-
 export function computeQualityMetrics(
   docs: ParsedDocument[],
   fileReports: FileReport[],
@@ -37,7 +34,10 @@ export function computeQualityMetrics(
   const byPath = new Map(fileReports.map((f) => [f.path, f] as const));
   let completenessSum = 0;
   let claritySum = 0;
-  let testableCount = 0;
+  // P1-25.2: testability — доля измеримых пунктов AC среди всех пунктов,
+  // по тому же предикату, что и SA-STR-021 (не «хоть один пункт в документе»).
+  let acMeasurable = 0;
+  let acTotal = 0;
   let consistentCount = 0;
   for (const doc of docs) {
     const fm = doc.frontmatter;
@@ -58,10 +58,11 @@ export function computeQualityMetrics(
         next ? next.line - 1 : lines.length,
         doc.collectionEndLine ?? lines.length,
       );
-      const stripItem = (item: string): string =>
-        item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
       const items = lines.slice(acHeading.line, end).filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
-      if (items.some((item) => MEASURABLE_AC_RE.test(stripItem(item)))) testableCount++;
+      for (const item of items) {
+        acTotal++;
+        if (isMeasurableAcItem(item)) acMeasurable++;
+      }
     }
   }
   const n = Math.max(1, docs.length);
@@ -69,7 +70,7 @@ export function computeQualityMetrics(
   return {
     completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
     clarity: docs.length === 0 ? 100 : pct(claritySum / n),
-    testability: pct((testableCount / n) * 100),
+    testability: acTotal === 0 ? 0 : pct((acMeasurable / acTotal) * 100),
     traceability: null,
     consistency: pct((consistentCount / n) * 100),
   };
@@ -113,7 +114,10 @@ export function runStructural(
   config: SaKitConfig,
   opts: RunStructuralOptions = {},
 ): Report {
-  const parsed = files.map((f) => parseDocument(f.path, f.source));
+  // Один путь — один вход (P0-18): дубли по пути схлопываются, побеждает последний.
+  const deduped = new Map<string, InputFile>();
+  for (const f of files) deduped.set(f.path, f);
+  const parsed = [...deduped.values()].map((f) => parseDocument(f.path, f.source));
   const docs: ParsedDocument[] = [];
   for (const doc of parsed) {
     if (config.collections.enabled && !doc.frontmatter?.id) {
@@ -142,7 +146,12 @@ export function runStructural(
   });
   const metrics = computeQualityMetrics(docs, fileReports);
   const { exitCode, ...summary } = summarize(fileReports, config, metrics);
-  return { schemaVersion: 1, files: fileReports, summary, exitCode };
+  // Отключение проверки дубликатов по лимиту озвучиваем явно (P1-27.4), а не молча.
+  const notice =
+    index.size > config.thresholds.dedupMaxDocs
+      ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${index.size} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
+      : undefined;
+  return { schemaVersion: 1, ...(notice ? { notice } : {}), files: fileReports, summary, exitCode };
 }
 
 /** Пересобирает отчёт из файловых результатов (score, summary, exitCode). */
@@ -150,9 +159,10 @@ export function rebuildReport(
   files: FileReport[],
   config: SaKitConfig,
   metrics?: QualityMetrics,
+  notice?: string,
 ): Report {
   const { exitCode, ...summary } = summarize(files, config, metrics);
-  return { schemaVersion: 1, files, summary, exitCode };
+  return { schemaVersion: 1, ...(notice ? { notice } : {}), files, summary, exitCode };
 }
 
 /** Добавляет диагностики (например, семантические) в отчёт и пересчитывает score/exit. */

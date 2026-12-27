@@ -11,7 +11,13 @@ import {
   TYPE_PREFIX,
 } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
-import type { Diagnostic, ParsedDocument, Severity, SourceRange } from '../types/index.js';
+import type {
+  Diagnostic,
+  HeadingRef,
+  ParsedDocument,
+  Severity,
+  SourceRange,
+} from '../types/index.js';
 import {
   DE_VAGUE_WORDS,
   EN_VAGUE_WORDS,
@@ -83,6 +89,24 @@ function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
   return doc.headings.some((h) => re.test(h.text));
 }
 
+/**
+ * Общий классификатор нормативных разделов для SA-STR-018/022 (P1-26.1):
+ * формулировки/критерии/требования — нормативны, но подсекции негативных и
+ * ошибочных сценариев («может вернуть ошибку» там легитимно) — нет.
+ */
+const NORMATIVE_HEADING_RE =
+  /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
+const NEGATIVE_HEADING_RE = /(негативн|ошибк|исключ|error|negative|failure|exception|invalid)/i;
+
+function isNormativeSection(headingText: string): boolean {
+  return NORMATIVE_HEADING_RE.test(headingText) && !NEGATIVE_HEADING_RE.test(headingText);
+}
+
+/** Ближайший предшествующий сегменту заголовок второго+ уровня. */
+function sectionHeadingAt(doc: ParsedDocument, line: number): HeadingRef | undefined {
+  return [...doc.headings].filter((h) => h.depth >= 2 && h.line <= line).pop();
+}
+
 function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
   const lines = doc.source.split('\n');
   const heading = doc.headings.find((h) => headingRe.test(h.text));
@@ -92,6 +116,42 @@ function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
   const docEnd = doc.collectionEndLine ?? lines.length;
   const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
   return lines.slice(heading.line, endLine).join('\n');
+}
+
+/**
+ * Типовые скелетные фразы шаблонов/генераторов/импорта (P1-27.1): они одинаковы
+ * у разных требований по построению и не должны давать ложное сходство.
+ */
+const DEDUP_SKELETON_PHRASES = [
+  'Как пользователь, я хочу <действие>, чтобы <ценность>.',
+  'Как пользователь приложения, я хочу выполнять действие, чтобы получать измеримую пользу.',
+  'Опишите поведение при недопустимом вводе или ошибке.',
+  'Основной поток:',
+];
+
+/**
+ * Текст для сравнения дубликатов (P1-27.1): формулировочная область
+ * (как triadScopeText для SA-STR-005 — преамбула и формулировочные разделы,
+ * без шаблонных «Критерии приёмки»/«Негативный сценарий»), минус скелетные
+ * фразы и плейсхолдеры шаблонов `[...]`/`<...>`. Word-set кэшируется по объекту
+ * документа один раз на прогон (P1-27.2), а не пересчитывается на каждую пару.
+ */
+const DEDUP_WORDS_CACHE = new WeakMap<ParsedDocument, Set<string>>();
+
+function dedupWordsOf(doc: ParsedDocument): Set<string> {
+  const cached = DEDUP_WORDS_CACHE.get(doc);
+  if (cached) return cached;
+  let text = triadScopeText(doc);
+  for (const phrase of DEDUP_SKELETON_PHRASES) text = text.replaceAll(phrase, ' ');
+  text = text.replace(/\[[^\]]*\]/g, ' ').replace(/<[^>]+>/g, ' ');
+  const words = new Set(
+    `${doc.frontmatter?.title ?? ''} ${text}`
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3),
+  );
+  DEDUP_WORDS_CACHE.set(doc, words);
+  return words;
 }
 
 function escapeRegExp(s: string): string {
@@ -107,6 +167,33 @@ function stemPattern(stem: string): string {
 
 const BOUNDARY_BEFORE = '(?<![A-Za-zА-Яа-яЁё0-9])';
 const BOUNDARY_AFTER = '(?![A-Za-zА-Яа-яЁё0-9])';
+
+/**
+ * Единый предикат измеримости пункта AC (P1-25.2): SA-STR-021 и метрика качества
+ * используют одну проверку. Измеримо — число с единицей из предметного списка
+ * («2 секунды», «99,9 %», «≤48 ч») либо пороговое сравнение с числом
+ * («не более 3 попыток», «at least 10»). Голая цифра без единицы/контекста
+ * («2 роли», «OAuth 2.0», даты, номера серий) измеримостью не считается.
+ */
+const AC_NUMBER = String.raw`\d+(?:[.,]\d+)?`;
+const AC_UNIT = String.raw`(?:%|процент\w*|percent|мс|ms|миллисекунд\w*|millisecond\w*|секунд\w*|seconds?|минут\w*|minutes?|час\w*|hours?|дней|дня|день|days?|байт\w*|bytes?|КБ|МБ|ГБ|KB|MB|GB|rps|tps|px|пиксел\w*|с(?![А-Яа-яЁёA-Za-z])|ч(?![А-Яа-яЁёA-Za-z]))`;
+const AC_NUMBER_UNIT_RE = new RegExp(
+  `${AC_NUMBER}\\s*(?:[-–—]\\s*${AC_NUMBER}\\s*)?${AC_UNIT}`,
+  'i',
+);
+const AC_COMPARATOR_RE = new RegExp(
+  `(?:<=|>=|≤|≥|<|>|не более|не менее|at most|at least|within|в пределах)\\s*${AC_NUMBER}`,
+  'i',
+);
+
+// Точный ожидаемый HTTP-код — проверяемый критерий (импорт OpenAPI строит AC так).
+const AC_HTTP_CODE_RE =
+  /(?<![A-Za-zА-Яа-яЁё0-9])(?:код|http(?:-код)?|статус\w*|status)\s*:?\s*\d{3}(?!\d)/i;
+
+export function isMeasurableAcItem(item: string): boolean {
+  const text = item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
+  return AC_NUMBER_UNIT_RE.test(text) || AC_COMPARATOR_RE.test(text) || AC_HTTP_CODE_RE.test(text);
+}
 
 /** Кэш скомпилированных regex по ключу паттерна (P2-2.1): не компилируем на каждый сегмент. */
 const REGEX_CACHE = new Map<string, RegExp>();
@@ -134,8 +221,10 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-001',
     title: 'Требуется идентификатор (поле id во frontmatter)',
     defaultSeverity: 'error',
+    // При непарсящемся frontmatter единственная корневая ошибка — SA-STR-013;
+    // SA-STR-001 поверх неё не выдаём (P1-33.2: одна причина — одна ошибка).
     check: ({ doc }) =>
-      doc.frontmatter?.id
+      doc.frontmatter?.id || doc.frontmatterError
         ? []
         : [
             diag(
@@ -382,10 +471,16 @@ export const RULES: RuleDef[] = [
         Object.entries(TYPE_PREFIX).map(([type, prefix]) => [prefix, type]),
       );
       const relationPatterns: { relation: string; re: RegExp }[] = [
-        { relation: 'implements', re: /реализу|implement|покрывает|covers/i },
-        { relation: 'supersedes', re: /заменя|supersed|вместо/i },
-        { relation: 'depends-on', re: /зависит от|требу|depends|requires|нуждается|нужен/i },
-        { relation: 'related', re: /связан|related|относится к|см\.\s*$|ссыла/i },
+        {
+          relation: 'implements',
+          re: /реализует|реализуют|реализуя|реализовать|implement|покрывает|покрывают|covers?/i,
+        },
+        { relation: 'supersedes', re: /заменяет|заменяют|заменить|supersed|вместо/i },
+        {
+          relation: 'depends-on',
+          re: /зависит от|требует|требуют|depends|requires|нуждается|нужен/i,
+        },
+        { relation: 'related', re: /связан|related|относится к|см\.|ссыла/i },
       ];
       const allowedFor = (relation: string, sourcePrefix: string): string[] | undefined => {
         if (relation === 'implements') {
@@ -413,15 +508,36 @@ export const RULES: RuleDef[] = [
               const targetPrefix =
                 Object.entries(TYPE_PREFIX).find(([, p]) => p === targetType)?.[1] ??
                 refBase.match(/^(US|UC|FR|NFR)/)?.[1];
-              const windowText = segment.text.slice(Math.max(0, m.index - 60), m.index);
+              // Отношение ищем только в том же предложении перед ID (P1-24.2):
+              // глагол из предыдущего предложения не определяет тип этой ссылки.
+              const beforeId = segment.text.slice(0, m.index);
+              const sentenceStart =
+                Math.max(
+                  beforeId.lastIndexOf('.'),
+                  beforeId.lastIndexOf('!'),
+                  beforeId.lastIndexOf('?'),
+                  beforeId.lastIndexOf(';'),
+                  beforeId.lastIndexOf('\n'),
+                ) + 1;
+              const windowText = beforeId.slice(sentenceStart);
+              // Явный маркер `implements:`/`supersedes:`/`depends-on:`/`related:`
+              // непосредственно перед ID — сильная связь (error); выведенная
+              // из прозы связь — только warn (P1-24.1).
+              const explicit = windowText.match(
+                /\b(implements|supersedes|depends-on|related)\s*:\s*$/i,
+              );
               let relation = 'related';
               let bestAt = -1;
-              for (const { relation: rel, re } of relationPatterns) {
-                const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
-                const last = matches[matches.length - 1];
-                if (last?.index !== undefined && last.index > bestAt) {
-                  bestAt = last.index;
-                  relation = rel;
+              if (explicit?.[1]) {
+                relation = explicit[1].toLowerCase();
+              } else {
+                for (const { relation: rel, re } of relationPatterns) {
+                  const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
+                  const last = matches[matches.length - 1];
+                  if (last?.index !== undefined && last.index > bestAt) {
+                    bestAt = last.index;
+                    relation = rel;
+                  }
                 }
               }
               const allowed = allowedFor(relation, ownPrefix);
@@ -431,6 +547,7 @@ export const RULES: RuleDef[] = [
                     'SA-STR-010',
                     `Тип связи ${relation} не соответствует для ${refId}: ${ownPrefix} → ${targetPrefix} (ожидается ${allowed.join('|')})`,
                     range,
+                    explicit ? undefined : 'warn',
                   ),
                 );
               }
@@ -591,8 +708,6 @@ export const RULES: RuleDef[] = [
       const reEn = /(?:^|[.!?]\s+)(This|That|It|They)(?![A-Za-zА-Яа-яЁё0-9])/g;
       const startupLine = (segment: (typeof doc.segments)[number]): number =>
         segment.range.start.line;
-      const normativeHeading =
-        /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
       const isSentenceStartAtZero = (
         segment: (typeof doc.segments)[number],
         prev: (typeof doc.segments)[number] | undefined,
@@ -611,10 +726,8 @@ export const RULES: RuleDef[] = [
       };
       doc.segments.forEach((segment, segmentIndex) => {
         const prev = doc.segments[segmentIndex - 1];
-        const section = [...doc.headings]
-          .filter((h) => h.depth >= 2 && h.line <= segment.range.start.line)
-          .pop();
-        if (section && !normativeHeading.test(section.text)) return;
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) return;
         for (const re of [reRu, reEn]) {
           re.lastIndex = 0;
           let m = re.exec(segment.text);
@@ -694,31 +807,38 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'SA-STR-021',
-    title: 'Измеримость критериев приёмки (число или единица измерения в AC)',
+    title: 'Измеримость критериев приёмки (число с единицей или пороговое сравнение в AC)',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const heading = doc.headings.find((h) =>
         /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
       );
       if (!heading) return [];
-      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
-      const measurableRe = new RegExp(
-        `(\\d|${BOUNDARY_BEFORE}(?:мс|ms|секунд\\w*|seconds?|минут\\w*|minutes?|байт\\w*|bytes?|rps)${BOUNDARY_AFTER})`,
-        'i',
+      // Диагностика — на строку конкретного пункта AC (P1-25.3), а не на заголовок.
+      const lines = doc.source.split('\n');
+      const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
+      const end = Math.min(
+        next ? next.line - 1 : lines.length,
+        doc.collectionEndLine ?? lines.length,
       );
-      const stripItemPrefix = (item: string): string =>
-        item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
-      return section
-        .split('\n')
-        .filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l))
-        .filter((item) => !measurableRe.test(stripItemPrefix(item)))
-        .map((item) =>
+      const out: Diagnostic[] = [];
+      for (let idx = heading.line; idx < end; idx++) {
+        const line = lines[idx] ?? '';
+        if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
+        if (isMeasurableAcItem(line)) continue;
+        const lineNo = idx + 1;
+        out.push(
           diag(
             'SA-STR-021',
-            `AC без измеримого критерия (нужны число или единица измерения): «${item.trim().slice(0, 60)}»`,
-            heading.range,
+            `AC без измеримого критерия (нужны число с единицей или пороговое сравнение): «${line.trim().slice(0, 60)}»`,
+            {
+              start: { line: lineNo, column: 1 },
+              end: { line: lineNo, column: line.length + 1 },
+            },
           ),
         );
+      }
+      return out;
     },
   },
   {
@@ -727,40 +847,76 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const out: Diagnostic[] = [];
-      const normativeHeading =
-        /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
       const weakRe = new RegExp(
-        `${BOUNDARY_BEFORE}(может|могут|можно|may|might|can)${BOUNDARY_AFTER}`,
+        `${BOUNDARY_BEFORE}(может|могут|можно|may|might)${BOUNDARY_AFTER}`,
         'giu',
       );
+      const canRe = new RegExp(`${BOUNDARY_BEFORE}can${BOUNDARY_AFTER}`, 'giu');
+      // Опциональное требование легитимно помечается как таковое (P1-26.2):
+      // RFC-2119 MAY капсом или слово «optional/необязательно» в том же предложении.
+      const optionalRe = /(опциональн|необязательно|по желанию|optional)/i;
+      const sentenceAround = (text: string, index: number): string => {
+        const start =
+          Math.max(
+            text.lastIndexOf('.', index),
+            text.lastIndexOf('!', index),
+            text.lastIndexOf('?', index),
+            text.lastIndexOf(';', index),
+            text.lastIndexOf('\n', index),
+          ) + 1;
+        let end = text.length;
+        for (const sep of ['.', '!', '?', ';', '\n']) {
+          const at = text.indexOf(sep, index);
+          if (at >= 0 && at < end) end = at;
+        }
+        return text.slice(start, end);
+      };
+      const messageFor = (word: string): string =>
+        `Слабая модальность «${word}» в нормативном тексте: для требований нужен «должен/must» (RFC 2119)`;
       for (const segment of doc.segments) {
-        const section = [...doc.headings]
-          .filter((h) => h.depth >= 2 && h.line <= segment.range.start.line)
-          .pop();
-        if (section && !normativeHeading.test(section.text)) continue;
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
         weakRe.lastIndex = 0;
         let m = weakRe.exec(segment.text);
         while (m !== null) {
+          const isRfcMay = m[0] === 'MAY';
+          if (!isRfcMay && !optionalRe.test(sentenceAround(segment.text, m.index))) {
+            out.push(
+              diag('SA-STR-022', messageFor(m[0]), locateInSegment(segment, m.index, m[0].length)),
+            );
+          }
+          m = weakRe.exec(segment.text);
+        }
+        // EN «can» чаще описывает способность, а не ослабленную обязанность, — только info.
+        canRe.lastIndex = 0;
+        let c = canRe.exec(segment.text);
+        while (c !== null) {
           out.push(
             diag(
               'SA-STR-022',
-              `Слабая модальность «${m[0]}» в нормативном тексте: для требований нужен «должен/must» (RFC 2119)`,
-              locateInSegment(segment, m.index, m[0].length),
+              messageFor(c[0]),
+              locateInSegment(segment, c.index, c[0].length),
+              'info',
             ),
           );
-          m = weakRe.exec(segment.text);
+          c = canRe.exec(segment.text);
         }
       }
       return out;
     },
   },
   {
+    // Проверяемые переходы статусов не реализуются (P1-28.3): правило валидирует
+    // допустимость статуса, наличие цели supersedes и отсутствие циклов в цепочках.
     id: 'SA-STR-023',
-    title: 'Статус-машина и цепочки supersedes',
+    title: 'Статус документа и цепочки supersedes (допустимые статусы, отсутствующие цели, циклы)',
     defaultSeverity: 'warn',
-    check: ({ doc, index }) => {
+    check: ({ doc, index, config }) => {
       const out: Diagnostic[] = [];
-      const known = ['draft', 'in-review', 'approved', 'deprecated', 'superseded'];
+      const known =
+        config.statuses && config.statuses.length > 0
+          ? config.statuses
+          : ['draft', 'in-review', 'approved', 'deprecated', 'superseded'];
       const status = doc.frontmatter?.status;
       if (status && !known.includes(String(status))) {
         out.push(
@@ -789,6 +945,26 @@ export const RULES: RuleDef[] = [
             topRange(),
           ),
         );
+      }
+      // Циклы и самоссылки в цепочках supersedes (P1-28.2): идём по индексу
+      // от текущего документа, пока не повторится уже виденный ID.
+      const ownBase = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
+      if (supersedes && ownBase) {
+        const chain: string[] = [ownBase];
+        const seen = new Set(chain);
+        let cur: string | undefined = baseId(String(supersedes));
+        while (cur) {
+          chain.push(cur);
+          if (seen.has(cur)) {
+            out.push(
+              diag('SA-STR-023', `Цикл в цепочке supersedes: ${chain.join(' → ')}`, topRange()),
+            );
+            break;
+          }
+          seen.add(cur);
+          const next: unknown = index.get(cur)?.[0]?.frontmatter?.supersedes;
+          cur = next ? baseId(String(next)) : undefined;
+        }
       }
       return out;
     },
@@ -822,46 +998,50 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-025',
     title: 'Семантический дубликат требования в воркспейсе',
     defaultSeverity: 'warn',
-    check: ({ doc, index }) => {
+    check: ({ doc, index, config }) => {
       const ownId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
-      if (!ownId || index.size > 500) return [];
-      const wordsOf = (text: string): Set<string> =>
-        new Set(
-          text
-            .toLowerCase()
-            .split(/[^\p{L}\p{N}]+/u)
-            .filter((w) => w.length >= 3),
-        );
-      const ownWords = wordsOf(
-        `${doc.frontmatter?.title ?? ''} ${doc.segments.map((s) => s.text).join(' ')}`,
-      );
+      // Лимит — из конфига (P1-27.4); отключение озвучено через report.notice в валидаторе.
+      if (!ownId || index.size > config.thresholds.dedupMaxDocs) return [];
+      const ownWords = dedupWordsOf(doc);
       if (ownWords.size === 0) return [];
       const seenDocs = new Set<ParsedDocument>();
+      const matches: { otherId: string; similarity: number }[] = [];
       for (const [otherId, docs] of index) {
-        if (otherId === ownId) continue;
+        if (otherId === ownId || ownId >= otherId) continue;
         for (const other of docs) {
           if (other === doc || seenDocs.has(other)) continue;
           seenDocs.add(other);
-          const otherWords = wordsOf(
-            `${other.frontmatter?.title ?? ''} ${other.segments.map((s) => s.text).join(' ')}`,
-          );
+          const otherWords = dedupWordsOf(other);
           if (otherWords.size === 0) continue;
           let inter = 0;
           for (const w of ownWords) if (otherWords.has(w)) inter++;
           const union = ownWords.size + otherWords.size - inter;
           const similarity = union === 0 ? 0 : inter / union;
-          if (similarity >= 0.85 && ownId < otherId) {
-            return [
-              diag(
-                'SA-STR-025',
-                `Возможный дубликат требования ${otherId} (сходство ${(similarity * 100).toFixed(0)}%): сведите в одно или разведите формулировки`,
-                topRange(),
-              ),
-            ];
-          }
+          if (similarity >= 0.85) matches.push({ otherId, similarity });
         }
       }
-      return [];
+      matches.sort((a, b) => a.otherId.localeCompare(b.otherId));
+      // Все дубли пары с капом и счётчиком оставшихся (P1-27.3), а не только первый.
+      const MAX_DUP_DIAGS = 5;
+      const out = matches
+        .slice(0, MAX_DUP_DIAGS)
+        .map(({ otherId, similarity }) =>
+          diag(
+            'SA-STR-025',
+            `Возможный дубликат требования ${otherId} (сходство ${(similarity * 100).toFixed(0)}%): сведите в одно или разведите формулировки`,
+            topRange(),
+          ),
+        );
+      if (matches.length > MAX_DUP_DIAGS) {
+        out.push(
+          diag(
+            'SA-STR-025',
+            `Возможные дубликаты требований: ещё ${matches.length - MAX_DUP_DIAGS} совпадений с сходством ≥85% (показаны первые ${MAX_DUP_DIAGS})`,
+            topRange(),
+          ),
+        );
+      }
+      return out;
     },
   },
 ];

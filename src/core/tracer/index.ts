@@ -30,6 +30,8 @@ export const CODE_EXTENSIONS = new Set([
 ]);
 
 const MAX_FILE_BYTES = 1_000_000;
+/** Лимит JUnit-отчёта (P1-29.4): отчёты прогонов больше кодовых файлов, но без капа — нельзя. */
+const MAX_JUNIT_BYTES = 10_000_000;
 
 export interface TraceOptions {
   rootDir: string;
@@ -57,11 +59,19 @@ function decodeXmlEntities(s: string): string {
     quot: '"',
     apos: "'",
   };
+  const fromCodePoint = (cp: number): string => {
+    try {
+      return String.fromCodePoint(cp);
+    } catch {
+      // Битые/недостижимые кодпоинты (&#x110000; и т.п.) — U+FFFD, а не RangeError (P1-29.3).
+      return '�';
+    }
+  };
   return s.replaceAll(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, code: string) => {
     if (code.startsWith('#x') || code.startsWith('#X')) {
-      return String.fromCodePoint(Number.parseInt(code.slice(2), 16));
+      return fromCodePoint(Number.parseInt(code.slice(2), 16));
     }
-    if (code.startsWith('#')) return String.fromCodePoint(Number.parseInt(code.slice(1), 10));
+    if (code.startsWith('#')) return fromCodePoint(Number.parseInt(code.slice(1), 10));
     return named[code] ?? whole;
   });
 }
@@ -82,7 +92,16 @@ export function parseJUnitXml(source: string): JUnitCase[] {
     const attrText = [...inner.matchAll(/\bmessage\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
       .map((a) => decodeXmlEntities(a[1] ?? a[2] ?? ''))
       .join(' ');
-    const body = `${decodeXmlEntities(inner.replace(/<[^>]+>/g, ' '))} ${attrText}`;
+    // CDATA (P1-29.1): содержимое сохраняем как есть (сущности внутри не декодируем),
+    // иначе срыв тегов съедал CDATA целиком вместе с ID внутри.
+    const cdataParts: string[] = [];
+    const innerNoCdata = inner.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_whole, content: string) => {
+      cdataParts.push(content);
+      return ' ';
+    });
+    // message-атрибут самого testcase (P1-29.2), включая самозакрывающиеся теги.
+    const ownMessage = attrs.get('message') ?? '';
+    const body = `${decodeXmlEntities(innerNoCdata.replace(/<[^>]+>/g, ' '))} ${attrText} ${ownMessage} ${cdataParts.join(' ')}`;
     cases.push({
       testName: classname ? `${classname}.${name}` : name,
       text: `${classname ?? ''} ${name} ${body}`,
@@ -127,7 +146,7 @@ function detectTestName(line: string, ext: string, state: ScanState): string | u
       state.indent = indent;
     }
   } else if (ext === '.feature') {
-    const m = line.match(/^\s*(?:Scenario(?: Outline)?|Сценарий):\s*(.+)$/);
+    const m = line.match(/^\s*(?:Scenario(?: Outline)?|Сценарий):\s*(.+?)\r?$/);
     if (m?.[1]) {
       state.currentTest = m[1].trim();
       state.indent = indent;
@@ -331,6 +350,18 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
 
   for (const junitPath of opts.junitFiles ?? []) {
     const abs = resolve(opts.rootDir, junitPath);
+    let st: Awaited<ReturnType<typeof stat>>;
+    try {
+      st = await stat(abs);
+    } catch {
+      throw new Error(`JUnit файл не найден или не читается: ${abs}`);
+    }
+    if (!st.isFile()) throw new Error(`JUnit файл не найден или не читается: ${abs}`);
+    if (st.size > MAX_JUNIT_BYTES) {
+      throw new Error(
+        `JUnit файл превышает лимит ${MAX_JUNIT_BYTES} байт (${st.size} байт): ${abs}`,
+      );
+    }
     let xml: string;
     try {
       xml = await readFile(abs, 'utf8');

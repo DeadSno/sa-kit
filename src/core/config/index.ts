@@ -190,8 +190,17 @@ export const SaKitConfigSchema = z.object({
     .default(() => ({ patterns: {}, pathConvention: false })),
   rules: z.record(z.string(), RuleSeverityOverride).default({}),
   thresholds: z
-    .object({ failUnder: z.number().int().min(0).max(100).default(70) })
-    .default(() => ({ failUnder: 70 })),
+    .object({
+      failUnder: z.number().int().min(0).max(100).default(70),
+      dedupMaxDocs: z.number().int().positive().default(500),
+    })
+    .default(() => ({ failUnder: 70, dedupMaxDocs: 500 })),
+  // Допустимые статусы документов для SA-STR-023 (P1-28.1); кастомные проекты
+  // (done/active/ready) задают свой список вместо встроенного.
+  statuses: z
+    .array(z.string().min(1))
+    .min(1)
+    .default(['draft', 'in-review', 'approved', 'deprecated', 'superseded']),
   semantic: z
     .object({
       mode: SemanticMode.default('off'),

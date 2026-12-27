@@ -201,6 +201,11 @@ export interface DirectOptions {
 /** Разрешённые loopback-хосты при privacy=local-only (userinfo/произвольные 127.x не допускаются). */
 const LOCAL_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
+/** Loopback-хост по тому же allowlist, что и egress-контур (P1-32: HTTP MCP). */
+export function isLoopbackHost(host: string): boolean {
+  return LOCAL_LOOPBACK_HOSTS.has(host.toLowerCase());
+}
+
 export function assertEgressAllowed(baseUrl: string, privacy: string): void {
   if (privacy !== 'local-only') return;
   let url: URL;

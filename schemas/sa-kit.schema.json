@@ -127,7 +127,8 @@
     },
     "thresholds": {
       "default": {
-        "failUnder": 70
+        "failUnder": 70,
+        "dedupMaxDocs": 500
       },
       "type": "object",
       "properties": {
@@ -136,12 +137,34 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        },
+        "dedupMaxDocs": {
+          "default": 500,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
-        "failUnder"
+        "failUnder",
+        "dedupMaxDocs"
       ],
       "additionalProperties": false
+    },
+    "statuses": {
+      "default": [
+        "draft",
+        "in-review",
+        "approved",
+        "deprecated",
+        "superseded"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "semantic": {
       "default": {
@@ -359,6 +382,7 @@
     "ids",
     "rules",
     "thresholds",
+    "statuses",
     "semantic",
     "privacy",
     "cache",

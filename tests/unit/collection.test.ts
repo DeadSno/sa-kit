@@ -242,7 +242,7 @@ describe('preset zooticket', () => {
       expect(cfg.rules['SA-STR-007']).toBe('off');
       expect(cfg.dictionaries.languages).toContain('en');
     }
-    expect(TARGET_TEMPLATES.speckit).toContain('FR-001');
+    expect(TARGET_TEMPLATES.speckit).toContain('FR-[001]');
     expect(TARGET_TEMPLATES.speckit).toContain('## User Scenarios & Testing');
     expect(TARGET_TEMPLATES.openspec).toContain('### Requirement:');
     expect(TARGET_TEMPLATES.openspec).toContain('#### Scenario:');
