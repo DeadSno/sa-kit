@@ -921,6 +921,105 @@ ${body}
     expect(diags).toHaveLength(1);
     expect(diags[0]?.message).toContain('Пользователь должен выполнить вход');
   });
+
+  const earsDiags = (body: string) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.ears = { enabled: true };
+    const report = runStructural([{ path: 'a.md', source: doc(body) }], config);
+    return (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-026');
+  };
+
+  it('P1-35.1/N-13: «обязан/обязана» принимается ubiquitous- и WHEN-шаблонами', () => {
+    expect(earsDiags('Система обязана хранить журнал.')).toHaveLength(0);
+    expect(earsDiags('Когда пользователь входит, система обязана проверить пароль.')).toHaveLength(
+      0,
+    );
+    // контроль: не-системный субъект по-прежнему вне шаблона
+    expect(earsDiags('Администратор обязан проверить заявку.')).toHaveLength(1);
+  });
+
+  it('P1-35.2/N-14: десятичные дроби и сокращения не режут предложения', () => {
+    expect(earsDiags('Когда загрузка > 0.5, система должна показать индикатор.')).toHaveLength(0);
+    expect(earsDiags('When load exceeds 0.5, the system shall show an indicator.')).toHaveLength(0);
+    expect(
+      earsDiags('Если журнал, т.е. лог, заполнен, система должна показать ошибку.'),
+    ).toHaveLength(0);
+    expect(
+      earsDiags('When load is high, e.g. over 90 percent, the system shall show an indicator.'),
+    ).toHaveLength(0);
+    // плейсхолдер точки не должен протекать в текст диагностики
+    const flagged = earsDiags('Пользователь должен выполнить вход при загрузке 0.5.');
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.message).toContain('0.5');
+    expect(flagged[0]?.message).not.toContain('\uE000');
+  });
+
+  it('P1-35.3/N-15: WHEN+IF в одном предложении — конфликт шаблонов', () => {
+    const diags = earsDiags(
+      'Когда пользователь вводит пароль и если пароль неверен, система должна показать ошибку.',
+    );
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('WHEN и IF');
+  });
+});
+
+describe('F-26: SA-STR-027 без модальности (только при ears.enabled)', () => {
+  const doc = (body: string, section = 'Формулировка'): string => `---
+id: US-960
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## ${section}
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  const run027 = (body: string, enabled = true, section?: string) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    if (enabled) config.ears = { enabled: true };
+    const report = runStructural([{ path: 'a.md', source: doc(body, section) }], config);
+    return (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-027');
+  };
+
+  it('по умолчанию выключено; при ears.enabled «Система сохраняет данные» — warn без модальности', () => {
+    expect(run027('Система сохраняет данные.', false)).toHaveLength(0);
+    const diags = run027('Система сохраняет данные.');
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('без модальности');
+    expect(diags[0]?.message).toContain('Система сохраняет данные');
+  });
+
+  it('EN ubiquitous и WHEN-оговорка без модальности тоже флагуются', () => {
+    expect(run027('The system stores data.')).toHaveLength(1);
+    expect(run027('Когда пользователь входит, система проверяет пароль.')).toHaveLength(1);
+  });
+
+  it('guardы precision: модальность есть / не-системный субъект / ненормативный раздел — чисто', () => {
+    expect(run027('Система должна сохранять данные.')).toHaveLength(0);
+    expect(run027('Пользователь сохраняет данные.')).toHaveLength(0);
+    expect(run027('Система сохраняет данные.', true, 'Негативный сценарий')).toHaveLength(0);
+  });
+
+  it('десятичная дробь не режет предложение и не протекает плейсхолдером в сообщение', () => {
+    const diags = run027('Система обрабатывает нагрузку 0.5 без очереди.');
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('0.5');
+    expect(diags[0]?.message).not.toContain('\uE000');
+  });
 });
 
 describe('F-19.1: DE/FR словари и триада', () => {

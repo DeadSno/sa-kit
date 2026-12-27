@@ -159,6 +159,14 @@ const EN_PATTERNS: [RegExp, string][] = [
     'Normative sentence outside EARS template: use "When/If … the system shall …", "While …", "Where …" or ubiquitous "The system shall …": "$1"',
   ],
   [
+    /^EARS: в одном предложении одновременно WHEN и IF — оставьте один шаблон: «([\s\S]*?)»$/,
+    'EARS: WHEN and IF in one sentence — keep a single template: "$1"',
+  ],
+  [
+    /^Нормативное предложение без модальности: укажите «должен\/shall\/must» — «([\s\S]*?)»$/,
+    'Normative sentence without modality: specify "must/shall" — "$1"',
+  ],
+  [
     /^AC без TC: требование (.+) не покрыто тестами \(sa-kit trace\)$/,
     'AC without TC: requirement $1 is not covered by tests (sa-kit trace)',
   ],
@@ -200,6 +208,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-024': 'AC without TC: requirement is not covered by tests (with trace only)',
   'SA-STR-025': 'Semantic duplicate requirement in the workspace',
   'SA-STR-026': 'EARS: normative sentence outside the EARS template (only with ears.enabled)',
+  'SA-STR-027': 'Normative sentence without modality "must/shall" (only with ears.enabled)',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

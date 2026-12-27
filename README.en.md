@@ -32,7 +32,7 @@ Structural checks (`sa_lint_structural`) run fully locally and offline; the defa
 
 ## What is checked
 
-Rules `SA-STR-001…024`: ID presence and format (`US-042`), duplicate IDs in the workspace,
+Rules `SA-STR-001…027`: ID presence and format (`US-042`), duplicate IDs in the workspace,
 required frontmatter fields, the "role → goal → benefit" triad (RU, EN, DE, FR), vague words
 from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), negative scenarios,
 broken references to other requirements (including relation-type checks), TODO/TBD.
@@ -41,8 +41,8 @@ never `error` by default.
 
 Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Config: `sa-kit.config.json`
 (example — `sa-kit.config.example.json`), secrets only via the `SA_KIT_LLM_API_KEY` env var.
-Report language: set `locale: "en"` (or defaults) — text/csv/html reports translate rule
-messages; JSON/SARIF keep the original diagnostic messages.
+Report language: set `locale: "en"` (or defaults) — reports in all formats
+(text/csv/html/json/sarif) translate built-in rule messages.
 
 ## Presets and collection documents
 

@@ -103,6 +103,27 @@ function isNormativeSection(headingText: string): boolean {
   return NORMATIVE_HEADING_RE.test(headingText) && !NEGATIVE_HEADING_RE.test(headingText);
 }
 
+/**
+ * Общий источник модальности EARS-правил 026/027 (P1-35.1/N-13): детект
+ * нормативности и шаблоны обязаны использовать один набор, иначе «обязан»
+ * детектится, но не принимается ни одним шаблоном.
+ */
+const EARS_MODAL_SRC = 'долж[а-я]*|обязан[а-я]*|shall|must|should';
+const EARS_DOT = '\uE000';
+
+/**
+ * P1-35.2/N-14: точки в десятичных дробях (0.5) и сокращениях (т.е., e.g.)
+ * не должны резать предложения при сплите. Точка заменяется плейсхолдером
+ * той же длины — индексы и range не смещаются; перед показом восстанавливается.
+ */
+function protectEarsDots(s: string): string {
+  return s
+    .replace(/(\d)\.(?=\d)/g, `$1${EARS_DOT}`)
+    .replace(/(?<![A-Za-zА-Яа-яЁё])(т\.е\.|т\.д\.|т\.п\.|e\.g\.|i\.e\.|etc\.|vs\.)/gi, (m) =>
+      m.replaceAll('.', EARS_DOT),
+    );
+}
+
 /** Ближайший предшествующий сегменту заголовок второго+ уровня. */
 function sectionHeadingAt(doc: ParsedDocument, line: number): HeadingRef | undefined {
   return [...doc.headings].filter((h) => h.depth >= 2 && h.line <= line).pop();
@@ -978,34 +999,100 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       if (!config.ears?.enabled) return [];
-      const modalRe =
-        /(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|обязан[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
-      const earsRe =
-        /^(?:когда|если|пока|там\s*,?\s*где|где|в\s+случае|при|when|while|if|where|whenever|as\s+soon\s+as)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,400}?(?<![A-Za-zА-Яа-яЁё])(систем[аыуе]?|system|сервис|service|приложение|application)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,120}?(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
-      const ubiquitousRe =
-        /^(?:система|сервис|приложение|the\s+system|the\s+service|the\s+application)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,80}?(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const modalRe = new RegExp(
+        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'i',
+      );
+      const earsRe = new RegExp(
+        `^(?:когда|если|пока|там\\s*,?\\s*где|где|в\\s+случае|при|when|while|if|where|whenever|as\\s+soon\\s+as)(?![A-Za-zА-Яа-яЁё])[\\s\\S]{0,400}?(?<![A-Za-zА-Яа-яЁё])(систем[аыуе]?|system|сервис|service|приложение|application)(?![A-Za-zА-Яа-яЁё])[\\s\\S]{0,120}?(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'i',
+      );
+      const ubiquitousRe = new RegExp(
+        `^(?:система|сервис|приложение|the\\s+system|the\\s+service|the\\s+application)(?![A-Za-zА-Яа-яЁё])[\\s\\S]{0,80}?(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'i',
+      );
+      // P1-35.3/N-15: WHEN и IF в одном предложении — конфликт шаблонов.
+      const whenRe = /(?<![A-Za-zА-Яа-яЁё])(?:когда|when)(?![A-Za-zА-Яа-яЁё])/i;
+      const ifRe = /(?<![A-Za-zА-Яа-яЁё])(?:если|if)(?![A-Za-zА-Яа-яЁё])/i;
       const out: Diagnostic[] = [];
       for (const segment of doc.segments) {
         const section = sectionHeadingAt(doc, segment.range.start.line);
         if (section && !isNormativeSection(section.text)) continue;
-        const text = segment.text;
+        const text = protectEarsDots(segment.text);
         const sentenceRe = /[^.!?…\n]+/g;
         let s = sentenceRe.exec(text);
         while (s !== null) {
           const raw = s[0];
-          const trimmed = raw.trim();
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
           const lead = raw.length - raw.trimStart().length;
           if (trimmed && modalRe.test(trimmed)) {
-            const isEars = earsRe.test(trimmed) || ubiquitousRe.test(trimmed);
-            if (!isEars) {
+            if (whenRe.test(trimmed) && ifRe.test(trimmed)) {
               out.push(
                 diag(
                   'SA-STR-026',
-                  `Нормативное предложение вне шаблона EARS: используйте «Когда/Если … система должна …», «Пока …», «Там, где …» или безусловное «Система должна …»: «${trimmed.slice(0, 60)}»`,
+                  `EARS: в одном предложении одновременно WHEN и IF — оставьте один шаблон: «${trimmed.slice(0, 60)}»`,
                   locateInSegment(segment, s.index + lead, trimmed.length),
                 ),
               );
+            } else {
+              const isEars = earsRe.test(trimmed) || ubiquitousRe.test(trimmed);
+              if (!isEars) {
+                out.push(
+                  diag(
+                    'SA-STR-026',
+                    `Нормативное предложение вне шаблона EARS: используйте «Когда/Если … система должна …», «Пока …», «Там, где …» или безусловное «Система должна …»: «${trimmed.slice(0, 60)}»`,
+                    locateInSegment(segment, s.index + lead, trimmed.length),
+                  ),
+                );
+              }
             }
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    // F-26: «No Imperatives» — нормативное предложение без модальности. Только при
+    // ears.enabled и только «системные» предложения (субъект-система в начале или
+    // WHEN/IF/WHILE/WHERE-оговорка), чтобы описательные предложения не шумели:
+    // 026 ловит предложения С модальностью вне шаблона, 027 — без модальности вовсе.
+    id: 'SA-STR-027',
+    title: 'Нормативное предложение без модальности «должен/shall/must» (только при ears.enabled)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.ears?.enabled) return [];
+      const modalRe = new RegExp(
+        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'i',
+      );
+      const normativeStartRe =
+        /^(?:система|сервис|приложение|the\s+system|the\s+service|the\s+application)(?![A-Za-zА-Яа-яЁё])|^(?:когда|если|пока|там\s*,?\s*где|где|в\s+случае|при|when|while|if|where|whenever|as\s+soon\s+as)(?![A-Za-zА-Яа-яЁё])/i;
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = protectEarsDots(segment.text);
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
+          const lead = raw.length - raw.trimStart().length;
+          if (
+            trimmed &&
+            normativeStartRe.test(trimmed) &&
+            !modalRe.test(trimmed) &&
+            trimmed.split(/\s+/).filter(Boolean).length >= 3
+          ) {
+            out.push(
+              diag(
+                'SA-STR-027',
+                `Нормативное предложение без модальности: укажите «должен/shall/must» — «${trimmed.slice(0, 60)}»`,
+                locateInSegment(segment, s.index + lead, trimmed.length),
+              ),
+            );
           }
           s = sentenceRe.exec(text);
         }

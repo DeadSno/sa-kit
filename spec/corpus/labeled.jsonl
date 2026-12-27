@@ -408,3 +408,11 @@
 {"id":"S355","text":"Система может обрабатывать заявку.","section":null,"acceptance":"- AC1: Система обрабатывает заявку.","expect":["SA-STR-021","SA-STR-022"],"source":"synthetic F-25 (SA-STR-021): multi-label"}
 {"id":"S356","text":"См. US-999 и/или FR-123.","section":null,"expect":["SA-STR-010","SA-STR-017"],"source":"synthetic F-25 (SA-STR-010): multi-label"}
 {"id":"S357","text":"Отчёт будет осуществляться быстро.","section":null,"expect":["SA-STR-019","SA-STR-006"],"source":"synthetic F-25 (SA-STR-019): multi-label"}
+{"id":"S358","text":"Система обязана хранить журнал.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic P1-35 (SA-STR-026 N-13): negative"}
+{"id":"S359","text":"Когда загрузка > 0.5, система должна показать индикатор.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic P1-35 (SA-STR-026 N-14): negative"}
+{"id":"S360","text":"Если журнал, т.е. лог, заполнен, система должна показать ошибку.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic P1-35 (SA-STR-026 N-14): negative"}
+{"id":"S361","text":"Когда пользователь вводит пароль и если пароль неверен, система должна показать ошибку.","section":"Формулировка","ears":true,"expect":"SA-STR-026","source":"synthetic P1-35 (SA-STR-026 N-15): positive"}
+{"id":"S362","text":"Система сохраняет данные.","section":"Формулировка","ears":true,"expect":"SA-STR-027","source":"synthetic F-26 (SA-STR-027): positive"}
+{"id":"S363","text":"The system stores data.","section":"Формулировка","ears":true,"expect":"SA-STR-027","source":"synthetic F-26 (SA-STR-027): positive"}
+{"id":"S364","text":"Когда пользователь входит, система проверяет пароль.","section":"Формулировка","ears":true,"expect":"SA-STR-027","source":"synthetic F-26 (SA-STR-027): positive"}
+{"id":"S365","text":"Пользователь сохраняет данные.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-26 (SA-STR-027): negative"}
