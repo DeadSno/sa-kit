@@ -54,6 +54,21 @@ export interface LspInput {
 }
 
 /** Группирует диагностики по исходным путям файлов (виртуальные секции коллекций делятся с файлом). */
+/**
+ * Относительный POSIX-путь документа от корня воркспейса (P1-36): единый формат
+ * с ключами `WorkspaceContext.listInputs`, иначе на Windows открытый `spec\a.md`
+ * дублирует отсканированный `spec/a.md` и даёт ложный SA-STR-003.
+ */
+export function uriToRelPath(rootPath: string, uri: string): string {
+  try {
+    const p = fileURLToPath(uri);
+    const rel = relative(rootPath, p).replaceAll('\\', '/');
+    return rel && !rel.startsWith('..') ? rel : p.replaceAll('\\', '/');
+  } catch {
+    return uri;
+  }
+}
+
 export function computeDiagnosticsByPath(
   inputs: LspInput[],
   config: SaKitConfig,
@@ -223,13 +238,7 @@ export function createLspServer() {
   }
 
   function relPathForUri(uri: string): string {
-    try {
-      const p = fileURLToPath(uri);
-      const rel = relative(rootPath, p);
-      return rel && !rel.startsWith('..') ? rel : p;
-    } catch {
-      return uri;
-    }
+    return uriToRelPath(rootPath, uri);
   }
 
   async function scanWorkspace(): Promise<void> {

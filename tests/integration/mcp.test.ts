@@ -465,6 +465,59 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('P1-37: path с ./ и sub/../ не дублирует файл в индексе (нет ложного SA-STR-003)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-mcp-pathnorm-'));
+    try {
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      const good =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+      writeFileSync(join(root, 'doc.md'), good, 'utf8');
+      for (const p of ['doc.md', './doc.md', 'sub/../doc.md']) {
+        const report = (await callTool('sa_lint_structural', { path: p }, root)) as {
+          files: { path: string; diagnostics: { ruleId: string }[] }[];
+          exitCode: number;
+        };
+        expect(
+          report.files.map((f) => f.path),
+          p,
+        ).toEqual(['doc.md']);
+        expect(
+          report.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId)),
+          p,
+        ).not.toContain('SA-STR-003');
+        expect(report.exitCode, p).toBe(0);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-38: несуществующий файл под junction наружу отклоняется, а не зависает', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-confine-new-'));
+    const outside = mkdtempSync(join(tmpdir(), 'sa-kit-outside-new-'));
+    try {
+      symlinkSync(outside, join(root, 'escape'), 'junction');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      await expect(callTool('sa_lint_structural', { path: 'escape/new.md' }, root)).rejects.toThrow(
+        /Симлинк вне корня/,
+      );
+      await expect(
+        callTool('sa_lint_structural', { content: '# T\n', path: 'escape/new.md' }, root),
+      ).rejects.toThrow(/Симлинк вне корня/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it('P1-18: пример конфига самодостаточен в чистом каталоге', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-example-'));
     try {

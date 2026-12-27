@@ -20,6 +20,7 @@ import {
   listRuleDefinitions,
   loadBaseline,
   mergeDiagnostics,
+  normalizeWorkspacePath,
   parseDocument,
   planFixes,
   type Report,
@@ -63,11 +64,15 @@ function resolveConfined(root: string, rel: string): string {
     if (isWithin(base, real)) return real;
   } catch {
     // Файл ещё не существует — проверяем ближайший существующий предок.
+    // P1-38: если предок существует, но realpath уводит наружу (junction/symlink),
+    // сразу отклоняем; раньше parent не двигался и цикл зависал навсегда.
     let parent = dirname(abs);
     while (isWithin(base, parent)) {
       try {
         if (isWithin(base, realpathSync(parent))) return abs;
-      } catch {
+        throw new Error(`Симлинк вне корня воркспейса запрещён: ${rel}`);
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('Симлинк вне корня')) throw err;
         parent = dirname(parent);
       }
     }
@@ -95,7 +100,12 @@ function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
     const st = statSync(abs);
     if (!st.isFile()) throw new Error(`Не файл: ${args.path}`);
     if (st.size > MAX_DOC_BYTES) throw new Error('Документ превышает лимит 512KB');
-    return { path: args.path, source: readFileSync(abs, 'utf8') };
+    // P1-37: канонический относительный POSIX-путь (как в content-режиме выше),
+    // иначе `./a.md`/`sub/../a.md` дублируют файл в индексе → ложный SA-STR-003.
+    return {
+      path: relative(realRoot(root), abs).replaceAll('\\', '/'),
+      source: readFileSync(abs, 'utf8'),
+    };
   }
   throw new Error('Укажите content или path');
 }
@@ -104,9 +114,9 @@ function workspaceInputs(root: string, target?: DocInput | DocInput[]): DocInput
   return workspaceFor(root).listInputs(target ? (Array.isArray(target) ? target : [target]) : []);
 }
 
-/** Нормализация пути документа батча: без `\` и ведущего `./` (ключ дедупликации). */
+/** Нормализация пути документа батча (P1-37): единый ключ воркспейса, `./` и `..`-сегменты свёрнуты. */
 function normalizeDocPath(p: string): string {
-  return p.replaceAll('\\', '/').replace(/^\.\//, '');
+  return normalizeWorkspacePath(p);
 }
 
 /** Линтует целевой документ против полного индекса воркспейса (F-01). */

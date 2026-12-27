@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DEFAULT_CONFIG, WorkspaceContext } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
@@ -8,6 +9,7 @@ import {
   computeFoldingRanges,
   findDeclarationLocations,
   safeCodeActions,
+  uriToRelPath,
 } from '../../src/lsp/server.js';
 import { callTool } from '../../src/mcp/tools.js';
 
@@ -32,6 +34,18 @@ const COLLECTION = `# Требования
 
 Система должна рассчитывать сумму.
 `;
+
+describe('uriToRelPath (P1-36)', () => {
+  it('вложенный файл даёт POSIX-относительный путь, совпадающий с ключом listInputs', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-lsp-path-'));
+    try {
+      expect(uriToRelPath(root, pathToFileURL(join(root, 'spec', 'a.md')).href)).toBe('spec/a.md');
+      expect(uriToRelPath(root, pathToFileURL(join(root, 'a.md')).href)).toBe('a.md');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('computeDiagnosticsByPath (LSP grouping)', () => {
   it('секции коллекции группируются под исходный файл без #FR', () => {
@@ -148,6 +162,9 @@ describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера
       expect(mcpReport.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
         'SA-STR-003',
       );
+      // P1-37 (ядро): replacement с `./` не дублирует уже отсканированный файл.
+      const replaced = ctx.listInputs([{ path: './spec/a.md', source: doc('US-001') }]);
+      expect(replaced.map((i) => i.path).sort()).toEqual(['spec/a.md', 'spec/b.md']);
       // Открытый документ вне include (как открытый в LSP/редакторе) линтуется против корпуса
       // и видит дубликат с US-001 из include.
       const outsideReport = (await callTool(

@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-27: P1-36, P1-37, P1-38 (нормализация путей и confinement)
+
+- **P1-36**: единый POSIX-ключ пути во всех каналах — `normalizeWorkspacePath` в core (`src/core/workspace/index.ts`, свёртка `./`/`..`-сегментов и `\` → `/` для scanned-входов, replacements и `lintDocument`) и экспортированный `uriToRelPath` в LSP (`src/lsp/server.ts`); на Windows открытый вложенный `spec\a.md` больше не дублирует отсканированный `spec/a.md` (ложный SA-STR-003 устранён).
+- **P1-37**: MCP path-режим возвращает канонический относительный POSIX-путь (`src/mcp/tools.ts`), batch-ключ использует тот же `normalizeWorkspacePath`; `./a.md` и `sub/../a.md` дают тот же отчёт, что `a.md` (exit 0, score 100, без SA-STR-003).
+- **P1-38**: `resolveConfined` больше не зацикливается на junction/symlink-родителе наружу для несуществующего файла — рабочий `realpathSync` предка вне корня сразу отклоняется («Симлинк вне корня воркспейса запрещён»); валидные пути внутри корня не изменились.
+- Регрессии: unit-тест `uriToRelPath` и replacement-нормализации (`tests/unit/lsp.test.ts`), MCP-тесты path-нормализации и junction-несуществующего файла (`tests/integration/mcp.test.ts`).
+
+Проверено: 245 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогоны собранного `dist`: LSP `spec/a.md` → diagnostics `[]` (раньше SA-STR-003), MCP `a.md`/`./a.md`/`sub/../a.md` → exit 0/score 100, junction `link/new.md` → ошибка confinement за ~11 мс (раньше зависание >30 с).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { posix, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { findConfigFile, loadConfig, type SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
@@ -14,6 +14,18 @@ export interface WorkspaceDocInput {
 }
 
 export const MAX_DOC_BYTES = 512_000;
+
+/**
+ * Единый ключ пути документа во всех каналах (P1-36/P1-37): разделители → `/`,
+ * сегменты `.`/`..` внутри пути свёрнуты (`./a.md`, `sub/../a.md` → `a.md`),
+ * чтобы один файл не попадал в индекс дважды под разными написаниями.
+ */
+export function normalizeWorkspacePath(p: string): string {
+  if (!p) return p;
+  const slashed = p.replaceAll('\\', '/');
+  const normalized = posix.normalize(slashed);
+  return normalized === '.' ? slashed : normalized;
+}
 
 function realRootOf(root: string): string {
   try {
@@ -153,7 +165,7 @@ export class WorkspaceContext {
       absolute: true,
       onlyFiles: true,
     });
-    const norm = (p: string): string => p.replaceAll('\\', '/');
+    const norm = normalizeWorkspacePath;
     const byRel = new Map<string, InputFile>();
     const stats = new Map<string, { mtimeMs: number; size: number }>();
     const skipped: { path: string; size: number }[] = [];
@@ -214,7 +226,7 @@ export class WorkspaceContext {
     const config = this.getConfig();
     const inputs = this.listInputs([doc]);
     const report = runStructural(inputs, config, { rootDir: this.rootDir });
-    const targetKey = doc.path.replaceAll('\\', '/');
+    const targetKey = normalizeWorkspacePath(doc.path);
     const files = doc.path.includes('#')
       ? report.files.filter((f) => f.path === doc.path || f.path === targetKey)
       : report.files.filter((f) => {
