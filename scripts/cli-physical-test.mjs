@@ -386,6 +386,56 @@ try {
     `reqif=${reqifRun.status} jiraIssues=${jiraJson?.issues?.length}`,
   );
 
+  // F-02.2: инкрементальный прогон по --incremental-state
+  const incProj = join(tmp, 'inc-proj');
+  mkdirSync(join(incProj, 'spec'), { recursive: true });
+  writeFileSync(join(incProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const incDoc = (id, body) =>
+    `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  writeFileSync(join(incProj, 'spec', 'a.md'), incDoc('US-001', 'Система работает быстро.'), 'utf8');
+  writeFileSync(join(incProj, 'spec', 'b.md'), incDoc('US-002', 'См. US-001.'), 'utf8');
+  const incState = join(incProj, 'state.json');
+  const inc1 = await runCli(['lint', '--incremental-state', incState], incProj);
+  const inc2 = await runCli(['lint', '--incremental-state', incState], incProj);
+  writeFileSync(join(incProj, 'spec', 'a.md'), incDoc('US-001', 'Система работает медленно.'), 'utf8');
+  const inc3 = await runCli(['lint', '--incremental-state', incState], incProj);
+  check(
+    'F-02.2: --incremental-state: первый запуск changed=2, повтор changed=0, правка a.md → changed=1 affected=b.md',
+    inc1.stderr.includes('changed=2') &&
+      inc2.stderr.includes('changed=0 affected=0 unchanged=2') &&
+      inc3.stderr.includes('changed=1 affected=1 unchanged=0') &&
+      existsSync(incState),
+    `inc3=${inc3.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // F-17: objective gate для agent-steward (pass / blocked / config-error)
+  const gateOk = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'agent-steward-gate.mjs'), '--path', 'spec/examples/good/auth-login.md'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const gateBad = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'agent-steward-gate.mjs'), '--path', 'spec/examples/bad/auth-login.md'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  let gateBadJson = null;
+  try {
+    gateBadJson = JSON.parse(gateBad.stdout ?? '');
+  } catch {
+    gateBadJson = null;
+  }
+  check(
+    'F-17: objective gate возвращает pass для good и blocked со списком правил для bad',
+    gateOk.status === 0 &&
+      String(gateOk.stdout ?? '').includes('"gate":"pass"') &&
+      gateBad.status === 1 &&
+      gateBadJson?.gate === 'blocked' &&
+      Array.isArray(gateBadJson.blocking) &&
+      gateBadJson.blocking.length > 0,
+    `ok=${gateOk.status} bad=${gateBad.status} blocking=${gateBadJson?.blocking?.length}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

@@ -76,11 +76,8 @@
 - Подзадача F-01.2: Перевести CLI, MCP, LSP и расширение на этот контекст.
 - Подзадача F-01.3: Тест эквивалентности отчётов одного документа через все четыре канала.
 
-### Задача F-02: Кэш парсинга и инкрементальная валидация
-Источник: `src/core/parser/index.ts:175` (remark-парсинг при каждом вызове), `src/lsp/server.ts:195-203` (полный пересчёт), `vscode-extension/src/extension.ts:88-93`.
-- Подзадача F-02.1: `ParseCache` по хэшу содержимого (`{path → {hash, doc}}`) с ограничением размера.
-- Подзадача F-02.2: Инкрементальный режим с отчётом `IncrementalReport {changedFiles, affectedFiles, unchangedFiles}` (файлы, ссылающиеся на изменённые, перепроверяются).
-- Подзадача F-02.3: Инвалидация по `didChangeWatchedFiles` и внешним правкам (связано с P1-12, P2-3).
+### Задача F-02 (остаток): Бенчмарк инкрементального прогона
+Закрыто: `ParseCache` по хэшу (LRU 256), `runIncremental` + `IncrementalReport {changedFiles, affectedFiles, unchangedFiles}` и CLI `--incremental-state`, инвалидация по `didChangeWatchedFiles` (P1-12/P2-3).
 - Подзадача F-02.4: Бенчмарк на корпусе 100+ файлов: время инкрементального прогона ≪ полного.
 
 ## Деталь: Словари, эвристики и новые правила
@@ -117,10 +114,6 @@
 Закрыто: HTML-отчёт, SVG-badge score, PR-комментарий по SARIF (POST/PATCH с маркером), входы Action `baseline` и `comment-on-pr`.
 - Подзадача F-14.1 (остаток): тренд score/coverage по истории прогонов.
 - Подзадача F-14.4 (остаток): опциональный `post-to-slack` в Action.
-
-### Задача F-17: Интеграция с agent-steward как objective gate
-- Подзадача F-17.1: Контракт гейта «агент не закрывает story, пока `sa-kit lint` не зелёный» (exit-коды, отчёт по требованиям истории).
-- Подзадача F-17.2: Общий формат rule-pack между sa-kit и agent-steward (согласование схемы `PackFileSchema`, `src/core/config/index.ts:23-27`).
 
 ## Деталь: Экосистема, локализация и видимость
 

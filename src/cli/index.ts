@@ -26,6 +26,7 @@ import {
   formatReqif,
   type GraphFormat,
   generateTests,
+  type IncrementalState,
   importOpenApi,
   isTargetTemplateType,
   isTemplateType,
@@ -37,6 +38,7 @@ import {
   planFixes,
   planQuickFixForDiagnostic,
   type ReportFormat,
+  runIncremental,
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
@@ -176,6 +178,7 @@ program
     [] as string[],
   )
   .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)')
+  .option('--incremental-state <path>', 'файл состояния для инкрементального прогона (F-02.2)')
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .option(
@@ -220,6 +223,20 @@ program
         console.error(`sa-kit: --fix изменил файлов: ${changed}`);
       }
       let report = runStructural(inputs, config);
+      const statePath = opts.incrementalState as string | undefined;
+      if (statePath) {
+        const stateFile = resolve(cwd, statePath);
+        const saved = existsSync(stateFile)
+          ? (JSON.parse(readFileSync(stateFile, 'utf8')) as { hashes?: [string, string][] })
+          : {};
+        const state: IncrementalState = { hashes: new Map(saved.hashes ?? []) };
+        const inc = runIncremental(inputs, config, state, report);
+        writeFileSync(stateFile, JSON.stringify({ hashes: [...state.hashes] }, null, 2), 'utf8');
+        console.error(
+          `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
+        );
+        report = inc.report;
+      }
 
       const provider = await resolveSemanticProvider(opts.semantic as string, config, {
         model: opts.model as string | undefined,

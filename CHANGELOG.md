@@ -5,6 +5,18 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F5 (F-02.2, F-02.3, F-17)
+
+- **F-02.2/02.3**: `runIncremental` + `IncrementalState` и CLI `lint --incremental-state`:
+  `IncrementalReport {changedFiles, affectedFiles, unchangedFiles}` (непересекающиеся категории),
+  перепроверка изменённых и файлов, ссылающихся на их ID; инвалидация по watched files (P1-12/P2-3).
+  `ParseCache` (LRU 256) закрыт в проходе P2-3; остаётся бенчмарк 100+ файлов (F-02.4).
+- **F-17**: контракт objective gate в `docs/AGENT-STEWARD-GATE.md` (exit 0/1/2, JSON-отчёт,
+  общий `PackFileSchema`) и проверяемый скрипт `scripts/agent-steward-gate.mjs`; физически
+  проверено на good (pass) и bad (blocked + список правил) фикстурах.
+
+Проверено: 163 теста, typecheck/lint/build, физические cli/lsp/action/semantic/mcp-http PASS.
+
 ### Проход F4 (F-13 частично, F-14 частично, F-15)
 
 - **F-15**: `lint --fix-ai` показывает diff AI-кандидатов правок структурных диагностик (провайдер `--semantic direct|agent`), `--fix-ai-apply` применяет принятые и пересчитывает отчёт.
