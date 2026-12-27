@@ -57,6 +57,15 @@ describe('navigation core', () => {
     }
   });
 
+  it('P2-3.3: hoverForPosition с предсобранным индексом даёт тот же результат', () => {
+    const inputs = [{ path: 'us.md', source: DOC }];
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    const prebuilt = buildRequirementIndex(inputs, cfg);
+    const withIndex = hoverForPosition(inputs, cfg, 'us.md', { line: 7, character: 4 }, prebuilt);
+    const withoutIndex = hoverForPosition(inputs, cfg, 'us.md', { line: 7, character: 4 });
+    expect(withIndex).toEqual(withoutIndex);
+  });
+
   it('hoverForPosition: слово-туман и пустая позиция', () => {
     const inputs = [{ path: 'us.md', source: DOC }];
     const lineIdx = DOC.split('\n').length - 2;

@@ -5,6 +5,21 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход 7 (P2-3 остаток, P2-8, P2-9.1–9.2)
+
+- **P2-3**: кэш парсинга `ParseCache` по хэшу содержимого (LRU 256) в `parseDocument`;
+  hover-индекс кэшируется в LSP по сигнатуре входов; `validateAll` пропускает неизменённые
+  входы (полный хэш источников + конфиг + список открытых документов, принудительная инвалидация
+  по `didChangeWatchedFiles`). Полная инкрементальная валидация затронутых файлов — F-02.2.
+- **P2-8**: CI-матрица `os × node` (ubuntu/windows × 22/24) с `concurrency`; coverage-гейт
+  (пороги в `vitest.config.ts`, `@vitest/coverage-v8`); corpus precision/recall гейт ≥90 в CI;
+  Dependabot и CodeQL workflow.
+- **P2-9.1–9.2**: release только по тегу с проверкой версии пакета, guard на `main`, все
+  physical-тесты перед публикацией, `npm publish --provenance` (OIDC), GitHub Release с заметками из CHANGELOG. Остаток 9.3 (VSIX/marketplace) — в роадмапе.
+
+Проверено: 143 теста, typecheck/lint/build, coverage выше порогов, corpus-гейт 100/100 (и отказ на 101),
+все physical-скрипты PASS, YAML всех workflow парсится, извлечение release notes проверено в bash.
+
 ### Проход 6 (P2-4, P2-7, P2-10, P2-13 колонки+кэш, P2-3.2)
 
 - **P2-7**: единые `HEADING_ID_RE`/`BASE_ID_RE`/`ID_TOKEN_REGEX` в `src/core/ids/index.ts`,

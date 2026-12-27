@@ -1,5 +1,6 @@
 import {
   applySaKitPreset,
+  clearParseCache,
   DEFAULT_CONFIG,
   parseDocument,
   runStructural,
@@ -167,6 +168,19 @@ describe('collection mode (документы-коллекции ZooTicket)', ()
       structuredClone(DEFAULT_CONFIG),
     );
     expect(report.files).toHaveLength(1);
+  });
+});
+
+describe('ParseCache (P2-3.1)', () => {
+  it('тот же источник и путь — тот же объект документа; другой источник — пересчёт', () => {
+    clearParseCache();
+    const a = parseDocument('x.md', '# T\n\nТекст.\n');
+    const b = parseDocument('x.md', '# T\n\nТекст.\n');
+    expect(b).toBe(a);
+    const c = parseDocument('x.md', '# T\n\nДругой текст.\n');
+    expect(c).not.toBe(a);
+    const otherPath = parseDocument('y.md', '# T\n\nТекст.\n');
+    expect(otherPath).not.toBe(a);
   });
 });
 

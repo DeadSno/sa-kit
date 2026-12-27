@@ -1,17 +1,39 @@
-name: Release (manual)
+name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Существующий git-тег релиза, например v0.0.3'
+        required: true
+        type: string
 
 permissions:
-  contents: read
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish to npm
+  verify:
+    name: Verify tag and run checks
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Проверить, что тег совпадает с версией package.json
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "${{ inputs.tag }}" ]; then
+            echo "Тег ${{ inputs.tag }} не совпадает с версией пакета $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        id: version
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -23,6 +45,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - name: Physical tests (LSP, semantic, CLI, Action, MCP HTTP)
+        run: |
+          node scripts/lsp-physical-test.mjs
+          node scripts/semantic-physical-test.mjs
+          node scripts/cli-physical-test.mjs
+          node scripts/action-physical-test.mjs
+          node scripts/mcp-http-physical-test.mjs
       - name: Pack smoke
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"
@@ -34,8 +63,40 @@ jobs:
             echo "sa-kit@$VERSION уже опубликован в npm — подними версию и повтори."
             exit 1
           fi
-          echo "Публикую sa-kit@$VERSION"
-      - name: Publish
-        run: pnpm publish --access public --no-git-checks
+
+  publish:
+    name: Publish to npm and GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Создать GitHub Release из CHANGELOG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { in_section=1; next }
+            in_section && /^## \[/ { exit }
+            in_section { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            gh release create "${{ inputs.tag }}" --title "sa-kit $VERSION" --generate-notes
+          else
+            gh release create "${{ inputs.tag }}" --title "sa-kit $VERSION" --notes-file release-notes.md
+          fi

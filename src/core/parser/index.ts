@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Heading, Link, Root, Text, Yaml } from 'mdast';
 import { remark } from 'remark';
 import remarkFrontmatter from 'remark-frontmatter';
@@ -201,7 +202,33 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
   return out;
 }
 
+/** Кэш парсинга по хэшу содержимого (P2-3.1/F-02): LRU, не более 256 документов. */
+const PARSE_CACHE_MAX = 256;
+const parseCache = new Map<string, ParsedDocument>();
+
+export function clearParseCache(): void {
+  parseCache.clear();
+}
+
 export function parseDocument(path: string, source: string): ParsedDocument {
+  const cacheKey = `${path}\0${createHash('sha256').update(source).digest('hex')}`;
+  const hit = parseCache.get(cacheKey);
+  if (hit) {
+    parseCache.delete(cacheKey);
+    parseCache.set(cacheKey, hit);
+    return hit;
+  }
+  const doc = parseDocumentUncached(path, source);
+  parseCache.set(cacheKey, doc);
+  while (parseCache.size > PARSE_CACHE_MAX) {
+    const oldest = parseCache.keys().next().value;
+    if (oldest === undefined) break;
+    parseCache.delete(oldest);
+  }
+  return doc;
+}
+
+function parseDocumentUncached(path: string, source: string): ParsedDocument {
   const tree = processor.parse(source) as Root;
   const { fm, error } = parseFrontmatter(tree);
   const headings: HeadingRef[] = [];

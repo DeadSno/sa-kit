@@ -48,12 +48,6 @@
 
 ## Деталь: LSP
 
-### Задача P2-3: LSP пересчитывает весь корпус на каждый ввод
-Источник: `src/lsp/server.ts:131-150,162-203,236-247,324-333`.
-П.3.2 закрыта: `buildConfig()` кэшируется по mtime конфига и `initializationOptions`.
-- Подзадача P2-3.1: Кэш парсинга по версии документа и инкрементальная валидация затронутых файлов.
-- Подзадача P2-3.3: Инкрементальный индекс требований для `hoverForPosition` (сейчас полный `buildRequirementIndex` на каждый hover).
-
 ---
 
 ## Деталь: VS Code extension
@@ -62,17 +56,10 @@
 
 ## Деталь: GitHub Action, CI и Release
 
-### Задача P2-8: CI не ловит кросс-платформенные и precision/recall регрессии
-Источник: `.github/workflows/ci.yml`, `.github/workflows/action-test.yml` (только `ubuntu-latest`, Node 22; нет `concurrency`, нет coverage gate, нет `corpus-eval.mjs`/`benchmark.mjs`).
-- Подзадача P2-8.1: Добавить `concurrency` per-SHA, матрицу `os × node`, coverage gate.
-- Подзадача P2-8.2: Включить `corpus-eval.mjs` / `benchmark.mjs` в CI с порогом precision/recall как гейт.
-- Подзадача P2-8.3: Добавить dependabot/renovate и CodeQL для собственного кода.
-
-### Задача P2-9: Release-процесс не привязан к тегу/релизу и не гоняет physical-тесты
-Источник: `.github/workflows/release.yml:1-41`, `.github/workflows/ci.yml:25-34,54`.
-- Подзадача P2-9.1: `workflow_dispatch` с выбором/проверкой тега, создание GitHub Release и changelog; guard на ветку `main`; `npm provenance`/OIDC вместо `--no-git-checks` без проверок.
-- Подзадача P2-9.2: Прогонять физические тесты (LSP/MCP-HTTP/semantic) в release перед публикацией, а не только pack-smoke.
-- Подзадача P2-9.3: Публикация VSIX (Marketplace/Open VSX) и `action.yml` в корне для GitHub Marketplace (сейчас `action/`).
+### Задача P2-9 (остаток): Публикация VSIX и marketplace-листинг Action
+Источник: `action/action.yml` (composite action в подкаталоге, не листится в Marketplace).
+П.9.1–9.2 закрыты: release по тегу с проверкой версии, provenance-публикация, GitHub Release из CHANGELOG, physical-тесты перед публикацией.
+- Подзадача P2-9.3: Публикация VSIX (Marketplace/Open VSX) и `action.yml` в корне для GitHub Marketplace (сейчас `action/`; перенос ломает `uses: ./action` — делать с сохранением обратной совместимости или через `.github/actions/`).
 
 ---
 

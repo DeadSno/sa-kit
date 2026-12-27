@@ -287,6 +287,8 @@ export function hoverForPosition(
   config: SaKitConfig,
   currentPath: string,
   position: { line: number; character: number },
+  /** Предсобранный индекс (P2-3.3): LSP кэширует его между hover-вызовами. */
+  prebuiltIndex?: Map<string, RequirementInfo>,
 ): HoverInfo | null {
   const ordered = [
     ...inputs.filter((i) => i.path === currentPath),
@@ -298,7 +300,7 @@ export function hoverForPosition(
 
   const found = tokenAtLine(lineText, position.character);
   if (found) {
-    const info = buildRequirementIndex(ordered, config).get(baseId(found.token));
+    const info = (prebuiltIndex ?? buildRequirementIndex(ordered, config)).get(baseId(found.token));
     if (info) {
       return {
         kind: 'requirement',

@@ -66,6 +66,8 @@ export function computeDiagnosticsByPath(
   return byPath;
 }
 
+import { buildRequirementIndex } from '../core/index.js';
+
 export { buildRequirementIndex, type RequirementInfo } from '../core/index.js';
 
 export function findDeclarationLocations(inputs: LspInput[], token: string): Location[] {
@@ -240,8 +242,43 @@ export function createLspServer() {
     }));
   }
 
+  function inputsSignature(inputs: { path: string; source: string }[]): string {
+    let h = 5381;
+    for (const input of inputs) {
+      const s = `${input.path}\0${input.source.length}\0`;
+      for (let i = 0; i < s.length; i++) h = ((h * 33) ^ (s.charCodeAt(i) ?? 0)) >>> 0;
+      for (let i = 0; i < input.source.length; i++) {
+        h = ((h * 33) ^ (input.source.charCodeAt(i) ?? 0)) >>> 0;
+      }
+    }
+    return `${inputs.length}:${h.toString(36)}`;
+  }
+
+  let lastValidateSig: string | undefined;
+  let hoverIndexCache: { key: string; index: ReturnType<typeof buildRequirementIndex> } | undefined;
+
+  function configSignature(): string {
+    const found = findConfigFile(rootPath);
+    let mtimeMs = 0;
+    if (found) {
+      try {
+        mtimeMs = statSync(found).mtimeMs;
+      } catch {
+        mtimeMs = 0;
+      }
+    }
+    return `${found ?? 'default'}|${mtimeMs}|${JSON.stringify(initOptions)}`;
+  }
+
   function validateAll(): void {
     const inputs = allInputs();
+    const openUris = documents
+      .all()
+      .map((d) => d.uri)
+      .join(',');
+    const sig = `${inputsSignature(inputs)}|${configSignature()}|${openUris}`;
+    if (sig === lastValidateSig) return;
+    lastValidateSig = sig;
     const byPath = computeDiagnosticsByPath(inputs, buildConfig());
     for (const doc of documents.all()) {
       const rel = relPathForUri(doc.uri);
@@ -282,6 +319,8 @@ export function createLspServer() {
   });
 
   connection.onDidChangeWatchedFiles(async () => {
+    lastValidateSig = undefined;
+    hoverIndexCache = undefined;
     await scanWorkspace();
     validateAll();
   });
@@ -386,11 +425,23 @@ export function createLspServer() {
   connection.onHover((params): Hover | null => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
+    const inputs = allInputs();
+    const cfg = buildConfig();
+    const currentPath = relPathForUri(doc.uri);
+    const hoverKey = `${inputsSignature(inputs)}|${configSignature()}|${currentPath}`;
+    if (hoverIndexCache?.key !== hoverKey) {
+      const ordered = [
+        ...inputs.filter((i) => i.path === currentPath),
+        ...inputs.filter((i) => i.path !== currentPath),
+      ];
+      hoverIndexCache = { key: hoverKey, index: buildRequirementIndex(ordered, cfg) };
+    }
     const found = hoverForPosition(
-      allInputs(),
-      buildConfig(),
-      relPathForUri(doc.uri),
+      inputs,
+      cfg,
+      currentPath,
       params.position,
+      hoverIndexCache.index,
     );
     if (!found) return null;
     const range = {

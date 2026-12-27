@@ -55,6 +55,15 @@ function fmtPercent(num, den) {
   return den === 0 ? '—' : `${Math.round((num / den) * 100)}%`;
 }
 
+const args = process.argv.slice(2);
+function flagValue(name) {
+  const idx = args.indexOf(name);
+  return idx >= 0 && args[idx + 1] !== undefined ? Number(args[idx + 1]) : undefined;
+}
+const failPrecision = flagValue('--fail-under-precision');
+const failRecall = flagValue('--fail-under-recall');
+let gateFailed = false;
+
 for (const stemmed of [false, true]) {
   const { stats, misses } = evaluate(stemmed);
   console.log(`## stemmed=${stemmed}`);
@@ -76,6 +85,19 @@ for (const stemmed of [false, true]) {
   console.log(
     `| **Micro** | ${totTp} | ${totFp} | ${totFn} | ${fmtPercent(totTp, totTp + totFp)} | ${fmtPercent(totTp, totTp + totFn)} |`,
   );
+  // Гейт (P2-8) применяется к production-режиму stemmed=true.
+  if (stemmed === true) {
+    const precision = totTp + totFp === 0 ? 100 : (totTp / (totTp + totFp)) * 100;
+    const recall = totTp + totFn === 0 ? 100 : (totTp / (totTp + totFn)) * 100;
+    if (failPrecision !== undefined && precision < failPrecision) {
+      console.error(`corpus-eval: precision ${precision.toFixed(1)}% < ${failPrecision}%`);
+      gateFailed = true;
+    }
+    if (failRecall !== undefined && recall < failRecall) {
+      console.error(`corpus-eval: recall ${recall.toFixed(1)}% < ${failRecall}%`);
+      gateFailed = true;
+    }
+  }
   console.log('');
   if (misses.length) {
     console.log(`Ошибки (${misses.length}):`);
@@ -85,3 +107,5 @@ for (const stemmed of [false, true]) {
     console.log('');
   }
 }
+
+if (gateFailed) process.exit(1);
