@@ -54,7 +54,7 @@ jobs:
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"
-          node scripts/pack-smoke.mjs "$RUNNER_TEMP"/sa-kit-*.tgz
+          node scripts/pack-smoke.mjs "$RUNNER_TEMP"
 
   vscode:
     name: VS Code extension

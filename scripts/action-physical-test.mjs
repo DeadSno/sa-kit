@@ -8,9 +8,16 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -103,12 +110,15 @@ try {
     ].join('\n'),
     'utf8',
   );
+  // На Linux стаб без +x не запустится из PATH («Permission denied»/not found).
+  if (process.platform !== 'win32') chmodSync(stub, 0o755);
 
   function run(inputs) {
     writeFileSync(output, '', 'utf8');
     const env = {
       ...process.env,
-      PATH: `${bin};${process.env.PATH ?? ''}`,
+      // Разделитель PATH платформенный: жёсткое «;» на Linux ломало поиск стаба.
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`,
       GITHUB_OUTPUT: output,
       INPUT_FORMAT: 'sarif',
       INPUT_VERSION: '0.0.2',

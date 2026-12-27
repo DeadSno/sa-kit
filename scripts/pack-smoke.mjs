@@ -2,16 +2,46 @@
 /**
  * Pack-smoke: ставит собранный tarball в чистый временный каталог и проверяет
  * установленный bin (lint эталонной фикстуры) и MCP-handshake установленного сервера.
- * Использование: node scripts/pack-smoke.mjs <path-to-sa-kit-0.0.2.tgz>
+ * Использование: node scripts/pack-smoke.mjs <path-to-sa-kit-0.0.2.tgz | каталог с ним | glob>
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-const tarball = resolve(process.argv[2] ?? '');
-if (!process.argv[2] || !existsSync(tarball)) {
-  console.error(`pack-smoke: не найден tarball: ${process.argv[2] ?? '(аргумент не передан)'}`);
+/**
+ * Аргумент может быть файлом tarball (локально), каталогом с ним (CI передаёт
+ * $RUNNER_TEMP: pwsh сам не раскрывает glob для native-команд) или glob-паттерном
+ * с одним '*'. Для каталога/глоба берём самый свежий совпавший файл.
+ */
+function newestMatching(dir, prefix, suffix) {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return null;
+  const matches = readdirSync(dir)
+    .filter((n) => n.startsWith(prefix) && n.endsWith(suffix))
+    .map((n) => join(dir, n))
+    .filter((p) => statSync(p).isFile())
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  return matches[0] ?? null;
+}
+
+function resolveTarball(arg) {
+  if (!arg) return null;
+  if (existsSync(arg)) {
+    const st = statSync(arg);
+    if (st.isFile()) return resolve(arg);
+    if (st.isDirectory()) return newestMatching(arg, 'sa-kit-', '.tgz');
+    return null;
+  }
+  const base = basename(arg);
+  const star = base.indexOf('*');
+  if (star < 0) return null;
+  return newestMatching(dirname(arg), base.slice(0, star), base.slice(star + 1));
+}
+
+const tarballArg = process.argv[2];
+const tarball = resolveTarball(tarballArg);
+if (!tarball) {
+  console.error(`pack-smoke: не найден tarball: ${tarballArg ?? '(аргумент не передан)'}`);
   process.exit(2);
 }
 
