@@ -59,9 +59,37 @@ import {
   translateRuleTitle,
   workspaceFor,
 } from '../core/index.js';
+import { type CliLocale, cliTranslate } from './i18n.js';
+
+/** Локаль CLI определяется до парсинга (нужна для справки/ошибок/doctor) — F-19.2. */
+const cliLocale: CliLocale = (() => {
+  try {
+    const argv = process.argv.slice(2);
+    const idx = argv.findIndex((a) => a === '--config');
+    let cfgPath: string | undefined;
+    if (idx >= 0) cfgPath = argv[idx + 1];
+    else {
+      const eq = argv.find((a) => a.startsWith('--config='));
+      if (eq) cfgPath = eq.slice('--config='.length);
+    }
+    return workspaceFor(process.cwd(), cfgPath).getConfig().locale === 'en' ? 'en' : 'ru';
+  } catch {
+    return 'ru';
+  }
+})();
+
+function cliLog(...args: unknown[]): void {
+  const text = args.map((a) => String(a)).join(' ');
+  process.stdout.write(`${cliTranslate(text, cliLocale)}\n`);
+}
+
+function cliErr(...args: unknown[]): void {
+  const text = args.map((a) => String(a)).join(' ');
+  process.stderr.write(`${cliTranslate(text, cliLocale)}\n`);
+}
 
 function fail(message: string): void {
-  console.error(`sa-kit: ${message}`);
+  cliErr(`sa-kit: ${message}`);
   process.exitCode = 2;
 }
 
@@ -95,7 +123,7 @@ function collectFiles(
     opts?.warnUnmatched
       ? {
           onUnmatched: (arg) =>
-            console.error(`sa-kit: предупреждение: по пути "${arg}" ничего не найдено`),
+            cliErr(`sa-kit: предупреждение: по пути "${arg}" ничего не найдено`),
         }
       : undefined,
   );
@@ -133,7 +161,7 @@ function readInputs(paths: string[], cwd: string): { path: string; source: strin
     try {
       const st = statSync(p);
       if (st.size > MAX_DOC_BYTES) {
-        console.error(
+        cliErr(
           `sa-kit: предупреждение: файл превышает лимит ${MAX_DOC_BYTES} байт и пропущен: ${relative(cwd, p) || p}`,
         );
         continue;
@@ -266,6 +294,10 @@ async function resolveSemanticProvider(
 }
 
 const program = new Command();
+program.configureOutput({
+  writeOut: (str) => process.stdout.write(cliTranslate(str, cliLocale)),
+  writeErr: (str) => process.stderr.write(cliTranslate(str, cliLocale)),
+});
 program
   .name('sa-kit')
   .description('SA-Kit: System Analysis as Code — линтер требований')
@@ -353,8 +385,7 @@ program
       if (opts.fix) {
         const fixes = planFixes(inputs, config);
         for (const f of fixes) {
-          if (f.skippedReason)
-            console.error(`sa-kit: --fix пропущен ${f.path}: ${f.skippedReason}`);
+          if (f.skippedReason) cliErr(`sa-kit: --fix пропущен ${f.path}: ${f.skippedReason}`);
         }
         let changed = 0;
         inputs = fixes.map((f) => {
@@ -364,7 +395,7 @@ program
           }
           return { path: f.path, source: f.source };
         });
-        console.error(`sa-kit: --fix изменил файлов: ${changed}`);
+        cliErr(`sa-kit: --fix изменил файлов: ${changed}`);
       }
       let traceRequirementIds: string[] | undefined;
       if (opts.withTrace) {
@@ -396,7 +427,7 @@ program
             };
             if (saved.configHash && saved.configHash !== configFingerprint) {
               // P2-20.2: смена конфига делает прошлые диагностики stale — сбрасываем.
-              console.error(
+              cliErr(
                 'sa-kit: incremental-state: конфиг изменился — состояние сброшено, полный пересчёт',
               );
             } else {
@@ -407,7 +438,7 @@ program
             }
           }
         } catch (err) {
-          console.error(
+          cliErr(
             `sa-kit: предупреждение: не удалось прочитать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)} — состояние считается пустым`,
           );
           state = { hashes: new Map() };
@@ -420,7 +451,7 @@ program
         // пересчитываются только изменённые/затронутые файлы с полным индексом.
         const inc = runIncremental(inputs, config, state, previousReport);
         report = inc.report;
-        console.error(
+        cliErr(
           `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
         );
       } else {
@@ -430,10 +461,10 @@ program
           state.hashes = new Map(
             inputs.map((f) => [f.path, createHash('sha256').update(f.source).digest('hex')]),
           );
-          console.error(`sa-kit: incremental changed=${inputs.length} affected=0 unchanged=0`);
+          cliErr(`sa-kit: incremental changed=${inputs.length} affected=0 unchanged=0`);
         }
       }
-      if (report.notice) console.error(`sa-kit: предупреждение: ${report.notice}`);
+      if (report.notice) cliErr(`sa-kit: предупреждение: ${report.notice}`);
       if (stateFile) {
         try {
           writeFileSync(
@@ -450,7 +481,7 @@ program
             'utf8',
           );
         } catch (err) {
-          console.error(
+          cliErr(
             `sa-kit: предупреждение: не удалось записать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
@@ -479,7 +510,7 @@ program
       let pendingNotice: string | undefined;
       if (provider) {
         if (opts.dryRun && !opts.fixSemantic) {
-          console.error('sa-kit: --dry-run без --fix-semantic игнорируется');
+          cliErr('sa-kit: --dry-run без --fix-semantic игнорируется');
         }
         const concurrency =
           (opts.semanticConcurrency as number | undefined) ?? config.semantic.concurrency;
@@ -515,7 +546,7 @@ program
         const semanticDiagsByPath = new Map<string, ReturnType<typeof diagnosticsFromFindings>>();
         const groupEntries = [...groups.entries()].filter(([realPath, fileReports]) => {
           if (byPath.has(realPath)) return true;
-          console.error(
+          cliErr(
             `sa-kit: --semantic: входной файл не найден для отчёта ${realPath} (${fileReports.length} документ(ов) пропущено)`,
           );
           return false;
@@ -561,15 +592,13 @@ program
               if (opts.dryRun) {
                 for (const f of result.findings) {
                   if (f.replacement) {
-                    console.error(
-                      `[dry-run] ${realPath}: "${f.evidenceQuote}" -> "${f.replacement}"`,
-                    );
+                    cliErr(`[dry-run] ${realPath}: "${f.evidenceQuote}" -> "${f.replacement}"`);
                   }
                 }
               } else {
                 atomicWriteTextFileSync(resolve(cwd, realPath), newSource);
                 changedPaths.add(realPath);
-                console.error(`sa-kit: --fix-semantic обновил ${realPath}`);
+                cliErr(`sa-kit: --fix-semantic обновил ${realPath}`);
               }
             }
           }
@@ -687,7 +716,7 @@ program
               if (err instanceof SemanticBudgetExceeded) {
                 return { candidate: c, replacement: '', budgetSkipped: true as const };
               }
-              console.error(
+              cliErr(
                 `sa-kit: --fix-ai: провайдер не ответил для ${c.fileReport.path}:${c.diag.range.start.line} ${c.diag.ruleId} (${err instanceof Error ? err.message : String(err)})`,
               );
               return { candidate: c, replacement: '', budgetSkipped: false as const };
@@ -707,9 +736,9 @@ program
               suggestion: replacement,
             });
             if (!plan) continue;
-            console.error(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
-            console.error(`- ${fragment}`);
-            console.error(`+ ${replacement}`);
+            cliErr(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
+            cliErr(`- ${fragment}`);
+            cliErr(`+ ${replacement}`);
             if (opts.fixAiApply) {
               workSource.set(realPath, plan.newSource);
               aiChanged.add(realPath);
@@ -719,7 +748,7 @@ program
           if (aiChanged.size > 0) {
             for (const p of aiChanged) {
               atomicWriteTextFileSync(resolve(cwd, p), workSource.get(p) ?? '');
-              console.error(`sa-kit: --fix-ai применил правки в ${p}`);
+              cliErr(`sa-kit: --fix-ai применил правки в ${p}`);
             }
             inputs = inputs.map((i) => ({
               path: i.path,
@@ -733,7 +762,7 @@ program
         }
       }
       if (pendingNotice) {
-        console.error(`sa-kit: предупреждение: ${pendingNotice}`);
+        cliErr(`sa-kit: предупреждение: ${pendingNotice}`);
         report = {
           ...report,
           notice: report.notice ? `${report.notice}; ${pendingNotice}` : pendingNotice,
@@ -749,16 +778,16 @@ program
             const bl = createBaseline(report);
             saveBaseline(bp, bl);
             report = applyBaseline(report, bl, config).report;
-            console.error(`sa-kit: baseline записан (${bl.entries.length} записей): ${bp}`);
+            cliErr(`sa-kit: baseline записан (${bl.entries.length} записей): ${bp}`);
           } else if (existsSync(bp)) {
             const applied = applyBaseline(report, loadBaseline(bp), config);
             report = applied.report;
-            console.error(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
+            cliErr(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
           } else {
-            console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
+            cliErr(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
           }
         } catch (err) {
-          console.error(
+          cliErr(
             `sa-kit: предупреждение: baseline ${bpPath}: ${err instanceof Error ? err.message : String(err)} — отчёт продолжается без baseline`,
           );
         }
@@ -789,17 +818,17 @@ program
           writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
           if (previousScore !== undefined) {
             const delta = report.summary.score - previousScore;
-            console.error(
+            cliErr(
               `sa-kit: trend score ${previousScore} → ${report.summary.score} (${delta >= 0 ? '+' : ''}${delta})`,
             );
           }
         } catch (err) {
-          console.error(
+          cliErr(
             `sa-kit: предупреждение: не удалось записать историю ${opts.history}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }
-      console.log(formatReport(report, parseFormat(opts.format as string), config));
+      cliLog(formatReport(report, parseFormat(opts.format as string), config));
       process.exitCode = report.exitCode;
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
@@ -849,22 +878,22 @@ program
       });
       const coverageThreshold = opts.failUnderCoverage as number | undefined;
       if (opts.format === 'json') {
-        console.log(JSON.stringify(report, null, 2));
+        cliLog(JSON.stringify(report, null, 2));
       } else {
-        console.log(
+        cliLog(
           `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total})`,
         );
         for (const r of report.requirements) {
           const refs = r.refs.map((x) => `${x.file}:${x.line}`).join(', ');
-          console.log(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}`);
+          cliLog(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}`);
         }
         for (const o of report.orphans) {
-          console.log(`ORPHAN ${o.id}: ${o.refs.map((x) => `${x.file}:${x.line}`).join(', ')}`);
+          cliLog(`ORPHAN ${o.id}: ${o.refs.map((x) => `${x.file}:${x.line}`).join(', ')}`);
         }
         if (report.tests.length > 0) {
-          console.log('Тесты:');
+          cliLog('Тесты:');
           for (const t of report.tests) {
-            console.log(`  ${t.name}: ${t.requirements.join(', ')}`);
+            cliLog(`  ${t.name}: ${t.requirements.join(', ')}`);
           }
         }
       }
@@ -903,7 +932,7 @@ program
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
       const docs = collectDocs([], config, cwd);
-      console.log(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
+      cliLog(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -950,13 +979,13 @@ program
           continue;
         }
         writeFileSync(target, file.content, 'utf8');
-        console.log(`Создан ${target}`);
+        cliLog(`Создан ${target}`);
         written++;
       }
       for (const target of skipped) {
-        console.log(`Пропущен (уже существует; перезапись — с --force): ${target}`);
+        cliLog(`Пропущен (уже существует; перезапись — с --force): ${target}`);
       }
-      console.log(
+      cliLog(
         `generate-tests: сгенерировано файлов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
       );
     } catch (err) {
@@ -1039,13 +1068,13 @@ program
           continue;
         }
         writeFileSync(target, doc.content, 'utf8');
-        console.log(`Создан ${target}`);
+        cliLog(`Создан ${target}`);
         written++;
       }
       for (const target of skipped) {
-        console.log(`Пропущен (уже существует; перезапись — с --force): ${target}`);
+        cliLog(`Пропущен (уже существует; перезапись — с --force): ${target}`);
       }
-      console.log(
+      cliLog(
         `import: сгенерировано документов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
       );
     } catch (err) {
@@ -1078,9 +1107,9 @@ program
         // Каталог вывода создаём как у saveBaseline (P2-24.3), а не падаем ENOENT.
         mkdirSync(dirname(outputPath), { recursive: true });
         writeFileSync(outputPath, text, 'utf8');
-        console.error(`export: записан ${opts.output}`);
+        cliErr(`export: записан ${opts.output}`);
       } else {
-        console.log(text);
+        cliLog(text);
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
@@ -1155,7 +1184,7 @@ program
       // Печатаем id, который реально в содержимом (P2-26.2): для --target подстановка
       // nextId в шаблон не выполняется, поэтому сгенерированный для лога id не показываем.
       const contentId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
-      console.log(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
+      cliLog(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -1201,7 +1230,7 @@ program
       check('Файлы требований', true, `найдено=${collectFiles([], config, cwd).length}`);
     } catch (err) {
       check('Конфиг', false, err instanceof Error ? err.message : String(err));
-      for (const r of results) console.log(`[${r.ok ? 'PASS' : 'FAIL'}] ${r.name} — ${r.detail}`);
+      for (const r of results) cliLog(`[${r.ok ? 'PASS' : 'FAIL'}] ${r.name} — ${r.detail}`);
       fail('doctor: конфиг невалиден');
       return;
     }
@@ -1249,7 +1278,7 @@ program
 
     let failed = false;
     for (const r of results) {
-      console.log(`[${r.ok ? 'PASS' : 'FAIL'}] ${r.name} — ${r.detail}`);
+      cliLog(`[${r.ok ? 'PASS' : 'FAIL'}] ${r.name} — ${r.detail}`);
       if (!r.ok) failed = true;
     }
     if (failed) process.exitCode = 1;
@@ -1277,9 +1306,9 @@ program
       })),
     ];
     if (opts.format === 'json') {
-      console.log(JSON.stringify(all, null, 2));
+      cliLog(JSON.stringify(all, null, 2));
     } else {
-      for (const r of all) console.log(`${r.id} [${r.layer}] (${r.defaultSeverity}) ${r.title}`);
+      for (const r of all) cliLog(`${r.id} [${r.layer}] (${r.defaultSeverity}) ${r.title}`);
     }
   });
 

@@ -1,0 +1,298 @@
+/**
+ * EN-каталог пользовательских текстов CLI (F-19.2).
+ * Фразы применяются как подстроки (длинные раньше коротких), поэтому покрывают
+ * и справку commander, и сообщения об ошибках/прогрессе, и вывод doctor.
+ */
+export type CliLocale = 'ru' | 'en';
+
+export const CLI_EN_PHRASES: [string, string][] = [
+  // Справка и описания команд/опций
+  [
+    'SA-Kit: System Analysis as Code — линтер требований',
+    'SA-Kit: System Analysis as Code — requirements linter',
+  ],
+  [
+    'Проверить требования структурно (+ опционально семантически)',
+    'Check requirements structurally (+ optionally semantically)',
+  ],
+  [
+    'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)',
+    'files, directories or glob patterns (default — include from config)',
+  ],
+  ['путь к sa-kit.config.json (для locale)', 'path to sa-kit.config.json (for locale)'],
+  ['путь к sa-kit.config.json', 'path to sa-kit.config.json'],
+  [
+    'off|direct|agent (host доступен через MCP; без флага — semantic.mode из конфига)',
+    'off|direct|agent (host is available via MCP; default — semantic.mode from config)',
+  ],
+  ['модель для --semantic direct', 'model for --semantic direct'],
+  ['base URL OpenAI-совместимого провайдера', 'base URL of an OpenAI-compatible provider'],
+  ['команда CLI-агента для --semantic agent', 'CLI agent command for --semantic agent'],
+  [
+    'параллельных семантических запросов (без флага — semantic.concurrency из конфига)',
+    'parallel semantic requests (default — semantic.concurrency from config)',
+  ],
+  ['суммарный бюджет времени семантики, мс', 'total semantic time budget, ms'],
+  ['суммарный бюджет вызовов провайдера семантики', 'total semantic provider call budget'],
+  [
+    'аргумент CLI-агента (повторяемая; без флага — semantic.args из конфига)',
+    'CLI agent argument (repeatable; default — semantic.args from config)',
+  ],
+  ['порог score для exit 1', 'score threshold for exit 1'],
+  ['не использовать кэш семантики', 'do not use the semantic cache'],
+  [
+    'режим коллекций: несколько требований в одном файле (### FR-01 …)',
+    'collections mode: multiple requirements in one file (### FR-01 …)',
+  ],
+  [
+    'учитывать покрытие тестами (SA-STR-024 «AC без TC»)',
+    'account for test coverage (SA-STR-024 "AC without TC")',
+  ],
+  [
+    'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
+    'convention preset (zooticket|speckit|openspec|gost), repeatable',
+  ],
+  [
+    'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)',
+    'suppress issues from baseline (default — .sa-kit-baseline.json)',
+  ],
+  [
+    'файл состояния для инкрементального прогона (F-02.2)',
+    'state file for incremental run (F-02.2)',
+  ],
+  [
+    'JSONL-история score/metrics для тренда (F-14)',
+    'JSONL history of score/metrics for trend (F-14)',
+  ],
+  [
+    'записать baseline текущих нарушений и подавить их',
+    'write baseline of current issues and suppress them',
+  ],
+  [
+    'автоматически добавить скелеты frontmatter/критериев/негативного сценария',
+    'automatically add frontmatter/acceptance criteria/negative scenario skeletons',
+  ],
+  [
+    'применять replacement из семантических findings в файлы (нужен --semantic direct|agent)',
+    'apply replacements from semantic findings to files (needs --semantic direct|agent)',
+  ],
+  [
+    'для --fix-semantic: только показать план замен, не писать файлы',
+    'for --fix-semantic: show the replacement plan only, do not write files',
+  ],
+  [
+    'показать AI-кандидатов правок диагностик (diff в stderr, без записи; нужен --semantic direct|agent)',
+    'show AI fix candidates for diagnostics (diff to stderr, no writes; needs --semantic direct|agent)',
+  ],
+  [
+    'применить AI-правки после показа diff (--fix-ai подразумевает --semantic)',
+    'apply AI fixes after showing the diff (--fix-ai implies --semantic)',
+  ],
+  [
+    'Матрица трассировки требование → тесты (поиск ID в коде)',
+    'Traceability matrix requirement → tests (ID search in code)',
+  ],
+  ['корень кодовой базы', 'codebase root'],
+  [
+    'минимальный процент покрытых требований (0..100)',
+    'minimum covered requirements percentage (0..100)',
+  ],
+  [
+    'учитывать markdown тест-кейсы (TC-разделы) как источники трасс',
+    'treat markdown test cases (TC sections) as trace sources',
+  ],
+  [
+    'JUnit XML отчёт реального прогона тестов (повторяемая)',
+    'JUnit XML report of a real test run (repeatable)',
+  ],
+  [
+    'Граф зависимостей требований (mermaid|dot|json)',
+    'Requirement dependency graph (mermaid|dot|json)',
+  ],
+  [
+    'режим коллекций: виртуальные документы по секциям с ID',
+    'collections mode: virtual documents by sections with IDs',
+  ],
+  [
+    'Сгенерировать шаблоны тест-кейсов из критериев приёмки',
+    'Generate test case templates from acceptance criteria',
+  ],
+  ['каталог вывода сгенерированных файлов', 'output directory for generated files'],
+  ['перезаписывать существующие сгенерированные файлы', 'overwrite existing generated files'],
+  [
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs (формат определяется по --format или расширению)',
+    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs (format detected by --format or extension)',
+  ],
+  ['path к файлу/каталогу источника', 'path to the source file/directory'],
+  [
+    'openapi|doorstop|strictdoc|sphinx-needs (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs (default — auto-detect)',
+  ],
+  ['каталог вывода', 'output directory'],
+  [
+    'перезаписывать существующие импортированные документы',
+    'overwrite existing imported documents',
+  ],
+  [
+    'Экспорт требований: reqif|jira (csv — через lint --format csv)',
+    'Export requirements: reqif|jira (csv — via lint --format csv)',
+  ],
+  ['записать в файл вместо stdout', 'write to a file instead of stdout'],
+  ['Создать шаблон требования', 'Create a requirement template'],
+  [
+    'каталог назначения (по умолчанию spec, для --target — по фреймворку)',
+    'destination directory (default spec; by framework for --target)',
+  ],
+  [
+    'имя файла (по умолчанию <type>.md или spec.md для --target)',
+    'file name (default <type>.md or spec.md for --target)',
+  ],
+  ['перезаписать существующий файл', 'overwrite an existing file'],
+  [
+    'speckit|openspec|gost|ears: шаблон под фреймворк/стиль',
+    'speckit|openspec|gost|ears: template for framework/style',
+  ],
+  [
+    'Проверка окружения: Node, конфиг, паки, файлы, MCP-handshake',
+    'Environment check: Node, config, packs, files, MCP handshake',
+  ],
+  ['Список правил', 'List of rules'],
+  // Ошибки и сообщения CLI
+  ['--fail-under должен быть целым числом 0..100', '--fail-under must be an integer 0..100'],
+  ['должен быть целым числом >= 1', 'must be an integer >= 1'],
+  ['исчерпан бюджет времени', 'time budget exhausted'],
+  ['исчерпан бюджет вызовов', 'call budget exhausted'],
+  ['Неизвестный формат', 'Unknown format'],
+  ['ожидается text|json|sarif|html|badge|csv', 'expected text|json|sarif|html|badge|csv'],
+  [
+    'Семантика хоста (host) в CLI недоступна: используйте MCP-инструменты sa_semantic_start/submit в Cursor/OpenCode/вашем клиенте',
+    'Host semantics (host) is unavailable in CLI: use MCP tools sa_semantic_start/submit in Cursor/OpenCode/your client',
+  ],
+  [
+    'Для --semantic agent укажите --agent-command <команда>, например opencode',
+    'For --semantic agent specify --agent-command <command>, e.g. opencode',
+  ],
+  [
+    'Для --semantic direct укажите --model <модель> или env SA_KIT_LLM_MODEL',
+    'For --semantic direct specify --model <model> or env SA_KIT_LLM_MODEL',
+  ],
+  ['Неизвестный режим семантики', 'Unknown semantic mode'],
+  [
+    'ожидается off|direct|agent (host — только через MCP)',
+    'expected off|direct|agent (host is only via MCP)',
+  ],
+  ['Не найдено файлов по указанным путям:', 'No files found for the specified paths:'],
+  [
+    'Не найдено файлов требований: укажите пути или настройте "include" в sa-kit.config.json',
+    'No requirement files found: specify paths or configure "include" in sa-kit.config.json',
+  ],
+  ['sa-kit: предупреждение: по пути', 'sa-kit: warning: no files found for path'],
+  ['ничего не найдено', '(nothing found)'],
+  ['sa-kit: предупреждение: файл превышает лимит', 'sa-kit: warning: file exceeds limit'],
+  ['байт и пропущен:', 'bytes and was skipped:'],
+  ['sa-kit: --fix пропущен', 'sa-kit: --fix skipped'],
+  ['sa-kit: --fix изменил файлов:', 'sa-kit: --fix changed files:'],
+  [
+    'sa-kit: incremental-state: конфиг изменился — состояние сброшено, полный пересчёт',
+    'sa-kit: incremental-state: config changed — state reset, full run',
+  ],
+  [
+    'sa-kit: предупреждение: не удалось прочитать incremental-state',
+    'sa-kit: warning: failed to read incremental-state',
+  ],
+  ['— состояние считается пустым', '— treating state as empty'],
+  ['sa-kit: предупреждение:', 'sa-kit: warning:'],
+  ['не удалось записать incremental-state', 'failed to write incremental-state'],
+  [
+    '--fix-semantic требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера замены применять не к чему',
+    '--fix-semantic requires --semantic direct|agent or semantic.mode direct|agent in config: there is no semantic provider to apply replacements from',
+  ],
+  [
+    '--fix-ai требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера кандидатов правок не получить',
+    '--fix-ai requires --semantic direct|agent or semantic.mode direct|agent in config: there is no semantic provider to get fix candidates from',
+  ],
+  [
+    'sa-kit: --dry-run без --fix-semantic игнорируется',
+    'sa-kit: --dry-run without --fix-semantic is ignored',
+  ],
+  ['бюджет исчерпан', 'budget exhausted'],
+  ['бюджет семантики:', 'semantic budget:'],
+  ['(вызовов:', '(calls:'],
+  ['); пропущено без семантики:', '); skipped without semantics:'],
+  [
+    'sa-kit: --semantic: входной файл не найден для отчёта',
+    'sa-kit: --semantic: input file not found for report',
+  ],
+  ['документ(ов) пропущено', 'document(s) skipped'],
+  ['sa-kit: --fix-semantic обновил', 'sa-kit: --fix-semantic updated'],
+  ['sa-kit: --fix-ai: провайдер не ответил для', 'sa-kit: --fix-ai: provider did not respond for'],
+  ['sa-kit: --fix-ai применил правки в', 'sa-kit: --fix-ai applied fixes in'],
+  ['sa-kit: baseline записан', 'sa-kit: baseline written'],
+  ['записей', 'entries'],
+  ['sa-kit: baseline подавил нарушений:', 'sa-kit: baseline suppressed issues:'],
+  ['sa-kit: baseline не найден:', 'sa-kit: baseline not found:'],
+  ['(создайте через --baseline-update)', '(create it via --baseline-update)'],
+  ['sa-kit: предупреждение: baseline', 'sa-kit: warning: baseline'],
+  ['— отчёт продолжается без baseline', '— report continues without baseline'],
+  ['не удалось записать историю', 'failed to write history'],
+  ['Покрытие:', 'Coverage:'],
+  ['— НЕ ПОКРЫТО —', '— NOT COVERED —'],
+  ['Тесты:', 'Tests:'],
+  ['Неизвестный формат', 'Unknown format'],
+  ['ожидается mermaid|dot|json', 'expected mermaid|dot|json'],
+  ['Неизвестный framework', 'Unknown framework'],
+  ['ожидается pytest|jest', 'expected pytest|jest'],
+  ['Создан ', 'Created '],
+  [
+    'Пропущен (уже существует; перезапись — с --force):',
+    'Skipped (already exists; overwrite with --force):',
+  ],
+  ['generate-tests: сгенерировано файлов:', 'generate-tests: files generated:'],
+  ['пропущено:', 'skipped:'],
+  ['Не читается StrictDoc', 'Cannot read StrictDoc'],
+  ['Не читается needs.json', 'Cannot read needs.json'],
+  ['Не читается OpenAPI', 'Cannot read OpenAPI'],
+  ['import: сгенерировано документов:', 'import: documents generated:'],
+  [
+    'ожидается openapi|doorstop|strictdoc|sphinx-needs',
+    'expected openapi|doorstop|strictdoc|sphinx-needs',
+  ],
+  ['ожидается reqif|jira', 'expected reqif|jira'],
+  ['export: записан', 'export: written'],
+  ['Неизвестный target', 'Unknown target'],
+  ['ожидается speckit|openspec|gost|ears', 'expected speckit|openspec|gost|ears'],
+  ['Неизвестный тип', 'Unknown type'],
+  ['ожидается user-story|use-case|prd', 'expected user-story|use-case|prd'],
+  ['Файл уже существует:', 'File already exists:'],
+  ['(используйте --force)', '(use --force)'],
+  ['Конфиг', 'Config'],
+  ['Rule-паки и кастомные правила', 'Rule packs and custom rules'],
+  ['Правила', 'Rules'],
+  ['Файлы требований', 'Requirement files'],
+  ['defaults (файл не найден)', 'defaults (file not found)'],
+  ['· пресеты:', '· presets:'],
+  ['найдено=', 'found='],
+  ['doctor: конфиг невалиден', 'doctor: config is invalid'],
+  ['исчерпан бюджет времени', 'time budget exhausted'],
+];
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function cliTranslate(text: string, locale: CliLocale): string {
+  if (locale !== 'en') return text;
+  let out = text;
+  // Длинные фразы первыми; пробелы/переносы строки в справке commander
+  // трактуем как разделитель, чтобы фраза находилась и после переноса.
+  const sorted = [...CLI_EN_PHRASES].sort((a, b) => b[0].length - a[0].length);
+  for (const [ru, en] of sorted) {
+    const pattern = ru
+      .split(/\s+/)
+      .map((part) => escapeRegExp(part))
+      .join('\\s+');
+    const re = new RegExp(pattern, 'g');
+    if (re.test(out)) out = out.replace(re, en);
+  }
+  return out;
+}

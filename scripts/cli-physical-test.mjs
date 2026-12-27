@@ -754,6 +754,26 @@ try {
     collLint.status !== 2 && !collLint.stderr.includes('frontmatter'),
     `status=${collLint.status}`,
   );
+  // F-19.2: locale=en — справка, ошибки, doctor, rules без кириллицы
+  const cliEnProj = join(tmp, 'cli-en-proj');
+  mkdirSync(cliEnProj, { recursive: true });
+  writeFileSync(
+    join(cliEnProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], locale: 'en' }),
+    'utf8',
+  );
+  const enOutputs = [
+    await runCli(['--help'], cliEnProj),
+    await runCli(['lint', '--help'], cliEnProj),
+    await runCli(['doctor'], cliEnProj),
+    await runCli(['rules'], cliEnProj),
+    await runCli(['lint', '--format', 'bad'], cliEnProj),
+  ];
+  check(
+    'F-19.2: locale=en — справка/ошибки/doctor/rules без кириллицы',
+    enOutputs.every((r) => !/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`)),
+    `cyr=${enOutputs.map((r, i) => (/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`) ? i : '')).filter((x) => x !== '').join(',')}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

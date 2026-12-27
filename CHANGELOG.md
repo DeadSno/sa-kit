@@ -5,6 +5,12 @@
 
 ## [Unreleased] — 2026-12-27
 
+### Проход 2026-12-27 (4): F-19.2 (CLI EN)
+
+- **F-19.2**: полный EN-перевод CLI-текстов — `src/cli/i18n.ts` (`CLI_EN_PHRASES`, `cliTranslate` с whitespace-независимым поиском для переносов справки), локаль определяется до парсинга по `--config`/конфигу проекта; перевод справки/описаний команд и опций (`configureOutput`), сообщений об ошибках `fail()`, прогресса, `doctor` и `rules`; unit-тест каталога и физический сценарий `cli-physical` (help/lint help/doctor/rules/ошибка формата при `locale: en` без кириллицы). F-19 закрыта полностью.
+
+Проверено: 235 тестов, typecheck/lint/build, corpus gate 100%, физические cli/lsp/action/semantic/mcp-http PASS.
+
 ### Проход 2026-12-27 (3): P2-28, F-23, F-19 (каталог), F-25, F-21.2, F-24.1
 
 - **P2-28**: `validateFindings` дедуплицирует по `ruleId|evidenceQuote|severity|message|replacement`; разные формулировки одного замечания сохраняются, точный дубль учитывается в `dropped`.
