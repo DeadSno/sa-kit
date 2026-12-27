@@ -1,5 +1,6 @@
 import {
   applySemanticReplacements,
+  minimalTextEdit,
   planFixes,
   planQuickFixForDiagnostic,
 } from '../../src/core/fixer/index.js';
@@ -19,6 +20,35 @@ type: user-story
 
 Как пользователь, я хочу входить, чтобы видеть заказы.
 `;
+
+describe('minimalTextEdit (F-07.5)', () => {
+  const apply = (oldText: string, e: ReturnType<typeof minimalTextEdit>): string => {
+    const lines = oldText.split('\n');
+    const before = lines.slice(0, e.startLine);
+    const midLine = lines[e.startLine] ?? '';
+    const endLine = lines[e.endLine] ?? '';
+    const head = e.startLine === e.endLine ? midLine.slice(0, e.startCharacter) : '';
+    const tail =
+      e.startLine === e.endLine ? midLine.slice(e.endCharacter) : endLine.slice(e.endCharacter);
+    const parts = [head + e.newText + tail];
+    return [...before, ...parts, ...lines.slice(e.endLine + 1)].join('\n');
+  };
+
+  it('точечная замена одной строки, вставка в конец и тождественный текст', () => {
+    const old1 = 'a\nb\nc\n';
+    const e1 = minimalTextEdit(old1, 'a\nB\nc\n');
+    expect(apply(old1, e1)).toBe('a\nB\nc\n');
+    expect(e1.startLine).toBe(1);
+
+    const old2 = 'a\nb';
+    const e2 = minimalTextEdit(old2, 'a\nb\nc');
+    expect(apply(old2, e2)).toBe('a\nb\nc');
+
+    const e3 = minimalTextEdit('a\nb\n', 'a\nb\n');
+    expect(apply('a\nb\n', e3)).toBe('a\nb\n');
+    expect(e3.newText).toBe('');
+  });
+});
 
 describe('planFixes (--fix скелеты)', () => {
   it('без frontmatter: создаёт блок с следующим ID и добавляет разделы', () => {

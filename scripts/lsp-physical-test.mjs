@@ -104,10 +104,35 @@ try {
   });
   const actionResp = await waitFor((m) => m.id === actionId, 'codeAction result');
   const newText = actionResp.result?.[0]?.edit?.changes?.[badUri]?.[0]?.newText ?? '';
+  const actionRange = actionResp.result?.[0]?.edit?.changes?.[badUri]?.[0]?.range;
   check(
-    'codeAction: QuickFix добавляет критерии приёмки',
-    newText.includes('## Критерии приёмки'),
-    `title=${actionResp.result?.[0]?.title ?? '(нет)'}`,
+    'codeAction: QuickFix добавляет критерии приёмки минимальной правкой (не весь документ)',
+    newText.includes('## Критерии приёмки') &&
+      actionRange !== undefined &&
+      actionRange.start.line > 0,
+    `title=${actionResp.result?.[0]?.title ?? '(нет)'} range=${JSON.stringify(actionRange)}`,
+  );
+
+  // F-07.1: workspace/symbol по ID требований
+  const wsSymId = request('workspace/symbol', { query: 'US-001' });
+  const wsSymResp = await waitFor((m) => m.id === wsSymId, 'workspace/symbol result');
+  check(
+    'F-07.1: workspace/symbol находит US-001',
+    (wsSymResp.result ?? []).some((s) => s.name === 'US-001'),
+    `symbols=${(wsSymResp.result ?? []).length}`,
+  );
+
+  // F-07.3: completion ID требований
+  const compId = request('textDocument/completion', {
+    textDocument: { uri: badUri },
+    position: { line: 0, character: 0 },
+  });
+  const compResp = await waitFor((m) => m.id === compId, 'completion result');
+  const compItems = Array.isArray(compResp.result) ? compResp.result : compResp.result?.items ?? [];
+  check(
+    'F-07.3: completion предлагает ID US-001',
+    compItems.some((i) => i.label === 'US-001'),
+    `items=${compItems.length}`,
   );
 
   const portfolioPath = join(repoRoot, 'spec', 'examples', 'portfolio', 'US-001-timeslot.md');
@@ -151,6 +176,17 @@ try {
     'hover: карточка требования с названием и статусом',
     hoverValue.includes('US-001') && hoverValue.includes('Выбор временного слота'),
     hoverValue.split('\n')[0] ?? '',
+  );
+
+  // F-07.2: CodeLens «Покрыто тестами: N» на заголовке требования
+  const lensId = request('textDocument/codeLens', {
+    textDocument: { uri: portfolioUri },
+  });
+  const lensResp = await waitFor((m) => m.id === lensId, 'codeLens result');
+  check(
+    'F-07.2: codeLens показывает покрытие тестами на заголовке US-001',
+    (lensResp.result ?? []).some((l) => String(l.command?.title ?? '').includes('Покрыто тестами')),
+    `lenses=${(lensResp.result ?? []).length} titles=${(lensResp.result ?? []).map((l) => l.command?.title).join('|')}`,
   );
 
   const symId = request('textDocument/documentSymbol', {

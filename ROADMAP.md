@@ -85,24 +85,17 @@
 
 ## Деталь: Словари, эвристики и новые правила
 
-### Задача F-06: Новые правила семантики и жизненного цикла
-Источник: `src/core/rules/index.ts` (нет правил измеримости, модальности, статусов, цепочек версий); `status`/`supersedes` сейчас только парсятся как строки (`src/core/parser/index.ts:48-53`).
-- Подзадача F-06.1: Измеримость AC (число + единица измерения).
-- Подзадача F-06.2: RFC-2119 модальность (`должен/should/may`) и её согласованность в документе.
-- Подзадача F-06.3: Статус-машина `draft → approved` и цепочки `version`/`supersedes`.
+### Задача F-06 (остаток): Новые правила семантики и жизненного цикла
+Закрыто: SA-STR-021 (измеримость AC), SA-STR-022 (RFC-2119 слабые модальности), SA-STR-023 (статус-машина + supersedes), реестр/SARIF/тесты (F-06.6 автоматически через RULES).
 - Подзадача F-06.4: Правило «AC без TC» поверх данных tracer.
 - Подзадача F-06.5: Semantic-dedup похожих требований (по эмбеддингам или модели через `SemanticProvider`).
-- Подзадача F-06.6: Реестр новых правил в `listRuleDefinitions()`, SARIF и тестах.
 
 ## Деталь: LSP и редакторские возможности
 
-### Задача F-07: Расширение навигации и редактирования в LSP / VS Code
-Источник: capabilities в `src/lsp/server.ts:215-226` (нет `workspaceSymbolProvider`, `codeLensProvider`, `completionProvider`); `vscode-extension/src/extension.ts:397-400` (rename без `prepareProvider`); обе стороны делают full-document replace (`src/lsp/server.ts:296`, `extension.ts:221`).
-- Подзадача F-07.1: `workspace/symbol` по ID требований.
-- Подзадача F-07.2: Code Lens «Покрыто тестами: N» (данные из tracer) в LSP и расширении.
-- Подзадача F-07.3: Completion ID при ссылке на требование и `prepareRename` в расширении (в LSP уже есть, `server.ts:425`).
+### Задача F-07 (остаток): Расширение навигации и редактирования в LSP / VS Code
+Закрыто: workspace/symbol, completion ID и CodeLens покрытия в LSP, prepareRename в расширении, minimal edits вместо full-document replace в LSP и расширении.
+- Подзадача F-07.2 (часть): Code Lens «Покрыто тестами: N» в расширении VS Code (в LSP готово).
 - Подзадача F-07.4: Diagnostics Explorer (группировка по правилам) и рефакторинг «Extract to new requirement».
-- Подзадача F-07.5: Минимальные правки (minimal edits) вместо замены всего документа.
 
 ### Задача F-08: Semantic review из редактора через host-модель
 Источник: семантика сейчас недоступна в LSP/расширении (только MCP `sa_semantic_start/submit` и CLI `--semantic direct|agent`).
@@ -137,10 +130,9 @@
 
 ## Деталь: Экосистема, локализация и видимость
 
-### Задача F-18: Экосистема rule-паков
-Источник: `src/core/config/index.ts:65-94,156` — только плоский список `packs: string[]`, нет `extends` и workspace-поиска.
+### Задача F-18 (остаток): Экосистема rule-паков
+Закрыто: `extends` в `sa-kit.config.json` (рекурсивный мердж raw-конфигов с детектом циклов, дедуп списков, override скаляров).
 - Подзадача F-18.1: Каталог/реестр паков (публикуемый список + версионирование).
-- Подзадача F-18.2: `extends` в `sa-kit.config.json` (shared configs, разрешение конфликтов ID и правил).
 - Подзадача F-18.3: Поддержка monorepo-workspaces (поиск конфига и корпуса по пакетам).
 
 ### Задача F-19: Мультиязычность и EN-локализация

@@ -7,6 +7,7 @@ import {
   findDeclarationLocations,
   hoverForPosition,
   loadConfig,
+  minimalTextEdit,
   planQuickFixForDiagnostic,
   planRename,
   runStructural,
@@ -285,8 +286,12 @@ async function provideQuickFixes(
     const action = new vscode.CodeAction(plan.title, vscode.CodeActionKind.QuickFix);
     action.diagnostics = [vd];
     const edit = new vscode.WorkspaceEdit();
-    const lastLine = doc.lineAt(doc.lineCount - 1);
-    edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount - 1, lastLine.text.length), plan.newSource);
+    const minimal = minimalTextEdit(source, plan.newSource);
+    edit.replace(
+      doc.uri,
+      new vscode.Range(minimal.startLine, minimal.startCharacter, minimal.endLine, minimal.endCharacter),
+      minimal.newText,
+    );
     action.edit = edit;
     actions.push(action);
   }
@@ -392,6 +397,23 @@ async function provideHover(
   );
 }
 
+function prepareRename(
+  doc: vscode.TextDocument,
+  position: vscode.Position,
+): { range: vscode.Range; placeholder: string } {
+  const found = tokenAtLine(doc.lineAt(position.line).text, position.character);
+  if (!found) throw new Error('SA-Kit: позиция не на ID требования');
+  return {
+    range: new vscode.Range(
+      position.line,
+      found.index,
+      position.line,
+      found.index + found.token.length,
+    ),
+    placeholder: found.token,
+  };
+}
+
 async function provideRenameEdits(
   doc: vscode.TextDocument,
   position: vscode.Position,
@@ -464,7 +486,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerHoverProvider({ language: LANGUAGE_ID, scheme: 'file' }, { provideHover }),
     vscode.languages.registerRenameProvider(
       { language: LANGUAGE_ID, scheme: 'file' },
-      { provideRenameEdits },
+      { provideRenameEdits, prepareRename },
     ),
     vscode.commands.registerCommand('saKit.lintFile', () => {
       const doc = vscode.window.activeTextEditor?.document;

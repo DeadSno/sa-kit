@@ -6,6 +6,9 @@ import {
   type CodeAction,
   CodeActionKind,
   type CodeActionParams,
+  type CodeLens,
+  type CompletionItem,
+  CompletionItemKind,
   createConnection,
   DiagnosticSeverity,
   type DocumentLink,
@@ -15,6 +18,7 @@ import {
   type InitializeParams,
   type Location,
   type Diagnostic as LspDiagnostic,
+  type SymbolInformation,
   SymbolKind,
   TextDocumentSyncKind,
   TextDocuments,
@@ -30,15 +34,18 @@ import {
   findCodeReferences,
   findConfigFile,
   findDeclarationLocations as findDeclarationLocationsCore,
+  HEADING_ID_RE,
   hoverForPosition,
   ID_TOKEN_REGEX,
   loadConfig,
+  minimalTextEdit,
   parseDocument,
   planQuickFixForDiagnostic,
   planRename,
   runStructural,
   type SaKitConfig,
   tokenAtLine,
+  traceRequirements,
 } from '../core/index.js';
 
 export interface LspInput {
@@ -308,6 +315,9 @@ export function createLspServer() {
         foldingRangeProvider: true,
         documentLinkProvider: {},
         renameProvider: { prepareProvider: true },
+        workspaceSymbolProvider: true,
+        completionProvider: { triggerCharacters: ['-'] },
+        codeLensProvider: { resolveProvider: false },
       },
       serverInfo: { name: 'sa-kit-lsp', version: CORE_VERSION },
     };
@@ -386,6 +396,7 @@ export function createLspServer() {
         workspaceInputs: allInputs().map((i) => ({ path: i.path, source: i.source })),
       });
       if (!plan) continue;
+      const edit = minimalTextEdit(source, plan.newSource);
       actions.push({
         title: plan.title,
         kind: CodeActionKind.QuickFix,
@@ -394,8 +405,11 @@ export function createLspServer() {
           changes: {
             [doc.uri]: [
               {
-                range: { start: { line: 0, character: 0 }, end: doc.positionAt(source.length) },
-                newText: plan.newSource,
+                range: {
+                  start: { line: edit.startLine, character: edit.startCharacter },
+                  end: { line: edit.endLine, character: edit.endCharacter },
+                },
+                newText: edit.newText,
               },
             ],
           },
@@ -607,6 +621,85 @@ export function createLspServer() {
       changes[uri] = list;
     }
     return { changes };
+  });
+
+  connection.onWorkspaceSymbol((params): SymbolInformation[] | null => {
+    const query = (params.query ?? '').toLowerCase();
+    const inputs = allInputs();
+    const index = buildRequirementIndex(inputs, buildConfig());
+    const out: SymbolInformation[] = [];
+    for (const info of index.values()) {
+      if (
+        query &&
+        !info.id.toLowerCase().includes(query) &&
+        !(info.title ?? '').toLowerCase().includes(query)
+      )
+        continue;
+      const decl = findDeclarationLocations(inputs, info.id)[0];
+      if (!decl) continue;
+      out.push({
+        name: info.id,
+        kind: SymbolKind.Object,
+        location: decl,
+        containerName: info.title,
+      });
+      if (out.length >= 200) break;
+    }
+    return out.length > 0 ? out : null;
+  });
+
+  connection.onCompletion((): CompletionItem[] | null => {
+    const inputs = allInputs();
+    const index = buildRequirementIndex(inputs, buildConfig());
+    const items: CompletionItem[] = [...index.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((info) => ({
+        label: info.id,
+        kind: CompletionItemKind.Reference,
+        detail: [info.type, info.title].filter(Boolean).join(' — ') || undefined,
+      }));
+    return items.length > 0 ? items : null;
+  });
+
+  let codeLensCache:
+    | { key: string; report: Awaited<ReturnType<typeof traceRequirements>> }
+    | undefined;
+  connection.onCodeLens(async (params): Promise<CodeLens[] | null> => {
+    const doc = documents.get(params.textDocument.uri);
+    if (!doc) return null;
+    const cfg = buildConfig();
+    const inputs = allInputs();
+    const index = buildRequirementIndex(inputs, cfg);
+    const key = `${inputsSignature(inputs)}|${configSignature()}`;
+    if (codeLensCache?.key !== key) {
+      const report = await traceRequirements({
+        rootDir: rootPath,
+        requirementIds: [...index.keys()],
+        exclude: cfg.exclude,
+      });
+      codeLensCache = { key, report };
+    }
+    const refsById = new Map(
+      codeLensCache.report.requirements.map(
+        (r) => [r.id, new Set(r.refs.map((x) => x.testName ?? x.file)).size] as const,
+      ),
+    );
+    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText());
+    const lenses: CodeLens[] = [];
+    for (const heading of parsed.headings) {
+      const m = heading.text.match(HEADING_ID_RE);
+      if (!m?.[0]) continue;
+      const id = baseId(m[0]);
+      if (!index.has(id)) continue;
+      lenses.push({
+        range: {
+          start: { line: heading.line - 1, character: 0 },
+          end: { line: heading.line - 1, character: 0 },
+        },
+        command: { title: `Покрыто тестами: ${refsById.get(id) ?? 0}`, command: 'sa-kit.coverage' },
+      });
+    }
+    return lenses.length > 0 ? lenses : null;
   });
 
   connection.onFoldingRanges((params): FoldingRange[] | null => {

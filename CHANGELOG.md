@@ -5,6 +5,14 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F3 (F-06 частично, F-07 частично, F-18.2)
+
+- **F-06.1–6.3, 6.6**: новые правила SA-STR-021 (измеримость AC), SA-STR-022 (слабые модальности RFC-2119 в нормативных разделах), SA-STR-023 (статус-машина и supersedes-цепочки); автоматически в реестре и SARIF.
+- **F-07**: `workspace/symbol` по ID, completion ID требований, CodeLens «Покрыто тестами: N» (число различных тестов из tracer) в LSP, `prepareRename` в расширении, minimal edits вместо full-document replace в LSP и расширении; физически проверено LSP-тестом (symbol/completion/codeLens/minimal range).
+- **F-18.2**: `extends` в конфиге — рекурсивный мердж с детектом циклов; схема перегенерирована.
+
+Проверено: 162 теста, typecheck/lint/build (включая расширение), все physical-скрипты PASS.
+
 ### Проход F2 (F-05, F-09, F-10, F-12)
 
 - **F-05**: `QualityMetrics` в summary отчёта (completeness/clarity/testability/traceability=n/a в lint/consistency), вывод в text/json, формулы в JSDoc типа.

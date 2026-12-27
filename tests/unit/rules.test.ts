@@ -375,6 +375,71 @@ describe('P2-1: единый источник severity', () => {
   });
 });
 
+describe('F-06: новые правила 021–023', () => {
+  const story = (body: string, fmExtra = ''): string => `---
+id: US-900
+type: user-story
+title: T
+status: draft
+${fmExtra}---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Система отвечает за 2 секунды.
+- AC2: Интерфейс удобный и современный.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('021: AC без числа/единицы диагностируется, с цифрой — нет', () => {
+    const report = runStructural(
+      [{ path: 'a.md', source: story('Система должна работать.') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-021') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('AC2');
+  });
+
+  it('022: слабая модальность в нормативном разделе', () => {
+    const report = runStructural(
+      [{ path: 'a.md', source: story('Система может сохранять черновик.') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-022');
+  });
+
+  it('023: неизвестный статус и superseded без ссылки', () => {
+    const badStatus = runStructural(
+      [{ path: 'a.md', source: story('Текст.').replace('status: draft', 'status: weird') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(badStatus.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-023');
+    const superseded = runStructural(
+      [
+        {
+          path: 'a.md',
+          source: story('Текст.').replace('status: draft', 'status: superseded'),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(
+      superseded.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-023').length,
+    ).toBeGreaterThan(0);
+  });
+});
+
 describe('F-05: метрики качества', () => {
   it('хорошая фикстура: completeness/clarity/testability/consistency заполнены, traceability=null', () => {
     const report = runStructural(

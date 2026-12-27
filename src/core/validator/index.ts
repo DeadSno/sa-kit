@@ -27,7 +27,8 @@ function sortDiagnostics(diags: Diagnostic[]): Diagnostic[] {
   );
 }
 
-const MEASURABLE_AC_RE = /(\d|\bмс\b|\bms\b|секунд|second|%|\brps\b|байт|bytes|минут|minute)/i;
+const MEASURABLE_AC_RE =
+  /(\d|(?<![A-Za-zА-Яа-яЁё0-9])(?:мс|ms|секунд\w*|seconds?|минут\w*|minutes?|байт\w*|bytes?|rps|%)(?![A-Za-zА-Яа-яЁё0-9]))/i;
 
 export function computeQualityMetrics(
   docs: ParsedDocument[],
@@ -57,8 +58,10 @@ export function computeQualityMetrics(
         next ? next.line - 1 : lines.length,
         doc.collectionEndLine ?? lines.length,
       );
+      const stripItem = (item: string): string =>
+        item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
       const items = lines.slice(acHeading.line, end).filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
-      if (items.some((item) => MEASURABLE_AC_RE.test(item))) testableCount++;
+      if (items.some((item) => MEASURABLE_AC_RE.test(stripItem(item)))) testableCount++;
     }
   }
   const n = Math.max(1, docs.length);

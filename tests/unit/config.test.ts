@@ -40,6 +40,40 @@ describe('config', () => {
     }
   });
 
+  it('F-18: extends наследует и мёржит базовый конфиг, цикл отклоняется', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-extends-'));
+    writeFileSync(
+      join(root, 'base.json'),
+      JSON.stringify({
+        include: ['base/**/*.md'],
+        rules: { 'SA-STR-006': 'off' },
+        thresholds: { failUnder: 55 },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./base.json'], include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const { config } = loadConfig(root);
+    expect(config.include).toEqual(['base/**/*.md', 'spec/**/*.md']);
+    expect(config.rules['SA-STR-006']).toBe('off');
+    expect(config.thresholds.failUnder).toBe(55);
+
+    writeFileSync(
+      join(root, 'cycle.json'),
+      JSON.stringify({ extends: ['./sa-kit.config.json'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./cycle.json'] }),
+      'utf8',
+    );
+    expect(() => loadConfig(root)).toThrow(/Цикл extends/);
+  });
+
   it('частичный конфиг дополняется дефолтами', () => {
     const cfg = parseConfig({ semantic: { mode: 'direct', model: 'deepseek-chat' } }, 'x.json');
     expect(cfg.semantic.mode).toBe('direct');

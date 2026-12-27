@@ -99,6 +99,69 @@ export function loadPacksIntoConfig(config: SaKitConfig, baseDir: string): SaKit
   return config;
 }
 
+/** Слияние raw-конфигов для extends (F-18): объекты рекурсивно, списки — конкатенация с дедупом, остальное — override. */
+const CONCAT_ARRAY_KEYS = [
+  'include',
+  'exclude',
+  'extra',
+  'allow',
+  'languages',
+  'presets',
+  'packs',
+  'customRules',
+];
+function mergeRawConfig(base: unknown, overlay: unknown, key?: string): unknown {
+  if (Array.isArray(base) && Array.isArray(overlay)) {
+    if (key && CONCAT_ARRAY_KEYS.includes(key)) {
+      const seen = new Set<string>();
+      const out: unknown[] = [];
+      for (const item of [...base, ...overlay]) {
+        const id = typeof item === 'string' ? item : JSON.stringify(item);
+        if (!seen.has(id)) {
+          seen.add(id);
+          out.push(item);
+        }
+      }
+      return out;
+    }
+    return overlay;
+  }
+  if (isPlainObject(base) && isPlainObject(overlay)) {
+    const out: Record<string, unknown> = { ...base };
+    for (const [k, v] of Object.entries(overlay)) {
+      out[k] = k in out ? mergeRawConfig(out[k], v, k) : v;
+    }
+    return out;
+  }
+  return overlay;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function resolveExtends(raw: unknown, baseDir: string, seen: Set<string>): unknown {
+  if (!isPlainObject(raw) || !Array.isArray(raw.extends)) return raw;
+  let merged: unknown = {};
+  for (const rel of raw.extends.filter((e): e is string => typeof e === 'string')) {
+    const abs = resolve(baseDir, rel);
+    if (seen.has(abs)) throw new Error(`Цикл extends в конфиге: ${abs}`);
+    seen.add(abs);
+    let parentRaw: unknown;
+    try {
+      parentRaw = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
+    } catch (err) {
+      throw new Error(
+        `Не читается extends-конфиг ${abs}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const resolvedParent = resolveExtends(parentRaw, dirname(abs), seen);
+    merged = mergeRawConfig(merged, resolvedParent);
+  }
+  const { extends: _ignored, ...rest } = raw;
+  return mergeRawConfig(merged, rest);
+}
+
 export const SaKitConfigSchema = z.object({
   include: z
     .array(z.string())
@@ -160,6 +223,7 @@ export const SaKitConfigSchema = z.object({
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
   customRules: z.array(CustomRuleSchema).default([]),
   packs: z.array(z.string()).default([]),
+  extends: z.array(z.string()).default([]),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
@@ -294,7 +358,7 @@ export function loadConfig(
       `Cannot read config ${path}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  const parsed = parseConfig(raw, path);
+  const parsed = parseConfig(resolveExtends(raw, dirname(path), new Set([resolve(path)])), path);
   validateCustomRules(parsed.customRules, path);
   const withPacks = loadPacksIntoConfig(parsed, dirname(path));
   const detectedPresets = parsed.presets.length === 0 ? detectPresets(dirname(path)) : [];

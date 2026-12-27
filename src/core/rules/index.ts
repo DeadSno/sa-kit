@@ -675,6 +675,107 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    id: 'SA-STR-021',
+    title: 'Измеримость критериев приёмки (число или единица измерения в AC)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const heading = doc.headings.find((h) =>
+        /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
+      );
+      if (!heading) return [];
+      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
+      const measurableRe = new RegExp(
+        `(\\d|${BOUNDARY_BEFORE}(?:мс|ms|секунд\\w*|seconds?|минут\\w*|minutes?|байт\\w*|bytes?|rps)${BOUNDARY_AFTER})`,
+        'i',
+      );
+      const stripItemPrefix = (item: string): string =>
+        item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
+      return section
+        .split('\n')
+        .filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l))
+        .filter((item) => !measurableRe.test(stripItemPrefix(item)))
+        .map((item) =>
+          diag(
+            'SA-STR-021',
+            `AC без измеримого критерия (нужны число или единица измерения): «${item.trim().slice(0, 60)}»`,
+            heading.range,
+          ),
+        );
+    },
+  },
+  {
+    id: 'SA-STR-022',
+    title: 'RFC-2119 модальность: слабые «может/may» в нормативных разделах',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const out: Diagnostic[] = [];
+      const normativeHeading =
+        /(формулиров|критер|требован|acceptance|requirement|сценари|scenario|постуслов|postcondition)/i;
+      const weakRe = new RegExp(
+        `${BOUNDARY_BEFORE}(может|могут|можно|may|might|can)${BOUNDARY_AFTER}`,
+        'giu',
+      );
+      for (const segment of doc.segments) {
+        const section = [...doc.headings]
+          .filter((h) => h.depth >= 2 && h.line <= segment.range.start.line)
+          .pop();
+        if (section && !normativeHeading.test(section.text)) continue;
+        weakRe.lastIndex = 0;
+        let m = weakRe.exec(segment.text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-022',
+              `Слабая модальность «${m[0]}» в нормативном тексте: для требований нужен «должен/must» (RFC 2119)`,
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          m = weakRe.exec(segment.text);
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'SA-STR-023',
+    title: 'Статус-машина и цепочки supersedes',
+    defaultSeverity: 'warn',
+    check: ({ doc, index }) => {
+      const out: Diagnostic[] = [];
+      const known = ['draft', 'in-review', 'approved', 'deprecated', 'superseded'];
+      const status = doc.frontmatter?.status;
+      if (status && !known.includes(String(status))) {
+        out.push(
+          diag(
+            'SA-STR-023',
+            `Неизвестный статус "${String(status)}": ожидается один из ${known.join(', ')}`,
+            topRange(),
+          ),
+        );
+      }
+      if (status === 'superseded' && !doc.frontmatter?.supersedes) {
+        out.push(
+          diag(
+            'SA-STR-023',
+            'Статус superseded без поля supersedes: укажите заменяющий документ',
+            topRange(),
+          ),
+        );
+      }
+      const supersedes = doc.frontmatter?.supersedes;
+      if (supersedes && !index.has(baseId(String(supersedes)))) {
+        out.push(
+          diag(
+            'SA-STR-023',
+            `Поле supersedes ссылается на отсутствующее требование ${String(supersedes)}`,
+            topRange(),
+          ),
+        );
+      }
+      return out;
+    },
+  },
 ];
 
 export { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from './dictionaries.js';

@@ -299,6 +299,66 @@ export function planFixes(
   });
 }
 
+export interface MinimalTextEdit {
+  startLine: number;
+  startCharacter: number;
+  endLine: number;
+  endCharacter: number;
+  newText: string;
+}
+
+/** Минимальная построчная правка между старым и новым текстом (F-07.5) вместо замены всего документа. */
+export function minimalTextEdit(oldText: string, newText: string): MinimalTextEdit {
+  if (oldText === newText) {
+    return { startLine: 0, startCharacter: 0, endLine: 0, endCharacter: 0, newText: '' };
+  }
+  const oldLines = oldText.split('\n');
+  const newLines = newText.split('\n');
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  )
+    prefix++;
+  let suffix = 0;
+  while (
+    suffix < oldLines.length - prefix &&
+    suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  )
+    suffix++;
+  const oldEndLine = oldLines.length - suffix;
+  const newEndLine = newLines.length - suffix;
+  const inserted = newLines.slice(prefix, newEndLine);
+  if (suffix === 0) {
+    const lastLine = oldLines.length - 1;
+    if (prefix >= oldLines.length) {
+      return {
+        startLine: lastLine,
+        startCharacter: oldLines[lastLine]?.length ?? 0,
+        endLine: lastLine,
+        endCharacter: oldLines[lastLine]?.length ?? 0,
+        newText: `\n${inserted.join('\n')}`,
+      };
+    }
+    return {
+      startLine: prefix,
+      startCharacter: 0,
+      endLine: lastLine,
+      endCharacter: oldLines[lastLine]?.length ?? 0,
+      newText: inserted.join('\n'),
+    };
+  }
+  return {
+    startLine: prefix,
+    startCharacter: 0,
+    endLine: oldEndLine,
+    endCharacter: 0,
+    newText: inserted.length > 0 ? `${inserted.join('\n')}\n` : '',
+  };
+}
+
 export interface QuickFixPlan {
   ruleId: string;
   title: string;

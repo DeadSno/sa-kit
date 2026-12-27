@@ -333,6 +333,13 @@
       "items": {
         "type": "string"
       }
+    },
+    "extends": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
@@ -348,7 +355,8 @@
     "collections",
     "presets",
     "customRules",
-    "packs"
+    "packs",
+    "extends"
   ],
   "additionalProperties": false
 }
