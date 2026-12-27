@@ -56,6 +56,7 @@ import {
   TEMPLATES,
   type TestFramework,
   traceRequirements,
+  translateRuleTitle,
   workspaceFor,
 } from '../core/index.js';
 
@@ -1257,13 +1258,20 @@ program
 program
   .command('rules')
   .description('Список правил')
+  .option('--config <path>', 'путь к sa-kit.config.json (для locale)')
   .option('--format <format>', 'text|json', 'text')
   .action((opts) => {
+    const locale = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig()
+      .locale;
     const all = [
-      ...listRuleDefinitions().map((r) => ({ ...r, layer: 'structural' })),
+      ...listRuleDefinitions().map((r) => ({
+        ...r,
+        title: translateRuleTitle(r.id, r.title, locale),
+        layer: 'structural',
+      })),
       ...SEMANTIC_RULES.map((r) => ({
         id: r.id,
-        title: r.title,
+        title: translateRuleTitle(r.id, r.title, locale),
         defaultSeverity: 'warn',
         layer: 'semantic',
       })),

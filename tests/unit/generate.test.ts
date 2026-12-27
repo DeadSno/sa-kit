@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync as readText, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -190,11 +190,69 @@ describe('AsciiDoc и ReqIF round-trip (F-13)', () => {
   it('ReqIF: экспорт и обратный разбор сохраняют id/title/type', () => {
     const doc = parseDocument('us.md', DOC);
     const xml = formatReqif([doc]);
-    expect(xml).toContain('<SPEC-OBJECT IDENTIFIER="US-001">');
+    expect(xml).toContain('IDENTIFIER="US-001"');
+    expect(xml).toContain('<SPEC-OBJECT-TYPE');
+    expect(xml).toContain('<ATTRIBUTE-DEFINITION-STRING');
+    expect(xml).toContain('<REQ-IF-CONTENT>');
     const back = parseReqif(xml);
     expect(back).toHaveLength(1);
     expect(back[0]).toMatchObject({ id: 'US-001', title: 'Выбор слота', type: 'user-story' });
-    const jira = JSON.parse(formatJira([doc])) as { issues: { key: string }[] };
+    const jira = JSON.parse(formatJira([doc])) as {
+      issues: { key: string; fields: Record<string, unknown> }[];
+    };
     expect(jira.issues[0]?.key).toBe('US-001');
+  });
+});
+
+describe('F-23: ReqIF 1.0 и Jira-экспорт', () => {
+  it('F-23.1: экспорт содержит типы/определения атрибутов/перечисления и round-trip сохраняет поля', () => {
+    const doc = parseDocument(
+      'fr.md',
+      `---\nid: FR-01\ntype: prd\ntitle: "Отчёт <день> & ночь"\nstatus: approved\n---\n\n# Отчёт\n\nСистема должна показывать отчёт за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: Отчёт готов.\n\n## Негативный сценарий\n\nОшибка.\n`,
+    );
+    const xml = formatReqif([doc]);
+    expect(xml).toContain('<THE-HEADER>');
+    expect(xml).toContain('<REQ-IF-HEADER');
+    expect(xml).toContain('<DATATYPE-DEFINITION-STRING');
+    expect(xml).toContain('<DATATYPE-DEFINITION-ENUMERATION');
+    expect(xml).toContain('<SPEC-OBJECT-TYPE');
+    expect(xml).toContain('<ATTRIBUTE-DEFINITION-ENUMERATION');
+    expect(xml).toContain('<ENUM-VALUE');
+    expect(xml).toContain('<SPECIFICATION');
+    const back = parseReqif(xml);
+    expect(back[0]?.id).toBe('FR-01');
+    expect(back[0]?.title).toBe('Отчёт <день> & ночь');
+    expect(back[0]?.type).toBe('prd');
+    expect(back[0]?.status).toBe('approved');
+    expect(back[0]?.description).toContain('Система должна показывать отчёт');
+  });
+
+  it('F-23.2: импорт «чужого» ReqIF с неймспейсами, другим порядком и определений-ссылками', () => {
+    const foreign = readText(join(process.cwd(), 'tests', 'fixtures', 'foreign-reqif.xml'), 'utf8');
+    const items = parseReqif(foreign);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual({
+      id: 'EXT-001',
+      title: 'Заголовок из DOORS',
+      type: '',
+      status: 'Принято',
+      description: 'Чужое описание & детали',
+    });
+  });
+
+  it('F-23.3: Jira-лейблы без бэкслешей/пробелов, статусы sa-kit не пишутся как Jira status', () => {
+    const doc = parseDocument(
+      'spec\\good file.md',
+      `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: approved\n---\n\n# T\n\nТекст.\n`,
+    );
+    const jira = JSON.parse(formatJira([doc])) as {
+      issues: {
+        key: string;
+        fields: { labels: string[]; status?: unknown; saKitStatusLabel?: string };
+      }[];
+    };
+    expect(jira.issues[0]?.fields.labels).toEqual(['sa-kit', 'spec/good-file.md']);
+    expect(jira.issues[0]?.fields.status).toBeUndefined();
+    expect(jira.issues[0]?.fields.saKitStatusLabel).toBe('sa-kit-status-approved');
   });
 });

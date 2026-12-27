@@ -20,6 +20,11 @@
 - [ ] Заявка в каталог MCP-серверов (modelcontextprotocol.io / PulseMCP): имя `sa-kit`, транспорт stdio + Streamable HTTP, tools `sa_*`.
 - [ ] LSP: запись в списке клиентов (Neovim/Helix/Zed конфиги — сниппеты в `docs/INTEGRATION.md`).
 
+## Spec Kit Extensions (F-24)
+
+- [ ] Пакет расширения готов: `spec-kit-extension/` (schema 1.0, команда `speckit.sa-kit.lint`, hook `after_specify`).
+- [ ] Подать заявку в каталог расширений Spec Kit (github/spec-kit extensions catalog).
+
 ## Сайт документации
 
 - [ ] Включить GitHub Pages (Source: GitHub Actions); workflow `pages.yml` деплоит `docs/site/`.

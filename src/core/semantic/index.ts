@@ -116,11 +116,16 @@ export function validateFindings(
       dropped++;
       continue;
     }
-    const key = `${f.ruleId}|${f.evidenceQuote}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const severity: Severity =
       f.severity === 'error' && !opts.allowErrorSeverity ? 'warn' : f.severity;
+    // P2-28: точные дубли (тот же текст/severity/replacement) схлопываются и
+    // учитываются в dropped; разные формулировки по той же цитате сохраняются.
+    const key = `${f.ruleId}|${f.evidenceQuote}|${severity}|${f.message}|${f.replacement ?? ''}`;
+    if (seen.has(key)) {
+      dropped++;
+      continue;
+    }
+    seen.add(key);
     findings.push({
       ruleId: f.ruleId,
       severity,

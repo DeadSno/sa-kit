@@ -95,6 +95,11 @@ npx sa-kit init --target openspec --dir openspec/specs/my-capability
 npx sa-kit lint specs/my-feature --preset speckit
 ```
 
+Готовое расширение Spec Kit (schema 1.0) лежит в каталоге `spec-kit-extension/`:
+команда `speckit.sa-kit.lint` и hook `after_specify` вызывают `sa-kit lint --preset speckit`.
+Локальная установка: `specify extension add --from ./spec-kit-extension`; затем
+`/speckit.sa-kit.lint specs/001-feature`.
+
 ## LSP-клиенты (Neovim, Helix, Zed, …)
 
 Бинарь `sa-kit-lsp` говорит по stdio с любым LSP-клиентом. Примеры минимальных конфигов:

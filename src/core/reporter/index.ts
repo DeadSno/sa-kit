@@ -70,13 +70,158 @@ const EN_PHRASES: [string, string][] = [
   ],
   ['AC без TC: требование', 'AC without TC: requirement'],
   ['Не заполнено обязательное поле frontmatter', 'Required frontmatter field is missing'],
+  ['«Как …, я хочу …»', '"As …, I want …"'],
+  ['«чтобы …» (ценность)', '"so that …" (value)'],
   ['например', 'e.g.'],
   ['ожидается', 'expected'],
 ];
 
+/** Динамические шаблоны сообщений правил (F-19.2a): покрывают все шаблоны SA-STR-*. */
+const EN_PATTERNS: [RegExp, string][] = [
+  [
+    /^ID "(.+)" не соответствует формату для типа "(.+)": ожидается (.+)$/,
+    'ID "$1" does not match the format for type "$2": expected $3',
+  ],
+  [/^Дубликат ID (.+) в воркспейсе$/, 'Duplicate ID $1 in workspace'],
+  [
+    /^Не заполнено обязательное поле frontmatter "(.+)"$/,
+    'Required frontmatter field "$1" is missing',
+  ],
+  [
+    /^Не найдена часть триады истории: «Как …, я хочу …» и «чтобы …» \(ценность\)$/,
+    'Missing user-story triad part: "As …, I want …" and "so that …" (value)',
+  ],
+  [
+    /^Не найдена часть триады истории: «Как …, я хочу …»$/,
+    'Missing user-story triad part: "As …, I want …"',
+  ],
+  [
+    /^Не найдена часть триады истории: «чтобы …» \(ценность\)$/,
+    'Missing user-story triad part: "so that …" (value)',
+  ],
+  [/^Не найдена часть триады истории: (.+)$/, 'Missing user-story triad part: $1'],
+  [
+    /^Слово-туман "(.+)": замените измеримым критерием$/,
+    'Vague word "$1": replace with a measurable criterion',
+  ],
+  [/^Ссылка на отсутствующее требование (.+)$/, 'Reference to a missing requirement $1'],
+  [
+    /^Тип связи (.+) не соответствует для (.+): (.+) → (.+) \(ожидается (.+)\)$/,
+    'Relation type $1 is invalid for $2: $3 → $4 (expected $5)',
+  ],
+  [/^Локальный файл по ссылке не найден: (.+)$/, 'Local file for link not found: $1'],
+  [/^Незавершённая часть документа: маркер (.+)$/, 'Unfinished document part: marker $1'],
+  [
+    /^Frontmatter: YAML frontmatter не парсится: ([\s\S]+)$/,
+    'Frontmatter: YAML frontmatter cannot be parsed: $1',
+  ],
+  [
+    /^Frontmatter: Поле frontmatter "(.+)" должно быть строкой$/,
+    'Frontmatter: field "$1" must be a string',
+  ],
+  [
+    /^Frontmatter: Frontmatter должен быть объектом YAML$/,
+    'Frontmatter: frontmatter must be a YAML object',
+  ],
+  [/^Frontmatter: (.+)$/, 'Frontmatter: $1'],
+  [/^Поле frontmatter "(.+)" должно быть строкой$/, 'Frontmatter field "$1" must be a string'],
+  [/^Frontmatter должен быть объектом YAML$/, 'Frontmatter must be a YAML object'],
+  [/^Неизвестный ID правила в lint\.disable: (.+)$/, 'Unknown rule ID in lint.disable: $1'],
+  [/^Нет заголовка # уровня 1 с названием документа$/, 'No level-1 # heading with document title'],
+  [
+    /^Имя файла "(.+)" не соответствует ID: ожидается (.+)$/,
+    'File name "$1" does not match ID: expected $2',
+  ],
+  [/^Неизвестный тип "(.+)": ожидается один из (.+)$/, 'Unknown type "$1": expected one of $2'],
+  [
+    /^Местоимение «(.+)» в начале предложения: назовите сущность явно$/,
+    'Pronoun "$1" at sentence start: name the entity explicitly',
+  ],
+  [
+    /^Пассивная конструкция «(.+)»: укажите деятеля и действие \(«Система должна …»\)$/,
+    'Passive construction "$1": name the actor and action ("The system shall …")',
+  ],
+  [
+    /^AC без измеримого критерия \(нужны число с единицей или пороговое сравнение\): «([\s\S]*?)»$/,
+    'AC without a measurable criterion (a number with a unit or a threshold comparison is needed): "$1"',
+  ],
+  [
+    /^Слабая модальность «(.+)» в нормативном тексте: для требований нужен «должен\/must» \(RFC 2119\)$/,
+    'Weak modality "$1" in normative text: requirements need "must" (RFC 2119)',
+  ],
+  [
+    /^Неизвестный статус "(.+)": ожидается один из (.+)$/,
+    'Unknown status "$1": expected one of $2',
+  ],
+  [/^Цикл в цепочке supersedes: (.+)$/, 'Cycle in supersedes chain: $1'],
+  [
+    /^Нормативное предложение вне шаблона EARS: используйте «Когда\/Если … система должна …», «Пока …», «Там, где …» или безусловное «Система должна …»: «([\s\S]*?)»$/,
+    'Normative sentence outside EARS template: use "When/If … the system shall …", "While …", "Where …" or ubiquitous "The system shall …": "$1"',
+  ],
+  [
+    /^AC без TC: требование (.+) не покрыто тестами \(sa-kit trace\)$/,
+    'AC without TC: requirement $1 is not covered by tests (sa-kit trace)',
+  ],
+  [
+    /^Возможный дубликат требования (.+) \(сходство (\d+)%\): сведите в одно или разведите формулировки$/,
+    'Possible duplicate of requirement $1 (similarity $2%): merge or differentiate the wording',
+  ],
+  [
+    /^Возможные дубликаты требований: ещё (\d+) совпадений с сходством ≥85% \(показаны первые (\d+)\)$/,
+    'Possible duplicate requirements: $1 more matches with similarity ≥85% (first $2 shown)',
+  ],
+];
+
+/** EN-названия правил для SARIF/CLI при locale=en (F-19.2a). */
+const RULE_TITLE_EN: Record<string, string> = {
+  'SA-STR-001': 'Identifier is required (id field in frontmatter)',
+  'SA-STR-002': 'Identifier does not match the document type format',
+  'SA-STR-003': 'Duplicate identifier in the workspace',
+  'SA-STR-004': 'Required frontmatter fields: type, title, status',
+  'SA-STR-005': 'User-story triad "role → want → value" (RU/EN)',
+  'SA-STR-006': 'Vague words (unverifiable wording, RU/EN dictionaries)',
+  'SA-STR-007': 'Acceptance criteria section is missing',
+  'SA-STR-008': 'Acceptance criteria have no list items',
+  'SA-STR-009': 'Negative scenario / error handling is missing',
+  'SA-STR-010': 'Reference to a missing requirement or invalid relation type',
+  'SA-STR-011': 'Broken local link in Markdown',
+  'SA-STR-012': 'Placeholders TODO/TBD/XXX/FIXME',
+  'SA-STR-013': 'Invalid frontmatter',
+  'SA-STR-014': 'No level-1 heading',
+  'SA-STR-015': 'File name does not follow <ID>.md convention (ids.pathConvention)',
+  'SA-STR-016': 'Unknown type field value',
+  'SA-STR-017': 'Ambiguous "and/or" wording',
+  'SA-STR-018': 'Sentence-initial pronoun without a clear antecedent (normative sections)',
+  'SA-STR-019': 'Passive/bureaucratic constructions without an actor',
+  'SA-STR-020': 'Targetless reference ("see below", "details below")',
+  'SA-STR-021': 'Acceptance criteria measurability (number with unit or threshold comparison)',
+  'SA-STR-022': 'RFC-2119 modality: weak "may" in normative sections',
+  'SA-STR-023': 'Document status and supersedes chains (allowed statuses, missing targets, cycles)',
+  'SA-STR-024': 'AC without TC: requirement is not covered by tests (with trace only)',
+  'SA-STR-025': 'Semantic duplicate requirement in the workspace',
+  'SA-STR-026': 'EARS: normative sentence outside the EARS template (only with ears.enabled)',
+  'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
+  'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
+  'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
+  'SA-SEM-004': 'Incompleteness: boundary conditions and error behaviour are not described',
+  'SA-SEM-005': 'Infeasible or undefined in terms of timeline/resources',
+  'SA-SEM-006': 'Contradiction between documents (different constraints for one entity)',
+};
+
+export function translateRuleTitle(ruleId: string, title: string, locale: 'ru' | 'en'): string {
+  if (locale !== 'en') return title;
+  return RULE_TITLE_EN[ruleId] ?? title;
+}
+
 export function translateMessage(message: string, locale: 'ru' | 'en'): string {
   if (locale !== 'en') return message;
   let out = message;
+  for (const [re, repl] of EN_PATTERNS) {
+    if (re.test(out)) {
+      out = out.replace(re, repl);
+      break;
+    }
+  }
   for (const [ru, en] of EN_PHRASES) out = out.replaceAll(ru, en);
   return out;
 }
@@ -137,8 +282,8 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
     .map((r) => ({
       id: r.id,
       name: r.id.replace(/[^A-Za-z0-9_]/g, '_'),
-      shortDescription: { text: r.title },
-      fullDescription: { text: r.title },
+      shortDescription: { text: translateRuleTitle(r.id, r.title, config?.locale ?? 'ru') },
+      fullDescription: { text: translateRuleTitle(r.id, r.title, config?.locale ?? 'ru') },
       defaultConfiguration: { level: r.defaultSeverity === 'error' ? 'error' : 'warning' },
       helpUri: 'https://github.com/DeadSno/sa-kit#readme',
     }));
@@ -156,13 +301,14 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
       ordinal,
     );
   };
+  const locale = config?.locale ?? 'ru';
   const results = report.files.flatMap((f) =>
     f.diagnostics.map((d) => {
       const uri = uriOf(f.path);
       return {
         ruleId: d.ruleId,
         level: d.severity === 'error' ? 'error' : d.severity === 'warn' ? 'warning' : 'note',
-        message: { text: d.message },
+        message: { text: translateMessage(d.message, locale) },
         partialFingerprints: { 'sa-kit/v2': fingerprintOf(f.path, d.ruleId, d.message) },
         ...(d.suggestion
           ? {
@@ -317,8 +463,22 @@ export function formatCsv(report: Report, locale: 'ru' | 'en' = 'ru'): string {
 
 export function formatReport(report: Report, format: ReportFormat, config?: SaKitConfig): string {
   switch (format) {
-    case 'json':
-      return JSON.stringify(report, null, 2);
+    case 'json': {
+      // F-19.2: при locale=en сообщения переведены и в JSON-выводе.
+      if ((config?.locale ?? 'ru') !== 'en') return JSON.stringify(report, null, 2);
+      const localized = {
+        ...report,
+        notice: report.notice ? translateMessage(report.notice, 'en') : undefined,
+        files: report.files.map((f) => ({
+          ...f,
+          diagnostics: f.diagnostics.map((d) => ({
+            ...d,
+            message: translateMessage(d.message, 'en'),
+          })),
+        })),
+      };
+      return JSON.stringify(localized, null, 2);
+    }
     case 'sarif':
       return JSON.stringify(formatSarif(report, config), null, 2);
     case 'html':

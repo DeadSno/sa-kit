@@ -25,6 +25,35 @@ import {
 const SOURCE = '# T\n\nСистема должна работать быстро и надёжно.\n';
 
 describe('validateFindings', () => {
+  it('P2-28: разные формулировки по той же цитате сохраняются, точный дубль учитывается в dropped', () => {
+    const raw = [
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'Первая формулировка',
+        evidenceQuote: 'работать быстро',
+      },
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'Вторая формулировка',
+        evidenceQuote: 'работать быстро',
+        replacement: 'работать за 2 секунды',
+      },
+      {
+        ruleId: 'SA-SEM-003',
+        severity: 'warn',
+        message: 'Первая формулировка',
+        evidenceQuote: 'работать быстро',
+      },
+    ];
+    const result = validateFindings(raw, SOURCE);
+    expect(result.findings.map((f) => f.message)).toEqual([
+      'Первая формулировка',
+      'Вторая формулировка',
+    ]);
+    expect(result.dropped).toBe(1);
+  });
   it('принимает находку с реальной цитатой, отбрасывает выдуманную', () => {
     const result = validateFindings(
       [

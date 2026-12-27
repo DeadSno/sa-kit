@@ -381,7 +381,9 @@ try {
   check(
     'F-13: export reqif/jira по корпусу',
     reqifRun.status === 0 &&
-      reqifRun.stdout.includes('<SPEC-OBJECT IDENTIFIER="US-001">') &&
+      reqifRun.stdout.includes('<THE-HEADER>') &&
+      reqifRun.stdout.includes('<SPEC-OBJECT-TYPE') &&
+      reqifRun.stdout.includes('IDENTIFIER="US-001"') &&
       jiraJson?.issues?.length === 3,
     `reqif=${reqifRun.status} jiraIssues=${jiraJson?.issues?.length}`,
   );

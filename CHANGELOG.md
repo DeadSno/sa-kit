@@ -5,6 +5,16 @@
 
 ## [Unreleased] — 2026-12-27
 
+### Проход 2026-12-27 (3): P2-28, F-23, F-19 (каталог), F-25, F-21.2, F-24.1
+
+- **P2-28**: `validateFindings` дедуплицирует по `ruleId|evidenceQuote|severity|message|replacement`; разные формулировки одного замечания сохраняются, точный дубль учитывается в `dropped`.
+- **F-23**: ReqIF-экспорт переведён на ReqIF 1.0-совместимую структуру (THE-HEADER/REQ-IF-HEADER, CORE-CONTENT/REQ-IF-CONTENT, DATATYPES со строковым типом и перечислениями типа/статуса, SPEC-TYPES с SPEC-OBJECT-TYPE и ATTRIBUTE-DEFINITION-*, SPEC-OBJECTS с типизированными ATTRIBUTE-VALUE, SPECIFICATIONS); `parseReqif` читает общий ReqIF (неймспейсы, произвольный порядок атрибутов/значений, IDENTIFIER как id, определения через SPEC-TYPES, XHTML-описания без тегов) с фикстурой `tests/fixtures/foreign-reqif.xml`; Jira-экспорт нормализует путь в лейбле (`\`→`/`, пробелы→`-`) и не пишет sa-kit статус как Jira `status` (метка `saKitStatusLabel`).
+- **F-19.2a**: полный EN-каталог сообщений правил (`EN_PATTERNS` + `RULE_TITLE_EN` в `src/core/reporter/index.ts`), перевод сообщений в JSON/SARIF при `locale: en`, EN-названия в `rules`; тест покрытия всех шаблонов без кириллицы. Остаток F-19.2 (CLI-справка/ошибки/doctor) в роадмапе.
+- **F-25 / F-21.2**: корпус `spec/corpus/labeled.jsonl` расширен до 410 кейсов (53 исходных + 357 синтетических с провенансесом, мульти-лейблы, EARS RU/EN, негативные секции); `corpus-eval` измеряет 11 правил (005/006/010/017/018/019/020/021/022/023/026), per-rule гейт P/R ≥90 на production-режиме, поддержаны `expect: []`, `status`/`supersedes`/`acceptance`/`noTriad`/`ears`; production P/R 100%/100% (271 TP). BENCHMARK.md дополнен.
+- **F-24.1**: пакет расширения Spec Kit `spec-kit-extension/` (schema 1.0: `extension.yml`, команда `speckit.sa-kit.lint`, hook `after_specify`, config-шаблон, README), unit-тест валидации манифеста, документация в INTEGRATION/LISTINGS; F-24.2 (заявка в каталог) остаётся внешним действием.
+
+Проверено: 233 теста, typecheck/lint/build (включая расширение), corpus-eval gate PASS (100% production), физические проверки пакета K и репозиторные cli/lsp/action/semantic/mcp-http PASS.
+
 ### Проход 2026-12-27 (2): P2-14, P2-16, P2-17, P2-18, P2-19, P2-20, P2-27, P2-29…P2-33, P1-31, F-01.2, F-21 (частично), F-22
 
 - **P2-31**: сбой записи семантического кэша (`FileCache.set`) больше не роняет lint — ошибка кэша глотается, прогон продолжается без кэша; регрессия `cache.dir` = файл.

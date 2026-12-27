@@ -2,8 +2,10 @@ import {
   DEFAULT_CONFIG,
   formatCsv,
   formatHtml,
+  formatReport,
   formatSarif,
   formatText,
+  translateMessage,
 } from '../../src/core/index.js';
 import type { Report } from '../../src/core/types/index.js';
 
@@ -132,6 +134,80 @@ describe('formatSarif', () => {
     expect(en).toContain('Total:');
     expect(ru).toContain('Нет идентификатора');
     expect(ru).toContain('Итого:');
+  });
+});
+
+describe('F-19.2a: каталог EN-сообщений без кириллицы', () => {
+  it('все шаблоны сообщений правил переводятся без русских фрагментов', () => {
+    const messages = [
+      'Нет идентификатора: заполните поле "id" во frontmatter, например US-042',
+      'ID "US-1" не соответствует формату для типа "prd": ожидается ^FR-\\d+$',
+      'Дубликат ID US-001 в воркспейсе',
+      'Не заполнено обязательное поле frontmatter "title"',
+      'Не найдена часть триады истории: «Как …, я хочу …» и «чтобы …» (ценность)',
+      'Слово-туман "fast": замените измеримым критерием',
+      'Нет заголовка критериев приёмки (например "Критерии приёмки")',
+      'В критериях приёмки нет пунктов списка: добавьте проверяемые пункты AC1, AC2, …',
+      'Не описан негативный сценарий: что происходит при ошибке или недопустимом вводе',
+      'Ссылка на отсутствующее требование US-999',
+      'Тип связи implements не соответствует для US-001: FR → US (ожидается FR|UC)',
+      'Локальный файл по ссылке не найден: missing.md',
+      'Незавершённая часть документа: маркер TODO',
+      'Frontmatter: YAML frontmatter не парсится: bad yaml',
+      'Frontmatter: Поле frontmatter "id" должно быть строкой',
+      'Неизвестный ID правила в lint.disable: SA-STR-999',
+      'Нет заголовка # уровня 1 с названием документа',
+      'Имя файла "a.md" не соответствует ID: ожидается US-001.md',
+      'Неизвестный тип "foo": ожидается один из user-story, use-case, prd, nfr',
+      'Конструкция «и/или» двусмысленна: разведите случаи или укажите точное условие',
+      'Местоимение «It» в начале предложения: назовите сущность явно',
+      'Пассивная конструкция «will be provided»: укажите деятеля и действие («Система должна …»)',
+      'Отсылка без конкретной цели: укажите раздел, документ или требование',
+      'AC без измеримого критерия (нужны число с единицей или пороговое сравнение): «- AC1: quick»',
+      'Слабая модальность «may» в нормативном тексте: для требований нужен «должен/must» (RFC 2119)',
+      'Неизвестный статус "weird": ожидается один из draft, approved',
+      'Статус superseded без поля supersedes: укажите заменяющий документ',
+      'Поле supersedes ссылается на отсутствующее требование US-999',
+      'Цикл в цепочке supersedes: US-001 → US-001',
+      'Нормативное предложение вне шаблона EARS: используйте «Когда/Если … система должна …», «Пока …», «Там, где …» или безусловное «Система должна …»: «The user should log in»',
+      'AC без TC: требование US-001 не покрыто тестами (sa-kit trace)',
+      'Возможный дубликат требования US-002 (сходство 93%): сведите в одно или разведите формулировки',
+      'Возможные дубликаты требований: ещё 3 совпадений с сходством ≥85% (показаны первые 5)',
+    ];
+    for (const m of messages) {
+      const en = translateMessage(m, 'en');
+      expect(en, `не переведено: ${m}`).not.toMatch(/[А-Яа-яЁё]/);
+    }
+  });
+
+  it('locale en переводит сообщения и в JSON- и SARIF-выводах', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.locale = 'en';
+    const report: Report = {
+      schemaVersion: 1,
+      files: [
+        {
+          path: 'a.md',
+          id: null,
+          score: 90,
+          diagnostics: [
+            {
+              ruleId: 'SA-STR-001',
+              severity: 'error',
+              message: 'Нет идентификатора: заполните поле "id" во frontmatter, например US-042',
+              range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+              source: 'structural',
+            },
+          ],
+        },
+      ],
+      summary: { errors: 1, warnings: 0, infos: 0, score: 90 },
+      exitCode: 1,
+    };
+    const json = formatReport(report, 'json', config);
+    expect(json).not.toMatch(/[А-Яа-яЁё]/);
+    const sarif = formatReport(report, 'sarif', config);
+    expect(sarif).not.toMatch(/[А-Яа-яЁё]/);
   });
 });
 

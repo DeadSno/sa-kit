@@ -1,0 +1,38 @@
+schema_version: "1.0"
+
+extension:
+  id: "sa-kit"
+  name: "SA-Kit Requirements Linter"
+  version: "0.0.2"
+  description: "Structural and semantic requirements quality gate powered by sa-kit"
+  author: "Vladislav (DeadSno)"
+  repository: "https://github.com/DeadSno/sa-kit"
+  license: "MIT"
+  homepage: "https://github.com/DeadSno/sa-kit"
+
+requires:
+  speckit_version: ">=0.1.0"
+
+provides:
+  commands:
+    - name: "speckit.sa-kit.lint"
+      file: "commands/lint.md"
+      description: "Run SA-Kit requirements lint on the current Spec Kit feature"
+  config:
+    - name: "sa-kit-config"
+      template: "config/sa-kit-config.template.yml"
+      description: "SA-Kit lint options for Spec Kit (preset/paths)"
+      required: false
+
+hooks:
+  after_specify:
+    command: "speckit.sa-kit.lint"
+    priority: 10
+    optional: true
+    prompt: "Проверить spec.md линтером SA-Kit?"
+    description: "Запустить структурную проверку требований SA-Kit после генерации спецификации"
+
+tags:
+  - requirements
+  - linter
+  - quality-gate

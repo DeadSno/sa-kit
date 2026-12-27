@@ -1,0 +1,4 @@
+# Настройки расширения SA-Kit для Spec Kit
+preset: speckit
+paths: "specs"
+extra_args: ""
