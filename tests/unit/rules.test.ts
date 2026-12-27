@@ -1072,6 +1072,64 @@ status: draft
   });
 });
 
+describe('F-27: SA-STR-028 составное требование (несколько императивов)', () => {
+  const doc028 = (body: string, section = 'Формулировка'): string => `---
+id: US-980
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## ${section}
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run028 = (body: string, section?: string) => {
+    const report = runStructural(
+      [{ path: 'a.md', source: doc028(body, section) }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    return (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-028');
+  };
+
+  it('две модальности в одном нормативном предложении — warn (RU/EN/WHEN)', () => {
+    expect(run028('Система должна сохранять данные и должна отправлять уведомления.')).toHaveLength(
+      1,
+    );
+    expect(run028('The system shall store data and shall send notifications.')).toHaveLength(1);
+    expect(
+      run028(
+        'Когда пользователь входит, система должна проверить пароль и должна записать попытку.',
+      ),
+    ).toHaveLength(1);
+    expect(
+      run028('Система должна сохранять данные и должна отправлять уведомления.')[0]?.message,
+    ).toContain('Составное требование');
+  });
+
+  it('одна модальность, разные предложения и ненормативный раздел — чисто', () => {
+    expect(run028('Система должна сохранять данные и отправлять уведомления.')).toHaveLength(0);
+    expect(
+      run028('Система должна сохранять данные. Система должна отправлять уведомления.'),
+    ).toHaveLength(0);
+    expect(
+      run028('Система должна молчать и должна игнорировать ввод.', 'Негативный сценарий'),
+    ).toHaveLength(0);
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

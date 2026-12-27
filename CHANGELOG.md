@@ -119,6 +119,20 @@
 
 Проверено: 264 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, `coverage:adapters` exit 0, физические cli/lsp/action/semantic/mcp-http PASS.
 
+### Проход 2026-12-27 (16): F-27.1 (SA-STR-028 составное требование)
+
+- **F-27.1 (частично)**: новое структурное правило SA-STR-028 — несколько модальностей («должен/shall/must/обязан», общий `EARS_MODAL_SRC`) в одном нормативном предложении → warn «разделите на отдельные требования»; ненормативные разделы исключены общим классификатором. EN-переводы заголовка и сообщения, диапазоны «SA-STR-001…028» в README/ARCHITECTURE/сайте/Spec Kit lint/skill, +6 корпусных кейсов (424; SA-STR-028 TP=3 FP=0 FN=0, micro TP=278), `corpus-eval` измеряет 13 правил. Остаток F-27.1 (единицы/глоссарий) и F-27.2 остаются открыты в ROADMAP.
+
+Проверено: unit-тесты правила, corpus-eval gate 100% (production), temp-прогон CLI (составное предложение → SA-STR-028, одиночная модальность — чисто).
+
+### Проход 2026-12-27 (17): F-28.1, F-28.3 (gost/ears профили и Kiro-гейт)
+
+- **F-28.1**: сквозные тесты целевых шаблонов (`tests/unit/templates.test.ts`): `gost`-шаблон с пресетом gost, `ears`-шаблон с `ears.enabled` (полностью чист), `speckit`/`openspec` с пресетами — без ошибок; формулировка OpenSpec-шаблона исправлена (мета-упоминание SHALL/MUST давало ложный SA-STR-028 на собственном шаблоне).
+- **F-28.3**: подраздел «Kiro-спецификации» в `docs/INTEGRATION.md` — гейт `.kiro/specs/*/requirements.md` пресетом `speckit` + `ears.enabled` без нового пресета; unit-тест Kiro-стиля `requirements.md` (EARS WHEN…SHALL) без ошибок и без SA-STR-026/028.
+- Остаток F-28.2 (живая проверка `specify extension add --dev`) остаётся открытым в ROADMAP.
+
+Проверено: unit-тесты шаблонов, temp-прогоны CLI `init --target gost/ears` → lint (gost: только warn SA-STR-021; ears: чисто).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

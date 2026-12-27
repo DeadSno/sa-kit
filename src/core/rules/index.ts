@@ -1192,6 +1192,46 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-27.1: составное требование — несколько модальностей (императивов) в одном
+    // нормативном предложении; каждое обязательство должно быть отдельным требованием.
+    id: 'SA-STR-028',
+    title: 'Составное требование: несколько императивов в одном предложении',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const modalGlobalRe = new RegExp(
+        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'gi',
+      );
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = protectEarsDots(segment.text);
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
+          const lead = raw.length - raw.trimStart().length;
+          if (trimmed) {
+            const modals = trimmed.match(modalGlobalRe) ?? [];
+            if (modals.length >= 2) {
+              out.push(
+                diag(
+                  'SA-STR-028',
+                  `Составное требование: несколько модальностей («должен/shall/must») в одном предложении — разделите на отдельные требования: «${trimmed.slice(0, 60)}»`,
+                  locateInSegment(segment, s.index + lead, trimmed.length),
+                ),
+              );
+            }
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {

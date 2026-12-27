@@ -34,7 +34,7 @@ npx -y sa-kit lint specs --preset speckit $ARGUMENTS
 
 ### Step 3: Гейт перед реализацией
 
-Если в выводе есть `error` (`SA-STR-001…027`), не переходи к `/speckit.plan` или
+Если в выводе есть `error` (`SA-STR-001…028`), не переходи к `/speckit.plan` или
 `/speckit.implement`, пока нарушения не исправлены или не зафиксированы через
 `--baseline-update`. Для семантической проверки используйте MCP-инструменты
 `sa_semantic_start`/`sa_semantic_submit` (см. README sa-kit).

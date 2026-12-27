@@ -18,7 +18,7 @@ const items = readFileSync(corpusPath, 'utf8')
   .map((line) => JSON.parse(line));
 
 // F-25.2: per-rule измерение расширено на ключевые правила, поддержанные harness
-// (005/006/010/017/018/019/020/021/022/023/026/027). Мульти-лейблы: expect — строка/массив/null.
+// (005/006/010/017/018/019/020/021/022/023/026/027/028). Мульти-лейблы: expect — строка/массив/null.
 const RULES = [
   'SA-STR-005',
   'SA-STR-006',
@@ -32,6 +32,7 @@ const RULES = [
   'SA-STR-023',
   'SA-STR-026',
   'SA-STR-027',
+  'SA-STR-028',
 ];
 
 function expectedSet(item) {

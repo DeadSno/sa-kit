@@ -105,6 +105,21 @@ npx sa-kit lint specs/my-feature --preset speckit
 Локальная установка: `specify extension add --from ./spec-kit-extension`; затем
 `/speckit.sa-kit.lint specs/001-feature`.
 
+### Kiro-спецификации
+
+Отдельного пресета `kiro` в sa-kit нет (enum пресетов: `zooticket|speckit|openspec|gost`).
+Файлы `.kiro/specs/<name>/requirements.md` (без frontmatter, с EARS-критериями)
+линтуйте пресетом `speckit` (отключает ID/AC-правила под бесfrontmatterный формат)
+и включённым `ears.enabled` для проверки EARS-шаблонов предложений:
+
+```bash
+npx sa-kit lint .kiro/specs/my-feature/requirements.md --preset speckit
+```
+
+```json
+{ "ears": { "enabled": true } }
+```
+
 ## LSP-клиенты (Neovim, Helix, Zed, …)
 
 Бинарь `sa-kit-lsp` говорит по stdio с любым LSP-клиентом. Примеры минимальных конфигов:
