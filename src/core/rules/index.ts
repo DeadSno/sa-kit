@@ -332,7 +332,7 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'SA-STR-005',
-    title: 'Триада истории «роль → хочу → чтобы» (RU/EN)',
+    title: 'Триада истории «роль → хочу → чтобы» (RU/EN/de/fr)',
     defaultSeverity: 'warn',
     types: ['user-story'],
     check: ({ doc }) => {
@@ -351,7 +351,7 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'SA-STR-006',
-    title: 'Слова-туманы (непроверяемые формулировки, словари RU/EN)',
+    title: 'Слова-туманы (непроверяемые формулировки, словари RU/EN/de/fr)',
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const allow = new Set(config.dictionaries.allow.map((w) => w.toLowerCase()));

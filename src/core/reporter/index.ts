@@ -6,7 +6,7 @@ import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
 
 export type ReportFormat = 'text' | 'json' | 'sarif' | 'html' | 'badge' | 'csv';
 
-/** Фразовые замены RU→EN для локализованного вывода (F-19.2); JSON/SARIF сохраняют исходные сообщения. */
+/** Фразовые замены RU→EN для локализованного вывода (F-19.2); при locale=en переводятся все форматы (text/json/sarif/html/csv). */
 const EN_PHRASES: [string, string][] = [
   [
     'Нет идентификатора: заполните поле "id" во frontmatter',
@@ -197,8 +197,8 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-002': 'Identifier does not match the document type format',
   'SA-STR-003': 'Duplicate identifier in the workspace',
   'SA-STR-004': 'Required frontmatter fields: type, title, status',
-  'SA-STR-005': 'User-story triad "role → want → value" (RU/EN)',
-  'SA-STR-006': 'Vague words (unverifiable wording, RU/EN dictionaries)',
+  'SA-STR-005': 'User-story triad "role → want → value" (RU/EN/DE/FR)',
+  'SA-STR-006': 'Vague words (unverifiable wording, RU/EN/DE/FR dictionaries)',
   'SA-STR-007': 'Acceptance criteria section is missing',
   'SA-STR-008': 'Acceptance criteria have no list items',
   'SA-STR-009': 'Negative scenario / error handling is missing',

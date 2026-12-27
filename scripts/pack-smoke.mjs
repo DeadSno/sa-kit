@@ -2,7 +2,7 @@
 /**
  * Pack-smoke: ставит собранный tarball в чистый временный каталог и проверяет
  * установленный bin (lint эталонной фикстуры) и MCP-handshake установленного сервера.
- * Использование: node scripts/pack-smoke.mjs <path-to-sa-kit-0.0.2.tgz | каталог с ним | glob>
+ * Использование: node scripts/pack-smoke.mjs <path-to-sa-kit-0.0.3.tgz | каталог с ним | glob>
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

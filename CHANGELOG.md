@@ -100,6 +100,12 @@
 
 Проверено: 262 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон CLI с `dedupMaxDocs=2` и тремя документами (два с одним ID) → notice «в индексе 3 документов», SA-STR-025 отсутствует.
 
+### Проход 2026-12-27 (13): P2-47 (docs drift)
+
+- **P2-47**: синхронизированы тексты без изменения поведения — заголовки SA-STR-005/006 в RU и EN теперь указывают RU/EN/de/fr; JSDoc `testability` описывает долю измеримых AC-пунктов; комментарий EN-перевода в reporter соответствует фактическому переводу всех форматов при `locale=en`; `docs/ARCHITECTURE.md` честно описывает IO в core; входы `format` в обоих `action.yml` перечисляют `html|badge|csv` (файлы остаются идентичными); `action/README.md` документирует `pull-requests: write` для `comment-on-pr`; `README.en.md` дополнен подмножеством возможностей VS Code-расширения; пример tarball в `scripts/pack-smoke.mjs` обновлён до 0.0.3. JSON-схема и шаблоны не менялись (diff пуст после перегенерации/`sync-templates`).
+
+Проверено: 262 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; `sa-kit rules` показывает заголовки 005/006 с RU/EN/de/fr.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

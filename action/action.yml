@@ -15,7 +15,7 @@ inputs:
     required: false
     default: '0.0.3'
   format:
-    description: Формат отчёта (sarif|text|json)
+    description: Формат отчёта (sarif|text|json|html|badge|csv)
     required: false
     default: 'sarif'
   fail-under:

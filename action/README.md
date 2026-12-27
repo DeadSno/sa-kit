@@ -15,4 +15,12 @@ permissions:
   security-events: write
 ```
 
+Для PR-комментария (`comment-on-pr: 'true'`, нужен формат `sarif`) дополнительно
+требуется доступ на запись комментариев:
+
+```yaml
+permissions:
+  pull-requests: write
+```
+
 Вход `version` по умолчанию `0.0.3` — указывайте версию пакета из npm явно при обновлениях.
