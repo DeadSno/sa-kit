@@ -93,6 +93,13 @@
 
 Проверено: 261 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон `init --target speckit` + `lint --preset speckit` → только SA-STR-009, SA-STR-005 отсутствует (как задокументировано).
 
+### Проход 2026-12-27 (12): P2-49 (dedupMaxDocs считает документы)
+
+- **P2-49**: лимит `thresholds.dedupMaxDocs` и notice в валидаторе теперь считаются по числу документов в индексе (`indexDocCount`: уникальные `ParsedDocument`, виртуальные документы коллекций — по отдельности; документы без ID в дедупликации не участвуют и не считаются), а не по уникальным ID (`index.size`). Та же семантика применена к гейту similar-to-changed в инкрементальном прогоне. Формулировка в `docs/INTEGRATION.md` синхронизирована.
+- Регрессия в `tests/unit/rules.test.ts`: два документа с одним ID + третий документ при лимите 2 → проверка отключена с notice «в индексе 3 документов»; при лимите 3 — включена.
+
+Проверено: 262 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон CLI с `dedupMaxDocs=2` и тремя документами (два с одним ID) → notice «в индексе 3 документов», SA-STR-025 отсутствует.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -176,6 +176,22 @@ export function dedupWordsOf(doc: ParsedDocument): Set<string> {
   return words;
 }
 
+/**
+ * Число документов в индексе воркспейса (P2-49): уникальные ParsedDocument по всем
+ * спискам индекса; виртуальные документы коллекций — отдельные документы, документы
+ * без ID в индекс не попадают и в сравнение дубликатов не участвуют.
+ */
+const INDEX_DOC_COUNT_CACHE = new WeakMap<WorkspaceIndex, number>();
+
+export function indexDocCount(index: WorkspaceIndex): number {
+  const cached = INDEX_DOC_COUNT_CACHE.get(index);
+  if (cached !== undefined) return cached;
+  const unique = new Set<ParsedDocument>();
+  for (const docs of index.values()) for (const d of docs) unique.add(d);
+  INDEX_DOC_COUNT_CACHE.set(index, unique.size);
+  return unique.size;
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -1131,8 +1147,9 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, index, config }) => {
       const ownId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
-      // Лимит — из конфига (P1-27.4); отключение озвучено через report.notice в валидаторе.
-      if (!ownId || index.size > config.thresholds.dedupMaxDocs) return [];
+      // Лимит — из конфига (P1-27.4, P2-49: считаются документы в индексе, не уникальные ID);
+      // отключение озвучено через report.notice в валидаторе.
+      if (!ownId || indexDocCount(index) > config.thresholds.dedupMaxDocs) return [];
       const ownWords = dedupWordsOf(doc);
       if (ownWords.size === 0) return [];
       const seenDocs = new Set<ParsedDocument>();

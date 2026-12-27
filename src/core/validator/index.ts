@@ -1,7 +1,7 @@
 import type { SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
-import { isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
+import { indexDocCount, isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
   Diagnostic,
   FileReport,
@@ -149,9 +149,11 @@ export function runStructural(
   const metrics = computeQualityMetrics(docs, fileReports);
   const { exitCode, ...summary } = summarize(fileReports, config, metrics);
   // Отключение проверки дубликатов по лимиту озвучиваем явно (P1-27.4), а не молча.
+  // P2-49: лимит считается по документам в индексе (виртуальные — отдельно), не по уникальным ID.
+  const indexedDocCount = indexDocCount(index);
   const notice =
-    index.size > config.thresholds.dedupMaxDocs
-      ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${index.size} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
+    indexedDocCount > config.thresholds.dedupMaxDocs
+      ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${indexedDocCount} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
       : undefined;
   return { schemaVersion: 1, ...(notice ? { notice } : {}), files: fileReports, summary, exitCode };
 }

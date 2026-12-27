@@ -123,9 +123,9 @@ export function runIncremental(
     return false;
   };
   const changedDocs = [...changedDocByPath.values()];
-  const declaredCount = new Set(docs.flatMap((d) => collectDeclaredIds(d).map((id) => baseId(id))))
-    .size;
-  const dedupEnabled = declaredCount <= config.thresholds.dedupMaxDocs;
+  // P2-49: как в правиле SA-STR-025 — документы с ID в индексе, не уникальные ID.
+  const indexedDocCount = docs.filter((d) => collectDeclaredIds(d).length > 0).length;
+  const dedupEnabled = indexedDocCount <= config.thresholds.dedupMaxDocs;
   const similarToChanged = (doc: ParsedDocument): boolean => {
     if (!dedupEnabled || changedDocs.length === 0) return false;
     const own = dedupWordsOf(doc);

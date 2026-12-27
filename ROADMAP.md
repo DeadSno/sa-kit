@@ -34,10 +34,6 @@
 Подтверждено по коду: заголовки SA-STR-005/006 пишут «RU/EN», хотя словари/триады RU/EN/de/fr (`src/core/rules/index.ts:319,338`, `src/core/reporter/index.ts:189-190`); JSDoc поля `testability` говорит «доля документов», а код считает долю измеримых AC-пунктов (`src/core/types/index.ts:84`, `src/core/validator/index.ts:37-65,73`); комментарий `src/core/reporter/index.ts:9` утверждает обратное фактическому переводу JSON/SARIF (`:320,475-489`); `docs/ARCHITECTURE.md:7` описывает core как «без IO-форматов», хотя config/workspace/cache/fixer/semantic делают fs/fetch IO; `action.yml:17-19` описывает формат только `sarif|text|json` при поддержке `html|badge|csv` в CLI (`src/cli/index.ts:247-250`); `action/README.md` без нужного `pull-requests: write` для `comment-on-pr`; `README.en.md:79-81` без подмножества возможностей VS Code, описанного в `README.md:80-86`; комментарий-пример в `scripts/pack-smoke.mjs:5` упоминает 0.0.2.
 - Подзадача P2-47.1: синхронно исправить тексты/комментарии (без изменения поведения), перегенерировать при необходимости JSON-схему и проверить `sync-templates`.
 
-### Задача P2-49: Лимит `dedupMaxDocs` считает уникальные ID, а не документы
-Подтверждено по коду: и правило, и notice используют `index.size` (`src/core/rules/index.ts:1135`, `src/core/validator/index.ts:152-155`) — число уникальных ID в индексе, а не число документов; текст notice «в индексе N документов» неточен, документы без ID в лимит не попадают.
-- Подзадача P2-49.1: считать документы (и/или виртуальные документы коллекций) для лимита и notice, синхронизировать формулировки конфига/документации; регрессия на коллекциях и документах без ID.
-
 ---
 
 ## Деталь: GitHub Action, CI и Release

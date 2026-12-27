@@ -867,6 +867,32 @@ ${formulation}
     expect(report.notice).toContain('SA-STR-025 отключена');
     expect(report.notice).toContain('dedupMaxDocs=1');
   });
+
+  it('P2-49: лимит считает документы в индексе, а не уникальные ID; документы без ID не участвуют', () => {
+    const files = [
+      { path: 'a.md', source: dupDoc('US-001') },
+      { path: 'b.md', source: dupDoc('US-001') },
+      { path: 'c.md', source: dupDoc('US-002') },
+      { path: 'plain.md', source: '# Без ID\n\nПросто текст.\n' },
+    ];
+    const limited = structuredClone(DEFAULT_CONFIG);
+    limited.thresholds.dedupMaxDocs = 2;
+    const disabled = runStructural(files, limited);
+    // Документов с ID — 3 (a, b с тем же US-001, c) при уникальных ID = 2: проверка отключена.
+    expect(disabled.notice).toContain('в индексе 3 документов');
+    expect(disabled.files.flatMap((f) => f.diagnostics)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ ruleId: 'SA-STR-025' })]),
+    );
+
+    const allowed = structuredClone(DEFAULT_CONFIG);
+    allowed.thresholds.dedupMaxDocs = 3;
+    const enabled = runStructural(files, allowed);
+    expect(enabled.notice).toBeUndefined();
+    const hits = enabled.files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').map(() => f.path),
+    );
+    expect(hits).toContain('a.md');
+  });
 });
 
 describe('P2-20.1: метрики не теряются на baseline-пути', () => {
