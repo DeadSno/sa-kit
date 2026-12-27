@@ -81,10 +81,11 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # Trusted Publishing (OIDC): NODE_AUTH_TOKEN не задаём — setup-node с
+      # registry-url + permissions.id-token: write обменивают OIDC-токен GitHub
+      # на доступ к npm; секрет NPM_TOKEN больше не нужен.
       - name: Publish with provenance
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Собрать и опубликовать VSIX (если задан VSCE_PAT)
         working-directory: vscode-extension
         env:
