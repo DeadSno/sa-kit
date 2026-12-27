@@ -60,7 +60,10 @@ const script = block.join('\n');
 
 const bash =
   process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : 'bash';
-if (!existsSync(bash) && process.platform !== 'win32') {
+// existsSync('bash') искал бы файл ./bash в cwd и на Linux всегда давал false
+// («нет bash» при живом /usr/bin/bash) — пробуем настоящий запуск через PATH.
+const bashProbe = spawnSync(bash, ['--version'], { encoding: 'utf8' });
+if (bashProbe.error || bashProbe.status !== 0) {
   console.error('action-physical-test: нет bash');
   process.exit(2);
 }
