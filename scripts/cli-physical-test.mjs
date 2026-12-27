@@ -816,6 +816,27 @@ try {
     enOutputs.every((r) => !/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`)),
     `cyr=${enOutputs.map((r, i) => (/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`) ? i : '')).filter((x) => x !== '').join(',')}`,
   );
+  // P2-40: notice отключения SA-STR-025 при locale=en без кириллицы в JSON и stderr
+  const noticeProj = join(tmp, 'en-notice-proj');
+  mkdirSync(noticeProj, { recursive: true });
+  const noticeDoc =
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+  writeFileSync(join(noticeProj, 'a.md'), noticeDoc, 'utf8');
+  writeFileSync(join(noticeProj, 'b.md'), noticeDoc.replace('US-001', 'US-002'), 'utf8');
+  writeFileSync(
+    join(noticeProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['*.md'], locale: 'en', thresholds: { failUnder: 70, dedupMaxDocs: 1 } }),
+    'utf8',
+  );
+  const noticeRun = await runCli(['lint', '--format', 'json'], noticeProj);
+  const noticeJson = JSON.parse(noticeRun.stdout);
+  check(
+    'P2-40: locale=en переводит report.notice (SA-STR-025) и stderr без кириллицы',
+    typeof noticeJson.notice === 'string' &&
+      noticeJson.notice.includes('Duplicate check SA-STR-025 disabled') &&
+      !/[А-Яа-яЁё]/.test(`${noticeRun.stdout}\n${noticeRun.stderr}`),
+    `notice=${noticeJson.notice ?? '(нет)'} stderr=${noticeRun.stderr.trim()}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

@@ -43,6 +43,15 @@
 
 Проверено: 251 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон `dist/cli/index.js export --format reqif`: обе ссылки присутствуют, round-trip через `parseReqif` сохраняет `id/title/type/status/description`.
 
+### Проход 2026-12-27 (6): P2-37…P2-40 (документация, сайт, бенчмарк, EN-notice)
+
+- **P2-37**: все сниппеты MCP в `docs/INTEGRATION.md` заменены с несуществующего пакета `npx -y sa-kit-mcp` на `npx -y --package sa-kit sa-kit-mcp` (bin внутри пакета `sa-kit`); добавлено пояснение про запуск `node dist/mcp/server.js` из исходников/каталога репозитория.
+- **P2-38**: ссылки `docs/site/index.html` переведены на абсолютные GitHub-URL (README RU/EN, docs, `assets/demo.svg`), устранены 404 на GitHub Pages.
+- **P2-39**: `docs/BENCHMARK.md` обновлён до 0.0.3 и HEAD `sa-portfolio 9777663` (19 файлов/3 ошибки/74 предупреждения/score 87; фикстуры 8/0/12/96), исправлены «`ode scripts`» и управляющий символ `\x1b` в `expect`, обновлены инкрементальные цифры, добавлена оговорка о независимости корпуса (P2-36.1).
+- **P2-40**: EN-перевод `report.notice` и budget-notice в `src/core/reporter/index.ts` и `src/cli/i18n.ts`; регрессии unit (`tests/unit/reporter.test.ts`) и физический сценарий `cli-physical-test.mjs`.
+
+Проверено: 252 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон из чистого каталога `npx -y --package sa-kit@0.0.3 sa-kit-mcp` → initialize + `tools/list` (12 инструментов); все 7 `href`/`src` сайта HTTP 200; `locale=en` + `dedupMaxDocs=1` → notice и stderr без кириллицы.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

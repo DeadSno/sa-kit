@@ -1,7 +1,10 @@
 # Подключение SA-Kit к AI-клиентам
 
-Общее: MCP-сервер запускается как `sa-kit-mcp` (stdio). После публикации в npm —
-`npx -y sa-kit-mcp`; из исходников — `node dist/mcp/server.js`.
+Общее: MCP-сервер запускается как bin `sa-kit-mcp` внутри пакета `sa-kit` (stdio).
+После публикации в npm — `npx -y --package sa-kit sa-kit-mcp` (отдельного пакета
+`sa-kit-mcp` в npm нет); из исходников и из каталога самого репозитория `sa-kit` —
+`node dist/mcp/server.js` (в каталоге с локальным `package.json` с именем `sa-kit`
+`npm exec` может не резолвить внешний bin).
 
 ### HTTP-транспорт MCP
 
@@ -23,7 +26,7 @@ Host/Origin-валидация транспорта защищает тольк�
 ```json
 {
   "mcp": {
-    "sa-kit": { "type": "local", "command": ["npx", "-y", "sa-kit-mcp"], "enabled": true }
+    "sa-kit": { "type": "local", "command": ["npx", "-y", "--package", "sa-kit", "sa-kit-mcp"], "enabled": true }
   }
 }
 ```
@@ -31,7 +34,7 @@ Host/Origin-валидация транспорта защищает тольк�
 ## Cursor (`.cursor/mcp.json`)
 
 ```json
-{ "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "sa-kit-mcp"] } } }
+{ "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "--package", "sa-kit", "sa-kit-mcp"] } } }
 ```
 
 Рекомендуемое правило `.cursor/rules/sa-kit.mdc`:
@@ -45,7 +48,7 @@ Host/Origin-валидация транспорта защищает тольк�
 ## Claude Desktop / DeepSeek-harness / любой MCP-клиент
 
 ```json
-{ "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "sa-kit-mcp"] } } }
+{ "mcpServers": { "sa-kit": { "command": "npx", "args": ["-y", "--package", "sa-kit", "sa-kit-mcp"] } } }
 ```
 
 ## Пакетная семантика хоста (MCP)

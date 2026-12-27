@@ -74,6 +74,8 @@ const EN_PHRASES: [string, string][] = [
   ['«чтобы …» (ценность)', '"so that …" (value)'],
   ['например', 'e.g.'],
   ['ожидается', 'expected'],
+  ['исчерпан бюджет времени', 'time budget exhausted'],
+  ['исчерпан бюджет вызовов', 'call budget exhausted'],
 ];
 
 /** Динамические шаблоны сообщений правил (F-19.2a): покрывают все шаблоны SA-STR-*. */
@@ -177,6 +179,15 @@ const EN_PATTERNS: [RegExp, string][] = [
   [
     /^Возможные дубликаты требований: ещё (\d+) совпадений с сходством ≥85% \(показаны первые (\d+)\)$/,
     'Possible duplicate requirements: $1 more matches with similarity ≥85% (first $2 shown)',
+  ],
+  // P2-40: notice уровня прогона тоже переводится при locale=en.
+  [
+    /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
+    'Duplicate check SA-STR-025 disabled: index has $1 documents, limit thresholds.dedupMaxDocs=$2',
+  ],
+  [
+    /^бюджет семантики: ([^()]+) \(вызовов: (\d+)\); пропущено без семантики: (\d+)$/,
+    'Semantic budget: $1 (calls: $2); skipped without semantics: $3',
   ],
 ];
 

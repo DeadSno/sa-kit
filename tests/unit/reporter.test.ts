@@ -258,6 +258,30 @@ describe('formatCsv / formatHtml (P2-22)', () => {
     expect(formatCsv(reportWith('обычное сообщение'))).toContain(',обычное сообщение');
   });
 
+  it('P2-40: notice уровня прогона переводится при locale=en', () => {
+    const report: Report = {
+      schemaVersion: 1,
+      notice:
+        'Проверка дубликатов SA-STR-025 отключена: в индексе 501 документов, лимит thresholds.dedupMaxDocs=500',
+      files: [],
+      summary: { errors: 0, warnings: 0, infos: 0, score: 100 },
+      exitCode: 0,
+    };
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.locale = 'en';
+    const json = formatReport(report, 'json', cfg);
+    expect(json).toContain(
+      'Duplicate check SA-STR-025 disabled: index has 501 documents, limit thresholds.dedupMaxDocs=500',
+    );
+    expect(json).not.toMatch(/[А-Яа-яЁё]/);
+    expect(
+      translateMessage(
+        'бюджет семантики: исчерпан бюджет времени (вызовов: 3); пропущено без семантики: 2',
+        'en',
+      ),
+    ).toBe('Semantic budget: time budget exhausted (calls: 3); skipped without semantics: 2');
+  });
+
   it('HTML: lang, заголовок и шапка по локали отчёта', () => {
     const en = formatHtml(reportWith('x'), 'en');
     expect(en).toContain('<html lang="en">');
