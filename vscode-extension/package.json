@@ -90,7 +90,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "fast-glob": "^3.3.2",
     "remark": "^15.0.1",
     "remark-frontmatter": "^5.0.0",
