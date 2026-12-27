@@ -26,6 +26,7 @@ export const CODE_EXTENSIONS = new Set([
   '.h',
   '.hpp',
   '.swift',
+  '.feature',
 ]);
 
 const MAX_FILE_BYTES = 1_000_000;
@@ -110,6 +111,8 @@ function detectTestName(line: string, ext: string, state: ScanState): string | u
   if (line.trim() !== '') state.indent = indent;
 
   if (ext === '.py') {
+    // pytest: маркер требования перед тестом не создаёт имя теста сам,
+    // покрытие даст строка маркера (файл), тело — имя следующей функции.
     const m = line.match(/^\s*(?:async\s+)?def\s+(test_\w+)\s*\(/);
     if (m?.[1]) {
       state.currentTest = m[1];
@@ -117,14 +120,50 @@ function detectTestName(line: string, ext: string, state: ScanState): string | u
     }
   } else if (['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) {
     const m = line.match(
-      /\b(?:test|it)(?:\.skip|\.only|\.todo)?(?:\.each\s*\(\s*\[?[\s\S]*?\]?\s*\))?\s*\(\s*(['"`])((?:(?!\1).){1,120})\1/,
+      /\b(?:test|it|describe)(?:\.skip|\.only|\.todo)?(?:\.each\s*\(\s*\[?[\s\S]*?\]?\s*\))?\s*\(\s*(['"`])((?:(?!\1).){1,120})\1/,
     );
     if (m?.[2]) {
       state.currentTest = m[2];
       state.indent = indent;
     }
+  } else if (ext === '.feature') {
+    const m = line.match(/^\s*(?:Scenario(?: Outline)?|Сценарий):\s*(.+)$/);
+    if (m?.[1]) {
+      state.currentTest = m[1].trim();
+      state.indent = indent;
+    }
+  } else if (ext === '.rs') {
+    if (line.includes('#[test]') || line.includes('#[tokio::test]')) state.pendingAnnotation = true;
+    const m = line.match(/^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)\s*\(/);
+    if (m?.[1] && state.pendingAnnotation) {
+      state.currentTest = m[1];
+      state.indent = indent;
+    }
+    if (m) state.pendingAnnotation = false;
+  } else if (ext === '.kt' || ext === '.kts') {
+    if (line.includes('@Test')) state.pendingAnnotation = true;
+    const m = line.match(/^\s*(?:public\s+)?(?:override\s+)?fun\s+`?([\w ]+)`?\s*\(/);
+    if (m?.[1] && (state.pendingAnnotation || m[1].startsWith('test'))) {
+      state.currentTest = m[1].trim();
+      state.indent = indent;
+    }
+    if (m) state.pendingAnnotation = false;
+  } else if (ext === '.php') {
+    if (/@test\b/.test(line)) state.pendingAnnotation = true;
+    const m = line.match(/^\s*(?:public\s+)?(?:static\s+)?function\s+(test\w+)\s*\(/);
+    if (m?.[1] && (state.pendingAnnotation || m[1].startsWith('test'))) {
+      state.currentTest = m[1];
+      state.indent = indent;
+    }
+    if (m) state.pendingAnnotation = false;
   } else if (ext === '.java' || ext === '.cs') {
-    if (line.includes('@Test') || line.includes('[Test')) state.pendingAnnotation = true;
+    if (
+      line.includes('@Test') ||
+      line.includes('[Test') ||
+      line.includes('[Fact') ||
+      line.includes('[Theory')
+    )
+      state.pendingAnnotation = true;
     const m = line.match(/^\s*(?:public\s+)?(?:static\s+)?void\s+(\w+)\s*\(/);
     if (m?.[1] && (state.pendingAnnotation || m[1].startsWith('test'))) {
       state.currentTest = m[1];

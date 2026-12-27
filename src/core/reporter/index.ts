@@ -28,6 +28,12 @@ export function formatText(report: Report): string {
     }
   }
   const s = report.summary;
+  if (s.metrics) {
+    const m = s.metrics;
+    lines.push(
+      `Метрики: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
+    );
+  }
   lines.push(
     `\nИтого: errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}`,
   );

@@ -1,0 +1,92 @@
+export interface ImportedDoc {
+  file: string;
+  content: string;
+}
+
+const METHOD_ORDER = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head'] as const;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function yamlTitle(title: string): string {
+  return /[:#"'\n]/.test(title) || title.trim() !== title ? JSON.stringify(title) : title;
+}
+
+function domainOf(path: string): string {
+  const first = path.split('/').filter(Boolean)[0] ?? 'api';
+  const letters = first.replace(/[^A-Za-z]/g, '').toUpperCase();
+  return (letters.slice(0, 3) || 'API').padEnd(2, 'X').slice(0, 4);
+}
+
+/** Импорт OpenAPI 3.x: каждая операция — use-case с AC по 2xx и негативом по ошибкам. */
+export function importOpenApi(spec: unknown): ImportedDoc[] {
+  if (!isRecord(spec) || !isRecord(spec.paths)) {
+    throw new Error('Не OpenAPI-документ: отсутствует объект paths');
+  }
+  const counters = new Map<string, number>();
+  const out: ImportedDoc[] = [];
+  for (const path of Object.keys(spec.paths).sort()) {
+    const item = spec.paths[path];
+    if (!isRecord(item)) continue;
+    for (const method of METHOD_ORDER) {
+      const op = item[method];
+      if (!isRecord(op)) continue;
+      const domain = domainOf(path);
+      const n = (counters.get(domain) ?? 0) + 1;
+      counters.set(domain, n);
+      const id = `UC-${domain}-${String(n).padStart(2, '0')}`;
+      const methodUpper = method.toUpperCase();
+      const title =
+        (typeof op.summary === 'string' && op.summary) ||
+        (typeof op.operationId === 'string' && op.operationId) ||
+        `${methodUpper} ${path}`;
+      const responses = isRecord(op.responses) ? op.responses : {};
+      const codes = Object.keys(responses).sort();
+      const positive = codes.filter((c) => /^2\d\d$/.test(c) || c === 'default');
+      const negative = codes.filter((c) => /^[45]\d\d$/.test(c));
+      const describe = (code: string): string => {
+        const r = responses[code];
+        const desc = isRecord(r) && typeof r.description === 'string' ? r.description : '';
+        return `${methodUpper} ${path} возвращает код ${code}${desc ? ` (${desc})` : ''}`;
+      };
+      const acItems =
+        positive.length > 0
+          ? positive.map((c, i) => `- AC${i + 1}: ${describe(c)}`)
+          : [`- AC1: ${methodUpper} ${path} выполняется успешно (HTTP 2xx)`];
+      const negItems =
+        negative.length > 0
+          ? negative.map((c, i) => `- ACneg${i + 1}: ${describe(c)}`)
+          : ['Опишите поведение при недопустимом вводе или ошибке обращения.'];
+      const description =
+        typeof op.description === 'string' && op.description
+          ? op.description
+          : `Основной поток: ${methodUpper} ${path}.`;
+      out.push({
+        file: `${id}.md`,
+        content: [
+          '---',
+          `id: ${id}`,
+          'type: use-case',
+          `title: ${yamlTitle(title)}`,
+          'status: draft',
+          '---',
+          '',
+          `# ${title}`,
+          '',
+          description,
+          '',
+          '## Критерии приёмки',
+          '',
+          ...acItems,
+          '',
+          '## Негативный сценарий',
+          '',
+          ...negItems,
+          '',
+        ].join('\n'),
+      });
+    }
+  }
+  return out;
+}

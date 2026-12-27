@@ -5,6 +5,15 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F2 (F-05, F-09, F-10, F-12)
+
+- **F-05**: `QualityMetrics` в summary отчёта (completeness/clarity/testability/traceability=n/a в lint/consistency), вывод в text/json, формулы в JSDoc типа.
+- **F-09**: адаптеры трейсера — pytest-маркеры, Jest `describe`, Rust `#[test]`, Kotlin `@Test`, PHPUnit `@test`, Cucumber `.feature`, C# `[Fact]/[Theory]`.
+- **F-10**: `sa-kit generate-tests --framework pytest|jest` генерирует позитивные/негативные шаблоны с трассируемыми ID; `trace` сразу видит покрытие.
+- **F-12**: `sa-kit import openapi.yaml --output spec/` создаёт use-case документы (2xx → AC, ошибки → негативный сценарий), проходящие lint без ошибок.
+
+Проверено: 157 unit/integration тестов, физический `cli-physical-test` (generate+trace 100%, import+lint score 100), остальные physical-скрипты.
+
 ### Проход F1 (F-03, F-04, F-11, F-16)
 
 - **F-04**: SA-STR-010 различает отсутствующие требования и неверный тип связи

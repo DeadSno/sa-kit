@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import fg from 'fast-glob';
+import { parse as parseYaml } from 'yaml';
 import {
   applyBaseline,
   applySaKitPreset,
@@ -21,6 +22,8 @@ import {
   formatGraph,
   formatReport,
   type GraphFormat,
+  generateTests,
+  importOpenApi,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -38,6 +41,7 @@ import {
   splitCollection,
   TARGET_TEMPLATES,
   TEMPLATES,
+  type TestFramework,
   traceRequirements,
 } from '../core/index.js';
 
@@ -452,6 +456,81 @@ program
         return [doc];
       });
       console.log(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('generate-tests')
+  .description('Сгенерировать шаблоны тест-кейсов из критериев приёмки')
+  .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--framework <name>', 'pytest|jest', 'pytest')
+  .option('--out <dir>', 'каталог вывода сгенерированных файлов', 'generated-tests')
+  .option(
+    '--preset <name>',
+    'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
+    (v: string, prev: string[]) => [...prev, v],
+    [] as string[],
+  )
+  .action((paths: string[], opts) => {
+    try {
+      const framework = opts.framework as string;
+      if (framework !== 'pytest' && framework !== 'jest') {
+        fail(`Неизвестный framework "${framework}": ожидается pytest|jest`);
+        return;
+      }
+      const cwd = process.cwd();
+      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      for (const preset of (opts.preset as string[]) ?? [])
+        config = applySaKitPreset(config, preset);
+      if (opts.collections) config.collections.enabled = true;
+      const files = collectFiles(paths, config, cwd);
+      const docs = readInputs(files, cwd).flatMap((f) => {
+        const doc = parseDocument(f.path, f.source);
+        if (config.collections.enabled && !doc.frontmatter?.id) {
+          const parts = splitCollection(doc);
+          if (parts.length > 0) return parts;
+        }
+        return [doc];
+      });
+      const generated = generateTests(docs, framework as TestFramework);
+      const outDir = resolve(cwd, opts.out as string);
+      mkdirSync(outDir, { recursive: true });
+      for (const file of generated) {
+        writeFileSync(join(outDir, file.file), file.content, 'utf8');
+        console.log(`Создан ${join(outDir, file.file)}`);
+      }
+      console.log(`generate-tests: сгенерировано файлов: ${generated.length}`);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('import')
+  .description('Импортировать OpenAPI в документы прецедентов (use-case)')
+  .argument('<file>', 'path к openapi.yaml|openapi.json')
+  .option('--output <dir>', 'каталог вывода', 'spec')
+  .action((file: string, opts) => {
+    try {
+      const abs = resolve(process.cwd(), file);
+      let spec: unknown;
+      try {
+        spec = parseYaml(readFileSync(abs, 'utf8')) as unknown;
+      } catch (err) {
+        fail(`Не читается OpenAPI ${file}: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+      const docs = importOpenApi(spec);
+      const outDir = resolve(process.cwd(), opts.output as string);
+      mkdirSync(outDir, { recursive: true });
+      for (const doc of docs) {
+        writeFileSync(join(outDir, doc.file), doc.content, 'utf8');
+        console.log(`Создан ${join(outDir, doc.file)}`);
+      }
+      console.log(`import: сгенерировано документов: ${docs.length}`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

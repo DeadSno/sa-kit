@@ -77,10 +77,32 @@ export interface FileReport {
   diagnostics: Diagnostic[];
 }
 
+/**
+ * Метрики качества требований (F-05), шкала 0–100:
+ * completeness — доля заполненных обязательных полей (id/type/title/status);
+ * clarity — 100 минус 2 балла за каждое слово-туман (SA-STR-006), среднее по документам;
+ * testability — доля документов с хотя бы одним измеримым AC (цифра/единица);
+ * traceability — покрытие тестами из tracer (в lint-отчёте null, заполняется в trace);
+ * consistency — доля документов без ошибок.
+ */
+export interface QualityMetrics {
+  completeness: number;
+  clarity: number;
+  testability: number;
+  traceability: number | null;
+  consistency: number;
+}
+
 export interface Report {
   schemaVersion: 1;
   files: FileReport[];
-  summary: { errors: number; warnings: number; infos: number; score: number };
+  summary: {
+    errors: number;
+    warnings: number;
+    infos: number;
+    score: number;
+    metrics?: QualityMetrics;
+  };
   exitCode: 0 | 1;
 }
 

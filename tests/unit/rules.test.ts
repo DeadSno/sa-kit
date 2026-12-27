@@ -375,6 +375,34 @@ describe('P2-1: единый источник severity', () => {
   });
 });
 
+describe('F-05: метрики качества', () => {
+  it('хорошая фикстура: completeness/clarity/testability/consistency заполнены, traceability=null', () => {
+    const report = runStructural(
+      [{ path: 'good/auth-login.md', source: fixture('good/auth-login.md') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.metrics).toEqual({
+      completeness: 100,
+      clarity: 100,
+      testability: 100,
+      traceability: null,
+      consistency: 100,
+    });
+  });
+
+  it('плохая фикстура: completeness и clarity ниже 100', () => {
+    const report = runStructural(
+      [{ path: 'bad/auth-login.md', source: fixture('bad/auth-login.md') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const m = report.summary.metrics;
+    expect(m).toBeDefined();
+    expect(m?.completeness).toBeLessThan(100);
+    expect(m?.clarity).toBeLessThan(100);
+    expect(m?.consistency).toBeLessThan(100);
+  });
+});
+
 describe('scoring', () => {
   it('штрафы error=10 warn=3 info=1, пол 0', () => {
     const mk = (severity: 'error' | 'warn' | 'info') => ({

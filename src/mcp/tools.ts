@@ -8,6 +8,7 @@ import {
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
   buildWorkspaceIndex,
+  computeQualityMetrics,
   configToJsonSchema,
   createBaseline,
   diagnosticsFromFindings,
@@ -159,10 +160,14 @@ function lintAgainstWorkspace(root: string, config: SaKitConfig, target: DocInpu
         const base = f.path.split('#')[0] ?? f.path;
         return base === target.path || base === targetKey;
       });
+  const targetDocs = inputs
+    .filter((i) => files.some((f) => (f.path.split('#')[0] ?? f.path) === i.path))
+    .map((i) => parseDocument(i.path, i.source));
   return {
     ...report,
     files,
     summary: {
+      metrics: computeQualityMetrics(targetDocs, files),
       errors: files.reduce(
         (s, f) => s + f.diagnostics.filter((d) => d.severity === 'error').length,
         0,

@@ -2,7 +2,14 @@ import type { SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { runStructuralRules } from '../rules/index.js';
-import type { Diagnostic, FileReport, ParsedDocument, Report, Severity } from '../types/index.js';
+import type {
+  Diagnostic,
+  FileReport,
+  ParsedDocument,
+  QualityMetrics,
+  Report,
+  Severity,
+} from '../types/index.js';
 
 export const SEVERITY_PENALTY: Record<Severity, number> = { error: 10, warn: 3, info: 1 };
 
@@ -20,9 +27,55 @@ function sortDiagnostics(diags: Diagnostic[]): Diagnostic[] {
   );
 }
 
+const MEASURABLE_AC_RE = /(\d|\bмс\b|\bms\b|секунд|second|%|\brps\b|байт|bytes|минут|minute)/i;
+
+export function computeQualityMetrics(
+  docs: ParsedDocument[],
+  fileReports: FileReport[],
+): QualityMetrics {
+  const byPath = new Map(fileReports.map((f) => [f.path, f] as const));
+  let completenessSum = 0;
+  let claritySum = 0;
+  let testableCount = 0;
+  let consistentCount = 0;
+  for (const doc of docs) {
+    const fm = doc.frontmatter;
+    const filled = ['id', 'type', 'title', 'status'].filter((k) => Boolean(fm?.[k])).length;
+    completenessSum += (filled / 4) * 100;
+    const report = byPath.get(doc.path);
+    const diags = report?.diagnostics ?? [];
+    const vague = diags.filter((d) => d.ruleId === 'SA-STR-006').length;
+    claritySum += Math.max(0, 100 - vague * 2);
+    if (!diags.some((d) => d.severity === 'error')) consistentCount++;
+    const acHeading = doc.headings.find((h) =>
+      /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
+    );
+    if (acHeading) {
+      const lines = doc.source.split('\n');
+      const next = doc.headings.find((h) => h.depth <= acHeading.depth && h.line > acHeading.line);
+      const end = Math.min(
+        next ? next.line - 1 : lines.length,
+        doc.collectionEndLine ?? lines.length,
+      );
+      const items = lines.slice(acHeading.line, end).filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
+      if (items.some((item) => MEASURABLE_AC_RE.test(item))) testableCount++;
+    }
+  }
+  const n = Math.max(1, docs.length);
+  const pct = (v: number): number => Math.round(v);
+  return {
+    completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
+    clarity: docs.length === 0 ? 100 : pct(claritySum / n),
+    testability: pct((testableCount / n) * 100),
+    traceability: null,
+    consistency: pct((consistentCount / n) * 100),
+  };
+}
+
 function summarize(
   files: FileReport[],
   config: SaKitConfig,
+  metrics?: QualityMetrics,
 ): Report['summary'] & { exitCode: 0 | 1 } {
   let errors = 0;
   let warnings = 0;
@@ -37,7 +90,7 @@ function summarize(
   const score =
     files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
   const exitCode: 0 | 1 = errors > 0 || score < config.thresholds.failUnder ? 1 : 0;
-  return { errors, warnings, infos, score, exitCode };
+  return { errors, warnings, infos, score, ...(metrics ? { metrics } : {}), exitCode };
 }
 
 export interface InputFile {
@@ -79,13 +132,18 @@ export function runStructural(
       diagnostics,
     };
   });
-  const { exitCode, ...summary } = summarize(fileReports, config);
+  const metrics = computeQualityMetrics(docs, fileReports);
+  const { exitCode, ...summary } = summarize(fileReports, config, metrics);
   return { schemaVersion: 1, files: fileReports, summary, exitCode };
 }
 
 /** Пересобирает отчёт из файловых результатов (score, summary, exitCode). */
-export function rebuildReport(files: FileReport[], config: SaKitConfig): Report {
-  const { exitCode, ...summary } = summarize(files, config);
+export function rebuildReport(
+  files: FileReport[],
+  config: SaKitConfig,
+  metrics?: QualityMetrics,
+): Report {
+  const { exitCode, ...summary } = summarize(files, config, metrics);
   return { schemaVersion: 1, files, summary, exitCode };
 }
 
@@ -101,6 +159,6 @@ export function mergeDiagnostics(
     const diagnostics = sortDiagnostics([...f.diagnostics, ...extra]);
     return { ...f, score: scoreFor(diagnostics), diagnostics };
   });
-  const { exitCode, ...summary } = summarize(files, config);
+  const { exitCode, ...summary } = summarize(files, config, report.summary.metrics);
   return { ...report, files, summary, exitCode };
 }

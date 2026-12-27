@@ -270,6 +270,53 @@ try {
     `install=${install.status} lint=${cleanRun.status} stderr=${String(install.stderr).slice(0, 120)}`,
   );
 
+  // F-10: generate-tests создаёт шаблоны, trace сразу видит покрытие по ID
+  const genProj = join(tmp, 'gen-proj');
+  mkdirSync(join(genProj, 'spec'), { recursive: true });
+  writeFileSync(join(genProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(
+    join(genProj, 'spec', 'us.md'),
+    '---\nid: US-001\ntype: user-story\ntitle: Выбор слота\nstatus: draft\n---\n\n# Выбор слота\n\nКак пользователь, я хочу выбирать слот, чтобы планировать день.\n\n## Критерии приёмки\n\n- AC1: Показываются только свободные слоты.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+    'utf8',
+  );
+  const genRun = await runCli(['generate-tests', 'spec/us.md', '--framework', 'pytest', '--out', 'tests'], genProj);
+  const genFile = join(genProj, 'tests', 'test_us_001.py');
+  const genTrace = await runCli(['trace', '--format', 'json', 'tests'], genProj);
+  let genTraceReport = null;
+  try {
+    genTraceReport = JSON.parse(genTrace.stdout);
+  } catch {
+    genTraceReport = null;
+  }
+  check(
+    'F-10: generate-tests пишет pytest-шаблон с US-001, trace видит покрытие',
+    genRun.status === 0 &&
+      existsSync(genFile) &&
+      readFileSync(genFile, 'utf8').includes('US-001') &&
+      genTraceReport?.coverage?.percent === 100,
+    `gen=${genRun.status} trace=${genTraceReport?.coverage?.percent}`,
+  );
+
+  // F-12: import OpenAPI создаёт use-case документы, проходящие lint без ошибок
+  const apiProj = join(tmp, 'api-proj');
+  mkdirSync(apiProj, { recursive: true });
+  writeFileSync(
+    join(apiProj, 'openapi.yaml'),
+    'openapi: 3.0.0\ninfo:\n  title: Users API\n  version: "1.0.0"\npaths:\n  /users:\n    post:\n      summary: Создать пользователя\n      responses:\n        "201":\n          description: Создан\n        "400":\n          description: Невалидный ввод\n',
+    'utf8',
+  );
+  writeFileSync(join(apiProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const importRun = await runCli(['import', 'openapi.yaml', '--output', 'spec'], apiProj);
+  const importedLint = await runCli(['lint'], apiProj);
+  check(
+    'F-12: import OpenAPI создаёт UC-документ и lint по нему без ошибок',
+    importRun.status === 0 &&
+      existsSync(join(apiProj, 'spec', 'UC-USE-01.md')) &&
+      importedLint.status === 0 &&
+      !importedLint.stdout.includes('SA-STR-'),
+    `import=${importRun.status} lint=${importedLint.status} out=${importedLint.stdout.split('\n')[0] ?? ''}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

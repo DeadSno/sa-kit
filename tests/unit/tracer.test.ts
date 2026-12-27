@@ -178,6 +178,49 @@ describe('traceRequirements', () => {
     expect(cases[0]?.text).toContain('expected <ok>');
   });
 
+  it('F-09: адаптеры Rust/Kotlin/PHP/Cucumber и pytest-маркер', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-adapters-'));
+    mkdirSync(join(root, 'src'), { recursive: true });
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    writeFileSync(
+      join(root, 'src', 'lib.rs'),
+      '#[test]\nfn checkout_us_001() {\n    // US-001\n}\n#[test]\nfn other() {}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'src', 'Checkout.kt'),
+      '@Test\nfun checkout_us_002() {\n    // US-002\n}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'src', 'CheckoutTest.php'),
+      '<?php\n/** @test */\npublic function testCheckoutUs003() {\n    // US-003\n}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'src', 'checkout.feature'),
+      'Feature: Оплата\n\n  Scenario: Оплата заказа US-004\n    Given покупатель\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'tests', 'test_marked.py'),
+      'import pytest\n\n@pytest.mark.requirement("US-005")\ndef test_checkout_marked():\n    # тело без ID\n    assert True\n',
+      'utf8',
+    );
+    const report = await traceRequirements({
+      rootDir: root,
+      requirementIds: ['US-001', 'US-002', 'US-003', 'US-004', 'US-005'],
+    });
+    const names = (id: string) =>
+      report.requirements.find((r) => r.id === id)?.refs.map((r) => r.testName) ?? [];
+    expect(names('US-001')).toContain('checkout_us_001');
+    expect(names('US-002')).toContain('checkout_us_002');
+    expect(names('US-003')).toContain('testCheckoutUs003');
+    expect(names('US-004')[0]).toContain('Оплата заказа');
+    expect(report.requirements.find((r) => r.id === 'US-005')?.refs.length).toBeGreaterThan(0);
+    expect(report.coverage.percent).toBe(100);
+  });
+
   it('P1-10: findCodeReferences возвращает точные позиции токенов в коде', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-code-refs-'));
     mkdirSync(join(root, 'src'), { recursive: true });
