@@ -3,6 +3,7 @@ import {
   detectImportFormat,
   formatReqif,
   importDoorstop,
+  importOpenApi,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
@@ -181,5 +182,76 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(detectImportFormat('openapi.yaml')).toBe('openapi');
     expect(detectImportFormat('requirements.reqif')).toBe('reqif');
     expect(detectImportFormat('export.xml')).toBe('reqif');
+  });
+
+  it('P2-52.1: OpenAPI summary true/[x]/null/123/двоеточие/решётка — строковый YAML title', () => {
+    const summaries = ['true', '[Create] user', 'null', '123', 'a: b', 'with # hash', 'Обычный заголовок'];
+    const paths: Record<string, unknown> = {};
+    summaries.forEach((summary, i) => {
+      paths[`/items${i}`] = {
+        post: { summary, responses: { '201': { description: 'Создан' }, '400': { description: 'Ошибка' } } },
+      };
+    });
+    const docs = importOpenApi({ openapi: '3.0.0', paths });
+    expect(docs).toHaveLength(summaries.length);
+    docs.forEach((doc, i) => {
+      const parsed = parseDocument(doc.file, doc.content);
+      expect(parsed.frontmatter?.title, doc.file).toBe(summaries[i]);
+    });
+    expect(docs[0]?.content).toContain('title: "true"');
+    expect(docs[3]?.content).toContain('title: "123"');
+    expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('P2-52.2: статусы Doorstop/Sphinx/StrictDoc нормализуются, неизвестный — draft с provenance', () => {
+    const door = importDoorstop([
+      {
+        path: 'reqs/REQ-009.yml',
+        content: ['uid: REQ-009', 'type: requirement', 'status: implemented', 'text: Система должна работать.'].join('\n'),
+      },
+    ]);
+    expect(door[0]?.content).toContain('status: approved');
+    expect(door[0]?.content).toContain('Исходный статус: implemented');
+
+    const sphinx = importSphinxNeeds({
+      needs: {
+        'REQ-B': {
+          id: 'REQ-B',
+          title: 'Вход',
+          description: 'Система должна проверять пароль.',
+          type: 'requirement',
+          status: 'In Progress',
+        },
+      },
+    });
+    expect(sphinx[0]?.content).toContain('status: in-review');
+
+    const strict = importStrictDoc(
+      ['[REQUIREMENT]', 'UID: SD-9', 'TITLE: Проверка', 'STATUS: Implemented', 'STATEMENT: Система должна проверять пароль.'].join('\n'),
+    );
+    expect(strict[0]?.content).toContain('status: approved');
+
+    const unknown = importSphinxNeeds({
+      needs: {
+        'REQ-C': {
+          id: 'REQ-C',
+          title: 'Странный',
+          description: 'Система должна что-то делать.',
+          type: 'requirement',
+          status: 'weird-sphinx-status',
+        },
+      },
+    });
+    expect(unknown[0]?.content).toContain('status: draft');
+    expect(unknown[0]?.content).toContain('Исходный статус: weird-sphinx-status');
+
+    for (const docs of [door, sphinx, strict, unknown]) {
+      const report = runStructural(
+        docs.map((d) => ({ path: d.file, source: d.content })),
+        structuredClone(DEFAULT_CONFIG),
+      );
+      const s023 = report.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-023');
+      expect(s023).toEqual([]);
+    }
   });
 });

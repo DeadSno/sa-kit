@@ -6,7 +6,7 @@ import {
   baseId,
   buildRequirementIndex,
   DEFAULT_CONFIG,
-  findCodeReferences,
+  findCodeReferencesDetailed,
   findDeclarationLocations,
   HEADING_ID_RE,
   hoverForPosition,
@@ -141,12 +141,28 @@ async function workspaceInputsForLint(
 
 async function lintDocument(doc: vscode.TextDocument, notify = false): Promise<void> {
   if (!isLintable(doc)) return;
+  // P1-52.2: файл за капом не линтуется молча — видимая диагностика в Problems.
+  if (Buffer.byteLength(doc.getText(), 'utf8') > MAX_DOC_BYTES) {
+    const large = new vscode.Diagnostic(
+      new vscode.Range(0, 0, 0, 0),
+      `Файл пропущен по лимиту размера ${MAX_DOC_BYTES} байт — проверки по нему не выполнялись`,
+      vscode.DiagnosticSeverity.Warning,
+    );
+    large.code = 'SA-KIT-LARGE';
+    large.source = 'sa-kit';
+    collection.set(doc.uri, [large]);
+    output.appendLine(
+      `SA-Kit: файл ${doc.uri.fsPath} превышает лимит ${MAX_DOC_BYTES} байт и пропущен`,
+    );
+    return;
+  }
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const folderPath = folder?.uri.fsPath ?? '';
   const cfg = buildConfig(folderPath, doc.uri);
   const relPath = normRelPath(vscode.workspace.asRelativePath(doc.uri, false));
   const inputs = await workspaceInputsForLint(doc, folderPath);
-  const report = runStructural(inputs, cfg);
+  // P1-49: rootDir папки воркспейса для разрешения локальных ссылок (SA-STR-011).
+  const report = runStructural(inputs, cfg, folderPath ? { rootDir: folderPath } : undefined);
   const ownFiles = report.files.filter((file) => {
     const base = file.path.split('#')[0] ?? file.path;
     return base === relPath;
@@ -212,7 +228,7 @@ async function lintWorkspace(): Promise<void> {
       );
       continue;
     }
-    const report = runStructural(inputs, cfg);
+    const report = runStructural(inputs, cfg, { rootDir: folderPath });
     filesCount += report.files.length;
     errors += report.summary.errors;
     warnings += report.summary.warnings;
@@ -524,7 +540,17 @@ async function provideRenameEdits(
   // P2-45.2: как в LSP (P1-10), обновляем упоминания ID в коде/тестах, чтобы rename не рвал трассировку.
   const folderPath = folder?.uri.fsPath ?? '';
   if (folderPath) {
-    const codeRefs = await findCodeReferences(folderPath, baseId(found.token), cfg.exclude);
+    const { refs: codeRefs, skippedLarge } = await findCodeReferencesDetailed(
+      folderPath,
+      baseId(found.token),
+      cfg.exclude,
+    );
+    // P2-58: rename мог не увидеть упоминания в файлах за лимитом — озвучиваем в Output.
+    if (skippedLarge.length > 0) {
+      output.appendLine(
+        `sa-kit: rename пропущен по лимиту размера: ${skippedLarge.map((f) => f.path).join(', ')}`,
+      );
+    }
     for (const ref of codeRefs) {
       const uri = vscode.Uri.joinPath(vscode.Uri.file(folderPath), ref.file);
       edit.replace(

@@ -136,17 +136,31 @@ export interface SemanticFinding {
   replacement?: string;
 }
 
+/** P2-54: статус тест-кейса по JUnit-прогону; у ссылок сканирования кода статуса нет. */
+export type TraceRefStatus = 'passed' | 'failed' | 'skipped' | 'error' | 'unknown';
+
 export interface TraceRef {
   file: string;
   line: number;
   /** Имя теста (функция/framework или TC-id из документа), если удалось определить. */
   testName?: string;
+  /** Статус по JUnit XML (только для ссылок из junitFiles). */
+  status?: TraceRefStatus;
 }
 
 export interface TraceReport {
   requirements: { id: string; refs: TraceRef[] }[];
   orphans: { id: string; refs: TraceRef[] }[];
-  coverage: { covered: number; total: number; percent: number };
+  coverage: {
+    /** Есть ссылка, кроме junit-skipped (тест не запускался — не покрытие). */
+    covered: number;
+    /** Есть «зелёная» ссылка: junit passed или ссылка из сканирования кода. */
+    passed: number;
+    total: number;
+    percent: number;
+  };
+  /** P2-58: кодовые/тестовые файлы, пропущенные по лимиту размера (1 МБ), — не молча. */
+  skippedLarge?: { path: string; size: number }[];
   /** Обратная матрица: тест → требования. */
   tests: { name: string; requirements: string[] }[];
 }

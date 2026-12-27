@@ -68,6 +68,63 @@ function normalizeId(rawId: string, type: string, used: Set<string>): string {
   return result;
 }
 
+/**
+ * P2-52.2: единая нормализация внешних статусов к са-китовским (SA-STR-023).
+ * Известные синонимы мапятся; неизвестный → `draft`, а исходное значение сохраняется
+ * в теле документа (buildDoc), чтобы импортированный документ не падал в lint.
+ */
+const STATUS_SYNONYMS: Record<string, string> = {
+  draft: 'draft',
+  new: 'draft',
+  open: 'draft',
+  proposed: 'draft',
+  todo: 'draft',
+  'to-do': 'draft',
+  backlog: 'draft',
+  created: 'draft',
+  unreviewed: 'draft',
+  planned: 'draft',
+  'not-started': 'draft',
+  'in-review': 'in-review',
+  review: 'in-review',
+  'in progress': 'in-review',
+  'in-progress': 'in-review',
+  wip: 'in-review',
+  pending: 'in-review',
+  'pending-review': 'in-review',
+  'under-review': 'in-review',
+  active: 'in-review',
+  'in-development': 'in-review',
+  development: 'in-review',
+  approved: 'approved',
+  accepted: 'approved',
+  implemented: 'approved',
+  tested: 'approved',
+  verified: 'approved',
+  released: 'approved',
+  done: 'approved',
+  closed: 'approved',
+  resolved: 'approved',
+  complete: 'approved',
+  completed: 'approved',
+  ready: 'approved',
+  deprecated: 'deprecated',
+  obsolete: 'deprecated',
+  archived: 'deprecated',
+  retired: 'deprecated',
+  superseded: 'superseded',
+  replaced: 'superseded',
+};
+
+export function normalizeImportStatus(raw: unknown): { status: string; original?: string } {
+  const original = clean(raw);
+  if (!original) return { status: 'draft' };
+  const mapped = STATUS_SYNONYMS[original.toLowerCase().replaceAll('_', '-')] ??
+    STATUS_SYNONYMS[original.toLowerCase()];
+  const status = mapped ?? 'draft';
+  return status === original ? { status } : { status, original };
+}
+
 function buildDoc(opts: {
   id: string;
   type: string;
@@ -78,9 +135,13 @@ function buildDoc(opts: {
   status?: string;
 }): ImportedMarkdownDoc {
   const title = oneLine(opts.title) || opts.id;
+  const normalizedStatus = normalizeImportStatus(opts.status);
   const bodyParts = [clean(opts.body)];
   if (opts.originalUid && opts.originalUid !== opts.id) {
     bodyParts.push(`Исходный UID: ${oneLine(opts.originalUid)}.`);
+  }
+  if (normalizedStatus.original) {
+    bodyParts.push(`Исходный статус: ${oneLine(normalizedStatus.original)}.`);
   }
   if (opts.links && opts.links.length > 0) {
     bodyParts.push(`Связанные требования: ${opts.links.join(', ')}.`);
@@ -95,7 +156,7 @@ function buildDoc(opts: {
     `id: ${opts.id}`,
     `type: ${opts.type}`,
     `title: ${JSON.stringify(title)}`,
-    `status: ${opts.status || 'draft'}`,
+    `status: ${normalizedStatus.status}`,
     '---',
     '',
     `# ${title}`,
@@ -177,7 +238,7 @@ export function importDoorstop(files: ImportFile[]): ImportedMarkdownDoc[] {
         body: text,
         originalUid: item.uid,
         links,
-        status: typeof data.status === 'string' ? data.status : 'draft',
+        status: clean(data.status) || 'draft',
       }),
     );
   }
@@ -233,7 +294,8 @@ export function importStrictDoc(source: string): ImportedMarkdownDoc[] {
     const body = [statement, rationale ? `Обоснование: ${rationale}` : '', freeform]
       .filter(Boolean)
       .join('\n\n');
-    docs.push(buildDoc({ id, type, title, body, originalUid: uid }));
+    // P2-52.2: StrictDoc STATUS читаем (раньше терялся) и нормализуем в buildDoc.
+    docs.push(buildDoc({ id, type, title, body, originalUid: uid, status: clean(f.STATUS) }));
   }
   return docs;
 }
@@ -297,12 +359,10 @@ export function importSphinxNeeds(raw: unknown): ImportedMarkdownDoc[] {
   return docs;
 }
 
-const KNOWN_STATUSES = new Set(['draft', 'in-review', 'approved', 'deprecated', 'superseded']);
-
 /**
  * F-29: элементы ReqIF (после `parseReqif`) → markdown-документы.
- * Внешние UID нормализуются к встроенным префиксам и сохраняются в описании,
- * неизвестные статусы заменяются на `draft` (как у остальных импортёров).
+ * Внешние UID нормализуются к встроенным префиксам и сохраняются в описании;
+ * статус нормализуется единой `normalizeImportStatus` в buildDoc (P2-52.2).
  */
 export function importReqif(items: ReqifItem[]): ImportedMarkdownDoc[] {
   const used = new Set<string>();
@@ -314,7 +374,6 @@ export function importReqif(items: ReqifItem[]): ImportedMarkdownDoc[] {
     if (!rawId && !title && !description) return;
     const type = typeFromUid(rawId, toType(item.type));
     const id = normalizeId(rawId || `REQ-${index + 1}`, type, used);
-    const status = KNOWN_STATUSES.has(item.status) ? item.status : 'draft';
     docs.push(
       buildDoc({
         id,
@@ -322,7 +381,7 @@ export function importReqif(items: ReqifItem[]): ImportedMarkdownDoc[] {
         title: title || description.split('\n')[0]?.slice(0, 80) || id,
         body: description,
         originalUid: rawId || undefined,
-        status,
+        status: item.status,
       }),
     );
   });

@@ -5,6 +5,7 @@ import {
   collectDeclaredIds,
   ID_TOKEN_REGEX,
   patternForType,
+  TC_ID_RE,
 } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from '../rules/dictionaries.js';
@@ -123,7 +124,7 @@ export interface RenamePlan {
   files: { path: string; edits: RenameEdit[] }[];
 }
 
-const TC_BASE_RE = /^TC-\d{2,6}$/;
+// P2-55: формат TC-ID единый с ids (TC_ID_RE допускает доменный суффикс).
 
 /**
  * План переименования ID требования по всему корпусу: объявления и все упоминания,
@@ -137,8 +138,8 @@ export function planRename(
 ): RenamePlan {
   const oldBase = baseId(oldToken);
   if (oldBase.startsWith('TC-')) {
-    if (!TC_BASE_RE.test(newId)) {
-      throw new Error(`Новый TC-ID «${newId}» не соответствует формату TC-NN`);
+    if (!TC_ID_RE.test(newId)) {
+      throw new Error(`Новый TC-ID «${newId}» не соответствует формату TC-NN или TC-DOMAIN-NN`);
     }
     if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
     if (findDeclarationLocations(inputs, oldBase).length === 0) {

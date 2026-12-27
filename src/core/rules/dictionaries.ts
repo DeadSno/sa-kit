@@ -118,7 +118,10 @@ export const EN_VAGUE_WORDS: string[] = [
   'acceptable',
   'allowable',
   'always',
-  'as soon as',
+  // P1-45: голое «as soon as <событие>» — EARS-триггер, не расплывчатость; флагуются только
+  // «as soon as possible/practicable».
+  'as soon as possible',
+  'as soon as practicable',
   'inclusive but not limited to',
   'including but not limited to',
   'if possible',

@@ -264,8 +264,10 @@ export const SaKitConfigSchema = z.strictObject({
     .strictObject({
       failUnder: z.number().int().min(0).max(100).default(70),
       dedupMaxDocs: z.number().int().positive().default(500),
+      // P2-56: лимит показанных диагностик на правило в документе; сверх лимита — счётчик в notice.
+      maxDiagnosticsPerRule: z.number().int().positive().default(20),
     })
-    .default(() => ({ failUnder: 70, dedupMaxDocs: 500 })),
+    .default(() => ({ failUnder: 70, dedupMaxDocs: 500, maxDiagnosticsPerRule: 20 })),
   // Допустимые статусы документов для SA-STR-023 (P1-28.1); кастомные проекты
   // (done/active/ready) задают свой список вместо встроенного.
   statuses: z
@@ -414,21 +416,106 @@ export function findConfigFile(startDir: string): string | null {
  * ID_TOKEN_REGEX (US|UC|FR|NFR|TC). Кастомный префикс в ids.patterns создавал бы
  * молча невидимые ссылки/покрытие, поэтому такие паттерны — ошибка конфига.
  */
+const BUILTIN_ID_PREFIXES = ['NFR', 'US', 'UC', 'FR', 'TC'] as const;
+
+/** Разбиение по разделителю на верхнем уровне (без учёта вложенных групп, классов и экранирований). */
+function splitTopLevel(s: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let inClass = false;
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i] as string;
+    if (ch === '\\') {
+      cur += ch + (s[i + 1] ?? '');
+      i++;
+      continue;
+    }
+    if (inClass) {
+      cur += ch;
+      if (ch === ']') inClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      cur += ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === sep && depth === 0) {
+      parts.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+/** Индекс закрывающей скобки группы, открывающейся в позиции 0 (или -1). */
+function matchingParen(s: string): number {
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i] as string;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (inClass) {
+      if (ch === ']') inClass = false;
+      continue;
+    }
+    if (ch === '[') inClass = true;
+    else if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * P1-51: гарантирует ли начало альтернативы встроенный префикс US|UC|FR|NFR|TC.
+ * Литерал префикса (не буква следом) или группа-альтернация, где каждая ветвь
+ * рекурсивно гарантирует префикс; опциональный/повторяемый префикс-квантификатор
+ * (`?`, `*`, `{0,...}`) гарантии не даёт.
+ */
+function guaranteesBuiltinPrefix(alt: string): boolean {
+  if (!alt) return false;
+  for (const prefix of BUILTIN_ID_PREFIXES) {
+    if (alt.startsWith(prefix)) {
+      const next = alt[prefix.length];
+      return next === undefined || !/[A-Za-z]/.test(next);
+    }
+  }
+  if (alt.startsWith('(?:') || (alt.startsWith('(') && !alt.startsWith('(?'))) {
+    const openLen = alt.startsWith('(?:') ? 3 : 1;
+    const close = matchingParen(alt);
+    if (close < 0) return false;
+    const after = alt.slice(close + 1);
+    if (after.startsWith('?') || after.startsWith('*')) return false;
+    const quant = /^\{(\d+)(?:,(\d*))?\}/.exec(after);
+    if (quant && Number(quant[1]) === 0) return false;
+    const inner = alt.slice(openLen, close);
+    return splitTopLevel(inner, '|').every((branch) => guaranteesBuiltinPrefix(branch));
+  }
+  return false;
+}
+
 export function assertBuiltinIdPattern(type: string, raw: string, sourcePath: string): void {
   let body = raw;
   if (body.startsWith('^')) body = body.slice(1);
   if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
-  let re: RegExp;
-  try {
-    re = new RegExp(`^(?:${body})$`);
-  } catch {
-    return; // некорректную регулярку поймает проверка компиляции выше
-  }
-  const probes = ['REQ-001', 'ABC-01', 'CUSTOM-1', 'X-001', 'ZZ-123', '123', 'REQ_1'];
-  const foreign = probes.find((p) => re.test(p));
-  if (foreign) {
+  // Структурная проверка (P1-51): каждая верхнеуровневая альтернация обязана
+  // гарантировать встроенный префикс в начале — конечный список проб обходился
+  // префиксом вне списка (например, QQ).
+  if (!splitTopLevel(body, '|').every((alt) => guaranteesBuiltinPrefix(alt))) {
     throw new Error(
-      `Invalid config ${sourcePath}: ids.patterns["${type}"] допускает кастомный префикс (например, ${foreign}); поддерживаются только встроенные префиксы US|UC|FR|NFR|TC — иначе ссылки, граф, трейсер и навигация не увидят такие ID`,
+      `Invalid config ${sourcePath}: ids.patterns["${type}"] не гарантирует встроенный префикс в начале; кастомный префикс недопустим — поддерживаются только встроенные префиксы US|UC|FR|NFR|TC (иначе ссылки, граф, трейсер и навигация не увидят такие ID)`,
     );
   }
 }

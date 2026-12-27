@@ -37,6 +37,115 @@ import {
 
 const MAX_DOC_BYTES = 512_000;
 
+/**
+ * P1-54: Jira Cloud REST v3 описывает description как ADF (объект), а не строку.
+ * Минимальный конвертер ADF↔текст: абзацы/заголовки/списки/код/таблицы разворачиваются
+ * в Markdown-подобный текст; обратно — абзацы и простые списки в ADF paragraph/listItem.
+ */
+export function adfToText(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number' || typeof node === 'boolean') return String(node);
+  if (!node || typeof node !== 'object') return '';
+  const n = node as {
+    type?: unknown;
+    text?: unknown;
+    content?: unknown;
+    attrs?: { level?: unknown };
+  };
+  if (n.type === 'text') return typeof n.text === 'string' ? n.text : '';
+  if (n.type === 'hardBreak') return '\n';
+  if (n.type === 'mention') {
+    const attrs = (n.attrs ?? {}) as { text?: unknown; id?: unknown };
+    const label = typeof attrs.text === 'string' ? attrs.text : attrs.id;
+    return typeof label === 'string' && label ? `@${label.replace(/^@/, '')}` : '';
+  }
+  const children = Array.isArray(n.content) ? n.content : [];
+  const inner = children.map((c) => adfToText(c)).join('');
+  switch (n.type) {
+    case 'paragraph':
+      return inner ? `${inner}\n\n` : '';
+    case 'heading': {
+      const level = typeof n.attrs?.level === 'number' ? Math.min(6, Math.max(1, n.attrs.level)) : 2;
+      return inner ? `${'#'.repeat(level)} ${inner}\n\n` : '';
+    }
+    case 'bulletList':
+      return `${children.map((c) => adfToText(c)).join('')}\n`;
+    case 'orderedList':
+      return `${children.map((c, i) => adfToText(c).replace(/^- /, `${i + 1}. `)).join('')}\n`;
+    case 'listItem':
+      return inner
+        ? `- ${inner.replace(/\n+$/g, '')}\n`
+        : '';
+    case 'codeBlock':
+      return inner ? `\`\`\`\n${inner.replace(/\n+$/g, '')}\n\`\`\`\n\n` : '';
+    case 'blockquote':
+      return inner
+        ? `${inner
+            .replace(/\n+$/g, '')
+            .split('\n')
+            .map((l) => (l ? `> ${l}` : '>'))
+            .join('\n')}\n\n`
+        : '';
+    case 'table':
+      return `${children
+        .map((row) =>
+          Array.isArray((row as { content?: unknown }).content)
+            ? `| ${(row as { content: unknown[] }).content.map((c) => adfToText(c).replace(/\n+/g, ' ').trim()).join(' | ')} |\n`
+            : '',
+        )
+        .join('')}\n`;
+    default:
+      // doc и прочие контейнеры: дети как есть; inline-узлы без content уже обработаны выше.
+      return inner;
+  }
+}
+
+/** Текст → минимальный ADF (paragraph/text; списки `- `и `1.` — bullet/orderedList). */
+export function textToAdf(text: string): Record<string, unknown> {
+  const para = (value: string): Record<string, unknown> => ({
+    type: 'paragraph',
+    content: value
+      ? value.split('\n').flatMap((line, i) =>
+          i === 0
+            ? [{ type: 'text', text: line }]
+            : [{ type: 'hardBreak' }, { type: 'text', text: line }],
+        )
+      : [],
+  });
+  const content: Record<string, unknown>[] = [];
+  for (const block of text.split(/\n{2,}/)) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    const lines = trimmed.split('\n');
+    const bullet = lines.filter((l) => /^\s*[-*]\s+/.test(l));
+    const ordered = lines.filter((l) => /^\s*\d+[.)]\s+/.test(l));
+    if (bullet.length === lines.length) {
+      content.push({
+        type: 'bulletList',
+        content: bullet.map((l) => ({
+          type: 'listItem',
+          content: [para(l.replace(/^\s*[-*]\s+/, ''))],
+        })),
+      });
+    } else if (ordered.length === lines.length) {
+      content.push({
+        type: 'orderedList',
+        content: ordered.map((l) => ({
+          type: 'listItem',
+          content: [para(l.replace(/^\s*\d+[.)]\s+/, ''))],
+        })),
+      });
+    } else {
+      content.push(para(trimmed));
+    }
+  }
+  return {
+    type: 'doc',
+    version: 1,
+    content: content.length > 0 ? content : [{ type: 'paragraph', content: [] }],
+  };
+}
+
 /** Конфиг через WorkspaceContext (F-01): кэш по mtime в рамках процесса. */
 function loadConfigCached(root: string): SaKitConfig {
   return workspaceFor(root).getConfig();
@@ -332,9 +441,9 @@ export async function callTool(
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
       });
-      return ctx.lastSkippedLarge.length > 0
-        ? { ...trace, skippedLarge: ctx.lastSkippedLarge }
-        : trace;
+      // P2-58: пропущенные по размеру — и документы требований (512 КБ), и код/тесты (1 МБ).
+      const skippedLarge = [...(trace.skippedLarge ?? []), ...ctx.lastSkippedLarge];
+      return skippedLarge.length > 0 ? { ...trace, skippedLarge } : trace;
     }
     case 'sa_plan_fixes': {
       const doc = resolveDoc(root, args);
@@ -561,7 +670,24 @@ export async function callTool(
           const issueType = (fields.issuetype as { name?: string } | undefined)?.name ?? 'Task';
           const status = (fields.status as { name?: string } | undefined)?.name ?? 'To Do';
           const summary = oneLine(typeof fields.summary === 'string' ? fields.summary : issue.key);
-          const description = typeof fields.description === 'string' ? fields.description : '';
+          // P1-54: v3 возвращает ADF-объект — разворачиваем в текст; строковый формат
+          // (старые инстансы) поддерживаем как есть, прочее — предупреждение, а не тишина.
+          let description = '';
+          if (typeof fields.description === 'string') {
+            description = fields.description;
+          } else if (
+            fields.description &&
+            typeof fields.description === 'object' &&
+            (fields.description as { type?: unknown }).type === 'doc'
+          ) {
+            description = adfToText(fields.description).trim();
+          } else if (fields.description !== undefined && fields.description !== null) {
+            const warnings = (result.warnings as string[] | undefined) ?? [];
+            result.warnings = warnings;
+            warnings.push(
+              `Jira ${issue.key}: неподдерживаемый формат description (${typeof fields.description}) — описание пропущено`,
+            );
+          }
           return {
             path: `${key}.md`,
             content: `---\nid: ${JSON.stringify(key)}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(description)}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
@@ -584,7 +710,8 @@ export async function callTool(
           const fields = {
             project: { key: syncProjectKey },
             summary,
-            description: safeBody(String(issue.fields.description ?? '')),
+            // P1-54: REST v3 ожидает ADF-объект, а не Markdown-строку.
+            description: textToAdf(safeBody(String(issue.fields.description ?? ''))),
             issuetype: issue.fields.issuetype,
           };
           const key = bySummary.get(summary);

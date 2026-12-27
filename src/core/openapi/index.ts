@@ -9,8 +9,26 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * P2-52.1: безопасный YAML-скаляр для title. Голые `true`/`null`/`123`/`[x]`
+ * верхнеуровневый YAML читает не строкой — такие (и прочие рискованные) заголовки
+ * экранируем JSON.stringify (валидный double-quoted YAML).
+ */
 function yamlTitle(title: string): string {
-  return /[:#"'\n]/.test(title) || title.trim() !== title ? JSON.stringify(title) : title;
+  const t = title;
+  const hazardous =
+    t.trim() !== t ||
+    /[\n\r\t]/.test(t) ||
+    /^(?:true|false|null|yes|no|on|off|~)$/i.test(t) ||
+    /^[-+]?(?:\d[\d_]*|\d*\.\d+|\d+\.\d*)(?:[eE][-+]?\d+)?$/.test(t) ||
+    /^[-+]?\.(?:inf|nan)$/i.test(t) ||
+    /^[[\]{},&*#?|>"'!%@`=-]/.test(t) ||
+    /^[-:](?:\s|$)/.test(t) ||
+    /:\s/.test(t) ||
+    /:$/.test(t) ||
+    /\s#/.test(t) ||
+    /[:#"']/.test(t);
+  return hazardous ? JSON.stringify(t) : t;
 }
 
 /** Одна строка для заголовка/пунктов списка: переносы → пробел (P2-25). */

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,6 +101,39 @@ describe('baseline', () => {
       ],
     };
     expect(applyBaseline(report, v1, config).suppressed).toBe(1);
+  });
+
+  it('P1-50: fingerprint одинаков для разных написаний пути; старый Windows-baseline подавляет', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const report = runStructural([{ path: 'spec/bad.md', source: BAD }], config);
+    const d = report.files[0]?.diagnostics.find((x) => x.ruleId === 'SA-STR-006');
+    if (!d) throw new Error('нет диагностики SA-STR-006');
+    expect(fingerprintDiagnostic('spec\\bad.md', d, 0)).toBe(
+      fingerprintDiagnostic('spec/bad.md', d, 0),
+    );
+    expect(fingerprintDiagnostic('./spec/bad.md', d, 0)).toBe(
+      fingerprintDiagnostic('spec/bad.md', d, 0),
+    );
+    // Запись старого CLI-baseline: путь с `\`, fingerprint посчитан по старому написанию.
+    const msg = d.message.replace(/\s+/g, ' ').trim();
+    const legacyBaseline = {
+      version: 2 as const,
+      entries: [
+        {
+          fingerprint: createHash('sha256')
+            .update(`SA-STR-006|spec\\bad.md|${msg}|0`)
+            .digest('hex'),
+          ruleId: d.ruleId,
+          path: 'spec\\bad.md',
+          message: d.message,
+        },
+      ],
+    };
+    const applied = applyBaseline(report, legacyBaseline, config);
+    expect(applied.suppressed).toBe(1);
+    expect(
+      applied.report.files[0]?.diagnostics.some((x) => x.ruleId === 'SA-STR-006'),
+    ).toBe(false);
   });
 
   it('P2-44: saveBaseline пишет атомарно (tmp+rename) и создаёт каталог', () => {

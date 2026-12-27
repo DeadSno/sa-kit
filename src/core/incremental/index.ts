@@ -20,6 +20,39 @@ export interface IncrementalReport {
 
 export interface IncrementalState {
   hashes: Map<string, string>;
+  /**
+   * P1-48.1: покрытые trace ID предыдущего прогона (базовые ID, отсортированы);
+   * `null` — trace был выключен; `undefined` — неизвестно (старый state или первый прогон).
+   */
+  traceIds?: string[] | null;
+}
+
+/** Нормализация локальной ссылки документа к корневому POSIX-пути (P1-48.2). */
+function localLinkTarget(docPath: string, url: string): string | undefined {
+  const trimmed = url.trim();
+  if (!trimmed || /^(https?:|mailto:|#|\/\/|data:)/i.test(trimmed)) return undefined;
+  const target = trimmed.split('#')[0];
+  if (!target) return undefined;
+  let decoded = target;
+  try {
+    decoded = decodeURIComponent(target);
+  } catch {
+    decoded = target;
+  }
+  const root = docPath.split('#')[0]?.replaceAll('\\', '/') ?? docPath;
+  const dir = root.includes('/') ? root.slice(0, root.lastIndexOf('/')) : '';
+  const joined = decoded.replaceAll('\\', '/').startsWith('/')
+    ? decoded.replaceAll('\\', '/').slice(1)
+    : dir
+      ? `${dir}/${decoded.replaceAll('\\', '/')}`
+      : decoded.replaceAll('\\', '/');
+  const parts: string[] = [];
+  for (const seg of joined.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join('/');
 }
 
 function hash(source: string): string {
@@ -69,7 +102,28 @@ export function runIncremental(
   const deletedFiles = [...state.hashes.keys()].filter((p) => !currentPaths.has(p));
   for (const p of deletedFiles) state.hashes.delete(p);
   changedFiles.push(...deletedFiles);
-  if (!previous || changedFiles.length === 0) {
+  // P1-48.1: контекст trace (какие ID покрыты) — часть состояния: выключение/включение
+  // --with-trace или появление теста с ID меняет SA-STR-024 без изменения markdown.
+  const newTraceIds = opts.traceRequirementIds
+    ? [...new Set([...opts.traceRequirementIds].map((id) => baseId(id)))].sort()
+    : null;
+  const prevTraceIds = state.traceIds;
+  const traceUnknown = prevTraceIds === undefined;
+  // Включение/выключение trace при пустом diff всё равно меняет SA-STR-024 у всех документов с AC.
+  const traceModeToggled =
+    !traceUnknown && (prevTraceIds === null) !== (newTraceIds === null);
+  const traceChanged =
+    previous !== undefined &&
+    (traceUnknown || JSON.stringify(prevTraceIds) !== JSON.stringify(newTraceIds));
+  const traceDiffIds = new Set<string>();
+  if (traceChanged && !traceUnknown) {
+    const oldSet = new Set(prevTraceIds ?? []);
+    const newSet = new Set(newTraceIds ?? []);
+    for (const id of oldSet) if (!newSet.has(id)) traceDiffIds.add(id);
+    for (const id of newSet) if (!oldSet.has(id)) traceDiffIds.add(id);
+  }
+  state.traceIds = newTraceIds;
+  if (!previous || (changedFiles.length === 0 && !traceChanged)) {
     return {
       changedFiles,
       affectedFiles: [],
@@ -150,6 +204,28 @@ export function runIncremental(
     if (deletedFiles.length > 0) {
       const prevFile = prevFiles.get(doc.path);
       if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-025')) return true;
+    }
+    // P1-48.1: изменился контекст trace — пересчитываем владельцев изменившихся ID,
+    // документы с прежним SA-STR-024, а при неизвестном прежнем контексте — все с ID.
+    if (traceChanged) {
+      if (traceUnknown || traceModeToggled) {
+        if (collectDeclaredIds(doc).length > 0) return true;
+      } else if (collectDeclaredIds(doc).some((id) => traceDiffIds.has(baseId(id)))) {
+        return true;
+      }
+      const prevFile = prevFiles.get(doc.path);
+      if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-024')) return true;
+    }
+    // P1-48.2: локальная markdown-ссылка на изменённый/добавленный/удалённый файл —
+    // SA-STR-011 у ссылающегося документа мог появиться или исчезнуть.
+    if (changedFiles.length > 0 && doc.links.length > 0) {
+      const changedRoots = new Set(
+        changedFiles.map((p) => (p.split('#')[0] ?? p).replaceAll('\\', '/')),
+      );
+      for (const link of doc.links) {
+        const target = localLinkTarget(doc.path, link.url);
+        if (target !== undefined && changedRoots.has(target)) return true;
+      }
     }
     return false;
   });

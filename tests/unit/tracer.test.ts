@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   findCodeReferences,
+  findCodeReferencesDetailed,
   parseJUnitXml,
   traceRequirements,
 } from '../../src/core/tracer/index.js';
@@ -19,7 +20,7 @@ describe('traceRequirements', () => {
     expect(report.requirements.find((r) => r.id === 'US-001')?.refs).toHaveLength(1);
     expect(report.requirements.find((r) => r.id === 'US-002')?.refs).toHaveLength(0);
     expect(report.orphans.map((o) => o.id)).toEqual(['US-999']);
-    expect(report.coverage).toEqual({ covered: 1, total: 2, percent: 50 });
+    expect(report.coverage).toEqual({ covered: 1, passed: 1, total: 2, percent: 50 });
   });
 
   it('v2: pytest и JS-имена тестов попадают в refs и матрицу tests[]', async () => {
@@ -95,6 +96,29 @@ describe('traceRequirements', () => {
     expect(fr01Refs.every((r) => !r.testName || r.testName.startsWith('TC-'))).toBe(true);
   });
 
+  it('P2-55: TC-секция с доменным суффиксом (TC-API-01) учитывается в include-docs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-tcapi-'));
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    try {
+      writeFileSync(
+        join(root, 'docs', 'api-tests.md'),
+        '# API тесты\n\n## TC-API-01 — Логин\n\nПроверяет US-001.\n\n## TC-02 — Профиль\n\nПроверяет US-002.\n',
+        'utf8',
+      );
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+        includeDocs: true,
+      });
+      expect(report.requirements.find((r) => r.id === 'US-001')?.refs[0]?.testName).toBe('TC-API-01');
+      expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.testName).toBe('TC-02');
+      expect(report.coverage.percent).toBe(100);
+      expect(report.orphans).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('JUnit XML: parseJUnitXml + trace из отчёта прогона', async () => {
     const xml = readFileSync(join(process.cwd(), 'tests', 'fixtures', 'junit-results.xml'), 'utf8');
     const cases = parseJUnitXml(xml);
@@ -113,10 +137,41 @@ describe('traceRequirements', () => {
       'test_checkout.test_checkout_happy_path',
     );
     expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.file).toBe('results.xml');
-    expect(report.coverage).toEqual({ covered: 2, total: 3, percent: 67 });
+    // P2-54: второй кейс фикстуры — failure: покрыт, но не пройден.
+    expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.status).toBe('failed');
+    expect(report.coverage).toEqual({ covered: 2, passed: 1, total: 3, percent: 67 });
     expect(report.tests.map((t) => t.name)).toContain(
       'test_checkout.test_checkout_rejects_empty_cart',
     );
+  });
+
+  it('P2-54: skipped не покрывает, failed/error покрывают без passed, статусы в refs', async () => {
+    const xml = `<testsuites><testsuite name="s" tests="4">
+      <testcase classname="T" name="t_skip"><skipped message="off"/></testcase>
+      <testcase classname="T" name="t_fail"><failure>US-002 broken</failure></testcase>
+      <testcase classname="T" name="t_err"><error>US-003 boom</error></testcase>
+      <testcase classname="T" name="t_ok"><system-out>US-004 fine</system-out></testcase>
+      <testcase classname="T" name="t_skip_name"><skipped/>covers US-005 manually</testcase>
+    </testsuite></testsuites>`;
+    const cases = parseJUnitXml(xml);
+    expect(cases.map((c) => c.status)).toEqual(['skipped', 'failed', 'error', 'passed', 'skipped']);
+
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-junit-status-'));
+    writeFileSync(join(root, 'results.xml'), xml, 'utf8');
+    try {
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-002', 'US-003', 'US-004', 'US-005'],
+        junitFiles: [join(root, 'results.xml')],
+      });
+      const byId = (id: string) => report.requirements.find((r) => r.id === id);
+      // US-005 упомянут только в skipped-кейсе → ссылки есть, покрытия нет.
+      expect(byId('US-005')?.refs[0]?.status).toBe('skipped');
+      expect(byId('US-002')?.refs[0]?.status).toBe('failed');
+      expect(report.coverage).toEqual({ covered: 3, passed: 1, total: 4, percent: 75 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('P1-14.1/14.2: currentTest сбрасывается по деденту/скобке, поддерживаются test.skip и it.each', async () => {
@@ -252,6 +307,34 @@ describe('traceRequirements', () => {
     expect(names('US-004')[0]).toContain('Оплата заказа');
     expect(report.requirements.find((r) => r.id === 'US-005')?.refs.length).toBeGreaterThan(0);
     expect(report.coverage.percent).toBe(100);
+  });
+
+  it('P2-58: файл кода >1 МБ не читается и присутствует в skippedLarge; ровно на границе — читается', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-skip-'));
+    mkdirSync(join(root, 'src'), { recursive: true });
+    try {
+      const bigContent = `// US-001\n${'x'.repeat(1_000_001)}`;
+      writeFileSync(join(root, 'src', 'big.test.ts'), bigContent, 'utf8');
+      // Файл ровно 1_000_000 байт: "// US-002\n" + padding.
+      const head = '// US-002\n';
+      writeFileSync(join(root, 'src', 'edge.test.ts'), head + 'y'.repeat(1_000_000 - head.length), 'utf8');
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+      });
+      expect(report.skippedLarge).toEqual([
+        { path: 'src/big.test.ts', size: Buffer.byteLength(bigContent, 'utf8') },
+      ]);
+      // Большой файл не дал покрытия US-001; граничный — дал US-002.
+      expect(report.requirements.find((r) => r.id === 'US-001')?.refs).toEqual([]);
+      expect(report.requirements.find((r) => r.id === 'US-002')?.refs.length).toBeGreaterThan(0);
+
+      const detailed = await findCodeReferencesDetailed(root, 'US-001');
+      expect(detailed.refs).toEqual([]);
+      expect(detailed.skippedLarge.map((f) => f.path)).toEqual(['src/big.test.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('P1-10: findCodeReferences возвращает точные позиции токенов в коде', async () => {

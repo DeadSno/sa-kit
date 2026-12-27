@@ -195,6 +195,10 @@ EARS (Easy Approach to Requirements Syntax) включается явно: `{ "e
 - `glossary.terms` — принятые термины и их запрещённые синонимы для SA-STR-029
   (`[{ "preferred": "заявка", "forbidden": ["обращение пользователя"] }]`); без заданного
   глоссария правило неактивно.
+- `thresholds.maxDiagnosticsPerRule` — лимит показанных диагностик одного правила в документе
+  (по умолчанию 20; правила SA-STR-006/029/031/032/033 и custom-rules). Вхождения сверх лимита
+  не теряются молча: в конец добавляется info-диагностика «Показаны первые N из M вхождений» с
+  полным счётчиком; score считается по показанным диагностикам.
 - `thresholds.dedupMaxDocs` — лимит документов с ID в индексе для SA-STR-025 (по умолчанию 500;
   виртуальные документы коллекций считаются по отдельности, документы без ID в дедупликации
   не участвуют); при превышении проверка дубликатов отключается с явным `notice`/предупреждением.
@@ -205,15 +209,26 @@ EARS (Easy Approach to Requirements Syntax) включается явно: `{ "e
 
 ## Прямой API (CI)
 
-Ключ — только через env. По умолчанию действует `privacy: "local-only"`: разрешены только
+Ключ — только через env и уходит только на заданный `baseUrl` доверенного endpoint.
+По умолчанию действует `privacy: "local-only"`: разрешены только
 `localhost`, `127.0.0.1` и `::1` без `userinfo`, а HTTP-редиректы (`3xx`) отклоняются, чтобы
 запрос не ушёл на внешний хост; для облачных API задайте `privacy: "standard"` или
-`SA_KIT_PRIVACY=standard`. Совместимо с OpenAI, DeepSeek, OpenRouter, Ollama (локально):
+`SA_KIT_PRIVACY=standard`. При `privacy: "standard"` внешний хост обязан быть по `https:`
+(иначе API-ключ уйдёт открытым текстом) — `http:` допустим только для loopback (Ollama);
+`userinfo` и прочие схемы запрещены в любом режиме. Совместимо с OpenAI, DeepSeek, OpenRouter, Ollama (локально):
 
 ```bash
 SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.deepseek.com SA_KIT_LLM_MODEL=deepseek-chat \
   npx sa-kit lint --semantic direct
 ```
+
+## Трассировка и статусы JUnit
+
+Политика покрытия (`sa-kit trace`, `sa_trace_requirements`): `coverage.covered` — требование
+имеет ссылку из кода/тест-документов или JUnit-прогона, **кроме** `skipped` (тест не запускался —
+покрытием не считается); `coverage.passed` — есть «зелёная» ссылка: JUnit `passed` или ссылка из
+сканирования кода. `failed`/`error` считаются покрытием, но не пройденными; статус каждой
+JUnit-ссылки сохраняется в `refs[].status` и виден в текстовом выводе `trace` (`[failed]`, `[skipped]` и т.д.).
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 

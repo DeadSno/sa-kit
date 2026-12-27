@@ -73,10 +73,13 @@ export function uriToRelPath(rootPath: string, uri: string): string {
 export function computeDiagnosticsByPath(
   inputs: LspInput[],
   config: SaKitConfig,
+  rootDir?: string,
 ): Map<string, Diagnostic[]> {
+  // P1-49: rootDir воркспейса — SA-STR-011 разрешает ссылки от него, а не от cwd сервера.
   const report = runStructural(
     inputs.map((i) => ({ path: i.path, source: i.source })),
     config,
+    rootDir ? { rootDir } : undefined,
   );
   const byPath = new Map<string, Diagnostic[]>();
   for (const file of report.files) {
@@ -348,10 +351,23 @@ export function createLspServer() {
     const sig = `${inputsSignature(inputs)}|${configSignature()}|${openUris}`;
     if (sig === lastValidateSig) return;
     lastValidateSig = sig;
-    const byPath = computeDiagnosticsByPath(inputs, buildConfig());
+    const byPath = computeDiagnosticsByPath(inputs, buildConfig(), rootPath);
     for (const doc of documents.all()) {
       const rel = relPathForUri(doc.uri);
       const diagnostics = (byPath.get(rel) ?? []).map(toLspDiagnostic);
+      // P1-52.2: открытый файл за капом размера не линтуется молча — видимая диагностика.
+      if (Buffer.byteLength(doc.getText(), 'utf8') > MAX_DOC_BYTES) {
+        diagnostics.push({
+          range: {
+            start: { line: 0, character: 0 },
+            end: { line: 0, character: 0 },
+          },
+          severity: DiagnosticSeverity.Warning,
+          code: 'SA-KIT-LARGE',
+          source: 'sa-kit',
+          message: `Файл пропущен по лимиту размера ${MAX_DOC_BYTES} байт — проверки по нему не выполнялись`,
+        });
+      }
       connection.sendDiagnostics({ uri: doc.uri, diagnostics });
     }
   }
@@ -738,6 +754,12 @@ export function createLspServer() {
         requirementIds: [...index.keys()],
         exclude: cfg.exclude,
       });
+      // P2-58: покрытие в CodeLens не учитывает пропущенные по размеру файлы — озвучиваем.
+      if (report.skippedLarge && report.skippedLarge.length > 0) {
+        connection.console.log(
+          `SA-Kit LSP: при трассировке пропущено по лимиту размера: ${report.skippedLarge.map((f) => f.path).join(', ')}`,
+        );
+      }
       codeLensCache = { key, report };
     }
     const refsById = new Map(

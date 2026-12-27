@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import type { CustomRuleConfig, SaKitConfig } from '../config/index.js';
 import type { WorkspaceIndex } from '../ids/index.js';
 import {
@@ -57,6 +57,41 @@ function diag(
     RULES.find((r) => r.id === ruleId)?.defaultSeverity ??
     (ruleId.startsWith('SA-SEM-') ? 'warn' : 'error');
   return { ruleId, severity, message, range, source: 'structural' };
+}
+
+/**
+ * P2-56: единый лимит показанных диагностик на правило. Вхождения сверх лимита
+ * считаются, а не теряются: в конце — одна info-диагностика с полным счётчиком.
+ */
+interface DiagCapState {
+  limit: number;
+  total: number;
+  shown: number;
+}
+
+function diagCap(config: SaKitConfig): DiagCapState {
+  return { limit: config.thresholds.maxDiagnosticsPerRule ?? 20, total: 0, shown: 0 };
+}
+
+function countCapped(state: DiagCapState, out: Diagnostic[], make: () => Diagnostic): void {
+  state.total++;
+  if (state.shown < state.limit) {
+    out.push(make());
+    state.shown++;
+  }
+}
+
+function finishDiagCap(state: DiagCapState, out: Diagnostic[], ruleId: string, range: SourceRange): void {
+  if (state.total > state.limit) {
+    out.push(
+      diag(
+        ruleId,
+        `Показаны первые ${state.limit} из ${state.total} вхождений: остальные скрыты лимитом thresholds.maxDiagnosticsPerRule`,
+        range,
+        'info',
+      ),
+    );
+  }
 }
 
 function joinedText(doc: ParsedDocument): string {
@@ -412,7 +447,8 @@ export const RULES: RuleDef[] = [
         re: cachedRegExp(`${BOUNDARY_BEFORE}${term.pattern}${BOUNDARY_AFTER}`, 'giu'),
       }));
       const out: Diagnostic[] = [];
-      absorb: for (const segment of doc.segments) {
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
         for (const term of compiledTerms) {
           const re = term.re;
           re.lastIndex = 0;
@@ -426,18 +462,19 @@ export const RULES: RuleDef[] = [
               m = re.exec(segment.text);
               continue;
             }
-            out.push(
+            const found = m;
+            countCapped(cap, out, () =>
               diag(
                 'SA-STR-006',
-                `Слово-туман "${m[0]}": замените измеримым критерием`,
-                locateInSegment(segment, m.index, m[0].length),
+                `Слово-туман "${found[0]}": замените измеримым критерием`,
+                locateInSegment(segment, found.index, found[0].length),
               ),
             );
-            if (out.length >= 20) break absorb;
             m = re.exec(segment.text);
           }
         }
       }
+      finishDiagCap(cap, out, 'SA-STR-006', topRange());
       return out;
     },
   },
@@ -603,8 +640,12 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, rootDir }) => {
       const out: Diagnostic[] = [];
-      const docDir = dirname(resolve(doc.path));
       const root = rootDir ? resolve(rootDir) : undefined;
+      // P1-49: относительный путь документа разрешаем от корня воркспейса, а не от
+      // process.cwd() сервера (LSP/VS Code могут стартовать вне проекта).
+      const docAbs =
+        root && !isAbsolute(doc.path) ? resolve(root, doc.path) : resolve(doc.path);
+      const docDir = dirname(docAbs);
       const within = (p: string): boolean =>
         !root || p === root || p.startsWith(root + sep) || p.startsWith(`${root}/`);
       for (const link of doc.links) {
@@ -1159,7 +1200,9 @@ export const RULES: RuleDef[] = [
       const seenDocs = new Set<ParsedDocument>();
       const matches: { otherId: string; similarity: number }[] = [];
       for (const [otherId, docs] of index) {
-        if (otherId === ownId || ownId >= otherId) continue;
+        // P2-57: без лексикографического фильтра — дубликат виден на обоих участниках
+        // пары, включая path-режим (MCP/LSP одного документа с большим ID).
+        if (otherId === ownId) continue;
         for (const other of docs) {
           if (other === doc || seenDocs.has(other)) continue;
           seenDocs.add(other);
@@ -1246,7 +1289,8 @@ export const RULES: RuleDef[] = [
       const terms = config.glossary?.terms ?? [];
       if (terms.length === 0) return [];
       const out: Diagnostic[] = [];
-      absorb29: for (const segment of doc.segments) {
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
         for (const term of terms) {
           for (const forbidden of term.forbidden) {
             const phrase = forbidden.trim();
@@ -1258,19 +1302,20 @@ export const RULES: RuleDef[] = [
             re.lastIndex = 0;
             let m = re.exec(segment.text);
             while (m !== null) {
-              out.push(
+              const found = m;
+              countCapped(cap, out, () =>
                 diag(
                   'SA-STR-029',
-                  `Термин «${m[0]}» не из глоссария: используйте принятый термин «${term.preferred}»`,
-                  locateInSegment(segment, m.index, m[0].length),
+                  `Термин «${found[0]}» не из глоссария: используйте принятый термин «${term.preferred}»`,
+                  locateInSegment(segment, found.index, found[0].length),
                 ),
               );
-              if (out.length >= 20) break absorb29;
               m = re.exec(segment.text);
             }
           }
         }
       }
+      finishDiagCap(cap, out, 'SA-STR-029', topRange());
       return out;
     },
   },
@@ -1315,12 +1360,37 @@ export const RULES: RuleDef[] = [
             !/(at least|at most|within|≤|≥|<=|>=|не менее|не более|минимум|максимум|minimum|maximum|not\s+100|не\s+100)/i.test(
               trimmed,
             );
-          if (
-            trimmed &&
-            ((physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) ||
-              vagueBound ||
-              percentAbsolute)
-          ) {
+          // P1-46.2: допуск/граница привязывается к конкретному числу с единицей (клауза
+          // вокруг вхождения; разделители — запятая, точка с запятой, «and»/«и»), а не ищется
+          // «±» где угодно в предложении.
+          const globalUnit = new RegExp(physicalWithUnit.source, 'g');
+          let untoleratedUnit = false;
+          let um = globalUnit.exec(trimmed);
+          while (um !== null) {
+            const before = trimmed.slice(0, um.index);
+            const after = trimmed.slice(um.index + um[0].length);
+            const startSep = Math.max(
+              before.lastIndexOf(','),
+              before.lastIndexOf(';'),
+              before.toLowerCase().lastIndexOf(' and '),
+              before.toLowerCase().lastIndexOf(' и '),
+            );
+            const commaPos = after.indexOf(',');
+            const semiPos = after.indexOf(';');
+            const andMatch = /\s+(?:and|и)\s+/i.exec(after);
+            let endOff = after.length;
+            if (commaPos !== -1) endOff = Math.min(endOff, commaPos);
+            if (semiPos !== -1) endOff = Math.min(endOff, semiPos);
+            if (andMatch) endOff = Math.min(endOff, andMatch.index);
+            const local =
+              (startSep >= 0 ? before.slice(startSep) : trimmed.slice(0, um.index + um[0].length)) +
+              um[0] +
+              after.slice(0, endOff);
+            if (!toleranceRe.test(local)) untoleratedUnit = true;
+            if (untoleratedUnit) break;
+            um = globalUnit.exec(trimmed);
+          }
+          if (trimmed && (untoleratedUnit || vagueBound || percentAbsolute)) {
             out.push(
               diag(
                 'SA-STR-030',
@@ -1341,34 +1411,45 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-031',
     title: 'Лишний инфинитив «be able to / try to» вместо прямого действия',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
+    check: ({ doc, config }) => {
       const patterns = [
         /\b(?:shall|must|should|will)\s+be\s+(?:able|capable|available)\s+(?:to|of)\b/gi,
         /\bto\s+be\s+(?:able|capable)\s+(?:to|of)\b/gi,
         /\b(?:shall|must|should|will)\s+try\s+to\b/gi,
         /(?:должен|должна|обязан|обязана)\s+быть\s+способ(?:ен|на|но|ны)(?![A-Za-zА-Яа-яЁё0-9])/gi,
-        /способ(?:ен|на|но|ны)\s+\w+(?:ть|ти)(?![A-Za-zА-Яа-яЁё0-9])/gi,
+        // P1-47: \w в JS не включает кириллицу — русский инфинитив ловим через \p{L} с флагом u.
+        /способ(?:ен|на|но|ны)\s+[\p{L}]+?(?:ть|ти)(?![A-Za-zА-Яа-яЁё0-9])/giu,
       ];
       const out: Diagnostic[] = [];
-      absorb31: for (const segment of doc.segments) {
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
         const section = sectionHeadingAt(doc, segment.range.start.line);
         if (section && !isNormativeSection(section.text)) continue;
+        // Дедупликация перекрытий: «должна быть способна выполнять» матчится и веткой
+        // «должен быть способен», и веткой «способна + инфинитив» — это одно нарушение.
+        const taken: [number, number][] = [];
         for (const re of patterns) {
           re.lastIndex = 0;
           let m = re.exec(segment.text);
           while (m !== null) {
-            out.push(
-              diag(
-                'SA-STR-031',
-                `Лишний инфинитив «${m[0]}»: замените прямым глаголом действия`,
-                locateInSegment(segment, m.index, m[0].length),
-              ),
-            );
-            if (out.length >= 20) break absorb31;
+            const start = m.index;
+            const end = m.index + m[0].length;
+            if (!taken.some(([s, e]) => start < e && s < end)) {
+              taken.push([start, end]);
+              const found = m;
+              countCapped(cap, out, () =>
+                diag(
+                  'SA-STR-031',
+                  `Лишний инфинитив «${found[0]}»: замените прямым глаголом действия`,
+                  locateInSegment(segment, found.index, found[0].length),
+                ),
+              );
+            }
             m = re.exec(segment.text);
           }
         }
       }
+      finishDiagCap(cap, out, 'SA-STR-031', topRange());
       return out;
     },
   },
@@ -1380,7 +1461,7 @@ export const RULES: RuleDef[] = [
     title:
       'Отрицательная формулировка требования (shall not / не должна) вместо положительной границы',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
+    check: ({ doc, config }) => {
       const patterns = [
         /\b(?:shall|must|should|will)\s+not\b/gi,
         /\b(?:shalln'?t|mustn'?t|shouldn'?t|won'?t|never)\b/gi,
@@ -1388,25 +1469,27 @@ export const RULES: RuleDef[] = [
         /(?<![A-Za-zА-Яа-яЁё])не\s+(?:должен|должна|должно|должны|обязан|обязана|будет|будут)(?![A-Za-zА-Яа-яЁё])/gi,
       ];
       const out: Diagnostic[] = [];
-      absorb32: for (const segment of doc.segments) {
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
         const section = sectionHeadingAt(doc, segment.range.start.line);
         if (section && !isNormativeSection(section.text)) continue;
         for (const re of patterns) {
           re.lastIndex = 0;
           let m = re.exec(segment.text);
           while (m !== null) {
-            out.push(
+            const found = m;
+            countCapped(cap, out, () =>
               diag(
                 'SA-STR-032',
-                `Отрицательная формулировка «${m[0]}»: сформулируйте положительно с измеримой границей`,
-                locateInSegment(segment, m.index, m[0].length),
+                `Отрицательная формулировка «${found[0]}»: сформулируйте положительно с измеримой границей`,
+                locateInSegment(segment, found.index, found[0].length),
               ),
             );
-            if (out.length >= 20) break absorb32;
             m = re.exec(segment.text);
           }
         }
       }
+      finishDiagCap(cap, out, 'SA-STR-032', topRange());
       return out;
     },
   },
@@ -1418,34 +1501,52 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-033',
     title: 'Неопределённый временной срок без числовой границы (as soon as possible / немедленно)',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
+    check: ({ doc, config }) => {
+      // P1-45: «as soon as <событие>» — EARS-триггер, не флаг; только possible/practicable.
       const vagueTime =
-        /\b(?:as\s+soon\s+as|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте)(?![A-Za-zА-Яа-яЁё])/gi;
+        /\b(?:as\s+soon\s+as\s+(?:possible|practicable)|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте)(?![A-Za-zА-Яа-яЁё])/gi;
       const explicitTime =
         /\b\d+(?:[.,]\d+)?\s*(?:sec\w*|min\w*|hours?|days?|ms|s)\b|\bwithin\s+\d|\bв\s+течение\s+\d/i;
       const out: Diagnostic[] = [];
-      absorb33: for (const segment of doc.segments) {
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
         const section = sectionHeadingAt(doc, segment.range.start.line);
         if (section && !isNormativeSection(section.text)) continue;
         const text = segment.text;
-        vagueTime.lastIndex = 0;
-        if (!vagueTime.test(text) || explicitTime.test(text)) continue;
+        // P1-46.1: явный срок относится к конкретному предложению/клаузе с вхождением,
+        // а не ко всему сегменту («respond immediately. retained within 24 hours» —
+        // срок второго предложения не покрывает немедленно первого).
         vagueTime.lastIndex = 0;
         let m = vagueTime.exec(text);
         while (m !== null) {
-          out.push(
-            diag(
-              'SA-STR-033',
-              `Неопределённый временной срок «${m[0]}»: укажите измеримый срок (например «в течение 2 с»)`,
-              locateInSegment(segment, m.index, m[0].length),
-            ),
+          const winStart = Math.max(
+            text.lastIndexOf('.', m.index),
+            text.lastIndexOf('!', m.index),
+            text.lastIndexOf('?', m.index),
+            text.lastIndexOf(';', m.index),
+            text.lastIndexOf('\n', m.index),
           );
-          if (out.length >= 20) break absorb33;
+          let winEnd = text.length;
+          for (const sep of ['.', '!', '?', ';', '\n']) {
+            const pos = text.indexOf(sep, m.index + m[0].length);
+            if (pos !== -1 && pos < winEnd) winEnd = pos;
+          }
+          const window = text.slice(winStart + 1, winEnd);
+          if (!explicitTime.test(window)) {
+            const found = m;
+            countCapped(cap, out, () =>
+              diag(
+                'SA-STR-033',
+                `Неопределённый временной срок «${found[0]}»: укажите измеримый срок (например «в течение 2 с»)`,
+                locateInSegment(segment, found.index, found[0].length),
+              ),
+            );
+          }
           m = vagueTime.exec(text);
         }
         vagueTime.lastIndex = 0;
-        if (out.length >= 20) break;
       }
+      finishDiagCap(cap, out, 'SA-STR-033', topRange());
       return out;
     },
   },
@@ -1471,22 +1572,24 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
       : [diag(rule.id, rule.message, topRange(), rule.severity)];
   }
   const out: Diagnostic[] = [];
-  absorb: for (const segment of doc.segments) {
+  const cap = diagCap(ctx.config);
+  for (const segment of doc.segments) {
     const re = new RegExp(rule.pattern, 'giu');
     let m = re.exec(segment.text);
     while (m !== null) {
-      out.push(
+      const found = m;
+      countCapped(cap, out, () =>
         diag(
           rule.id,
-          rule.message.replaceAll('{match}', m[0]),
-          locateInSegment(segment, m.index, m[0].length),
+          rule.message.replaceAll('{match}', found[0]),
+          locateInSegment(segment, found.index, found[0].length),
           rule.severity,
         ),
       );
-      if (out.length >= 20) break absorb;
       m = re.exec(segment.text);
     }
   }
+  finishDiagCap(cap, out, rule.id, topRange());
   return out;
 }
 

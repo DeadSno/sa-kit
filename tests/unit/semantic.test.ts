@@ -7,6 +7,7 @@ import {
   assertEgressAllowed,
   assessDocument,
   createAgentProvider,
+  createAnthropicProvider,
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   extractJson,
@@ -354,6 +355,71 @@ describe('privacy=local-only (P0-14)', () => {
     );
     expect(() => assertEgressAllowed('http://localhost:8080/v1', 'local-only')).not.toThrow();
     expect(() => assertEgressAllowed('http://[::1]:8080/v1', 'local-only')).not.toThrow();
+  });
+
+  it('P0-19: direct-провайдеры при privacy=standard требуют https для внешнего хоста', () => {
+    const baseOpts = { model: 'm', timeoutMs: 1000, privacy: 'standard' as const };
+    expect(() =>
+      createOpenAiCompatibleProvider({
+        ...baseOpts,
+        provider: 'openai-compatible',
+        baseUrl: 'http://example.com/v1',
+        apiKey: 'secret',
+      }),
+    ).toThrow(/только по https/);
+    expect(() =>
+      createAnthropicProvider({
+        ...baseOpts,
+        provider: 'anthropic',
+        baseUrl: 'http://example.com',
+        apiKey: 'secret',
+      }),
+    ).toThrow(/только по https/);
+    expect(() =>
+      createOpenAiCompatibleProvider({
+        ...baseOpts,
+        provider: 'openai-compatible',
+        baseUrl: 'https://user:pass@example.com/v1',
+      }),
+    ).toThrow(/userinfo/);
+    expect(() =>
+      createOpenAiCompatibleProvider({
+        ...baseOpts,
+        provider: 'openai-compatible',
+        baseUrl: 'ftp://127.0.0.1:21/v1',
+      }),
+    ).toThrow(/Неподдерживаемая схема/);
+    expect(() =>
+      createOpenAiCompatibleProvider({
+        ...baseOpts,
+        provider: 'openai-compatible',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'secret',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      createOpenAiCompatibleProvider({
+        ...baseOpts,
+        provider: 'openai-compatible',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      createAnthropicProvider({
+        ...baseOpts,
+        provider: 'anthropic',
+        baseUrl: 'https://api.anthropic.com',
+        apiKey: 'secret',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      createAnthropicProvider({
+        ...baseOpts,
+        provider: 'anthropic',
+        baseUrl: 'http://localhost:8080',
+        apiKey: 'secret',
+      }),
+    ).not.toThrow();
   });
 
   it('307 на внешний хост отклоняется без перехода по редиректу', async () => {

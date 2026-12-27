@@ -139,4 +139,16 @@ describe('navigation core', () => {
     const plan = planRename(inputs, 'FR-07', 'FR-08', config);
     expect(plan.files.map((f) => f.path).sort()).toEqual(['a.md', 'b.md']);
   });
+
+  it('P2-55: rename TC с доменным суффиксом (TC-API-01 → TC-API-02) и без домена', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const inputs = [
+      { path: 'tc.md', source: '# Тесты\n\n## TC-API-01 — Логин\n\nПокрывает US-001.\n' },
+      { path: 'a.md', source: '# T\n\nСм. TC-API-01.\n' },
+    ];
+    const plan = planRename(inputs, 'TC-API-01', 'TC-API-02', config);
+    expect(plan.files.map((f) => f.path).sort()).toEqual(['a.md', 'tc.md']);
+    expect(planRename(inputs, 'TC-API-01', 'TC-02', config).newId).toBe('TC-02');
+    expect(() => planRename(inputs, 'TC-API-01', 'TC-API', config)).toThrow(/TC-DOMAIN-NN/);
+  });
 });

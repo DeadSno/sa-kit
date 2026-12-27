@@ -12,6 +12,7 @@ import {
   applySuggestionRangeFixes,
   assessDocument,
   atomicWriteTextFileSync,
+  baseId,
   buildFixPrompt,
   buildRequirementGraph,
   buildWorkspaceIndex,
@@ -44,6 +45,7 @@ import {
   loadBaseline,
   MAX_DOC_BYTES,
   mergeDiagnostics,
+  normalizeWorkspacePath,
   parseDocument,
   parseReqif,
   planFixes,
@@ -149,7 +151,14 @@ function collectDocs(
   if (opts?.warnUnmatched && args.length > 0 && files.length === 0) {
     throw new Error(`Не найдено файлов по указанным путям: ${args.join(', ')}`);
   }
-  return readInputs(files, cwd).flatMap((f) => {
+  const inputs = readInputs(files, cwd);
+  // P1-52: все файлы пропущены по капу размера — пустой корпус это ошибка, а не успех.
+  if (files.length > 0 && inputs.length === 0) {
+    throw new Error(
+      `Все файлы (${files.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего проверять`,
+    );
+  }
+  return inputs.flatMap((f) => {
     const doc = parseDocument(f.path, f.source);
     if (config.collections.enabled && !doc.frontmatter?.id) {
       const parts = splitCollection(doc);
@@ -161,7 +170,13 @@ function collectDocs(
 
 function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
   const out: { path: string; source: string }[] = [];
+  // P1-50: единый POSIX-ключ пути (как WorkspaceContext в MCP/LSP) — иначе на Windows
+  // путь с `\` расходится с MCP (`spec/a.md` ≠ `spec\a.md`) и ломает baseline-fingerprint.
+  const seen = new Set<string>();
   for (const p of paths) {
+    const relPath = normalizeWorkspacePath(relative(cwd, p) || p);
+    if (seen.has(relPath)) continue;
+    seen.add(relPath);
     // Единый для всех каналов кап размера (P2-18.5): большие файлы пропускаем с озвучиванием.
     try {
       const st = statSync(p);
@@ -175,7 +190,7 @@ function readInputs(paths: string[], cwd: string): { path: string; source: strin
       // stat не удался — readFileSync ниже даст понятную ошибку
     }
     out.push({
-      path: relative(cwd, p) || p,
+      path: relPath,
       source: readFileSync(p, 'utf8'),
     });
   }
@@ -387,6 +402,13 @@ program
         return;
       }
       let inputs = readInputs(files, cwd);
+      // P1-52: корпус только из файлов >512 КБ не должен давать score 100/exit 0.
+      if (inputs.length === 0) {
+        fail(
+          `Все файлы (${files.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего проверять`,
+        );
+        return;
+      }
       if (opts.fix) {
         const fixes = planFixes(inputs, config);
         for (const f of fixes) {
@@ -429,6 +451,7 @@ program
               hashes?: [string, string][];
               configHash?: string;
               report?: ReturnType<typeof runStructural>;
+              traceIds?: string[] | null;
             };
             if (saved.configHash && saved.configHash !== configFingerprint) {
               // P2-20.2: смена конфига делает прошлые диагностики stale — сбрасываем.
@@ -436,7 +459,10 @@ program
                 'sa-kit: incremental-state: конфиг изменился — состояние сброшено, полный пересчёт',
               );
             } else {
-              state = { hashes: new Map(saved.hashes ?? []) };
+              state = {
+                hashes: new Map(saved.hashes ?? []),
+                traceIds: saved.traceIds === undefined ? undefined : saved.traceIds,
+              };
               if (saved.report && Array.isArray(saved.report.files)) {
                 previousReport = saved.report;
               }
@@ -468,6 +494,10 @@ program
           state.hashes = new Map(
             inputs.map((f) => [f.path, createHash('sha256').update(f.source).digest('hex')]),
           );
+          // P1-48.1: первый прогон фиксирует trace-контекст в state (runIncremental не вызывался).
+          state.traceIds = traceRequirementIds
+            ? [...new Set(traceRequirementIds.map((id) => baseId(id)))].sort()
+            : null;
           cliErr(`sa-kit: incremental changed=${inputs.length} affected=0 unchanged=0`);
         }
       }
@@ -829,6 +859,7 @@ program
                 hashes: [...state.hashes],
                 configHash: configFingerprint,
                 report: stateReportSnapshot,
+                traceIds: state.traceIds ?? null,
               },
               null,
               2,
@@ -915,6 +946,13 @@ program
         config = applySaKitPreset(config, preset);
       const reqFiles = collectFiles([], config, cwd);
       const parsedDocs = readInputs(reqFiles, cwd).map((f) => parseDocument(f.path, f.source));
+      // P1-52: аналогично lint — пустой корпус из-за капа это ошибка, а не покрытие 0/0.
+      if (reqFiles.length > 0 && parsedDocs.length === 0) {
+        fail(
+          `Все файлы требований (${reqFiles.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего трассировать`,
+        );
+        return;
+      }
       const ids = [...buildWorkspaceIndex(parsedDocs).keys()];
       const includeDocs = opts.includeDocs === true;
       const report = await traceRequirements({
@@ -929,14 +967,17 @@ program
         cliLog(JSON.stringify(report, null, 2));
       } else {
         cliLog(
-          `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total})`,
+          `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total}), пройдено: ${report.coverage.passed}/${report.coverage.total}`,
         );
+        // P2-54: статус junit-ссылки виден в строке требования ([skipped]/[failed]/...).
+        const refLabel = (x: (typeof report.requirements)[number]['refs'][number]): string =>
+          `${x.file}:${x.line}${x.status ? ` [${x.status}]` : ''}`;
         for (const r of report.requirements) {
-          const refs = r.refs.map((x) => `${x.file}:${x.line}`).join(', ');
+          const refs = r.refs.map(refLabel).join(', ');
           cliLog(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}`);
         }
         for (const o of report.orphans) {
-          cliLog(`ORPHAN ${o.id}: ${o.refs.map((x) => `${x.file}:${x.line}`).join(', ')}`);
+          cliLog(`ORPHAN ${o.id}: ${o.refs.map(refLabel).join(', ')}`);
         }
         if (report.tests.length > 0) {
           cliLog('Тесты:');
@@ -944,10 +985,17 @@ program
             cliLog(`  ${t.name}: ${t.requirements.join(', ')}`);
           }
         }
+        // P2-58: файлы за лимитом размера не участвовали в покрытии — озвучиваем.
+        if (report.skippedLarge && report.skippedLarge.length > 0) {
+          cliLog(
+            `Пропущено по лимиту размера: ${report.skippedLarge.map((f) => `${f.path} (${f.size} байт)`).join(', ')}`,
+          );
+        }
       }
       if (coverageThreshold !== undefined) {
         if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
-      } else if (report.requirements.some((r) => r.refs.length === 0)) {
+      } else if (report.coverage.covered < report.coverage.total) {
+        // P2-54: требование только со skipped-junit ссылкой покрытым не считается.
         process.exitCode = 1;
       }
     } catch (err) {
@@ -1231,17 +1279,43 @@ program
         ...collectFiles(['**/*.md'], config, process.cwd()),
       ]);
       const corpus = readInputs([...corpusPaths], process.cwd());
-      const [generated] = planFixes([{ path: target, source: '' }], config, {
-        onlyRule: 'SA-STR-001',
-        workspaceInputs: corpus,
-      });
-      const nextId = generated?.source.match(/^id:\s*(\S+)/m)?.[1];
-      if (nextId && !targetKind) {
-        content = content.replaceAll(/\b(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/g, nextId);
+      // P1-53: шаблон со своим id (ears/gost — FR-01, обычные шаблоны) получает следующий
+      // свободный ID корпуса по типу шаблона, а не жёстко зашитый (иначе дубликат FR-01).
+      const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+      if (templateId) {
+        const stripped = content.replace(/^id:.*\n/m, '');
+        const [generatedFromTemplate] = planFixes([{ path: target, source: stripped }], config, {
+          onlyRule: 'SA-STR-001',
+          workspaceInputs: corpus,
+        });
+        const genId = generatedFromTemplate?.source.match(/^id:\s*(\S+)/m)?.[1];
+        if (genId) {
+          // Ширину номера сохраняем как в шаблоне (FR-01 → FR-02, а не FR-002).
+          const numMatch = /^(.*?)(\d+)$/.exec(genId);
+          const tmplNum = /(\d+)$/.exec(templateId);
+          const genPrefix = numMatch?.[1];
+          const genNum = numMatch?.[2];
+          const tmplWidth = tmplNum?.[1]?.length;
+          const nextId =
+            genPrefix !== undefined && genNum !== undefined && tmplWidth !== undefined
+              ? `${genPrefix}${String(Number(genNum)).padStart(tmplWidth, '0')}`
+              : genId;
+          if (nextId !== templateId) {
+            content = content.split(templateId).join(nextId);
+          }
+        }
+      } else {
+        const [generated] = planFixes([{ path: target, source: '' }], config, {
+          onlyRule: 'SA-STR-001',
+          workspaceInputs: corpus,
+        });
+        const nextId = generated?.source.match(/^id:\s*(\S+)/m)?.[1];
+        if (nextId && !targetKind) {
+          content = content.replaceAll(/\b(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/g, nextId);
+        }
       }
       writeFileSync(target, content, 'utf8');
-      // Печатаем id, который реально в содержимом (P2-26.2): для --target подстановка
-      // nextId в шаблон не выполняется, поэтому сгенерированный для лога id не показываем.
+      // Печатаем id, который реально в содержимом (P2-26.2).
       const contentId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
       cliLog(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
     } catch (err) {

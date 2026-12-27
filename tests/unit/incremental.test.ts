@@ -106,4 +106,52 @@ describe('runIncremental (F-02.2)', () => {
       ).toContain('SA-STR-003');
     }
   });
+
+  it('P1-48.1: включение trace без изменения файла даёт SA-STR-024; появление покрытия его снимает', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const files = [{ path: 'a.md', source: DOC('US-001', 'Система работает быстро.') }];
+    const state: IncrementalState = { hashes: new Map() };
+    const first = runIncremental(files, config, state);
+    expect(first.report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-024');
+
+    // changed=0, но trace включён с пустым покрытием → 024 появляется.
+    const second = runIncremental(files, config, state, first.report, {
+      traceRequirementIds: [],
+    });
+    expect(second.changedFiles).toEqual([]);
+    expect(second.report.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-024');
+
+    // Тест с US-001 появился: изменился только trace-контекст → 024 исчезает.
+    const third = runIncremental(files, config, state, second.report, {
+      traceRequirementIds: ['US-001'],
+    });
+    expect(third.changedFiles).toEqual([]);
+    expect(third.report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-024');
+
+    // Выключение trace → 024 исчезает обратно (как в полном прогоне без trace).
+    const fourth = runIncremental(files, config, state, third.report);
+    expect(fourth.report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-024');
+  });
+
+  it('P1-48.2: удаление/создание файла по markdown-ссылке помечает ссылающийся документ affected', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const a = {
+      path: 'a.md',
+      source: DOC('US-001', 'Подробности: [other](other.md).'),
+    };
+    const other = {
+      path: 'other.md',
+      source: DOC('US-002', 'Ничего не упоминает.'),
+    };
+    const state: IncrementalState = { hashes: new Map() };
+    const first = runIncremental([a, other], config, state);
+
+    const afterDelete = runIncremental([a], config, state, first.report);
+    expect(afterDelete.changedFiles).toEqual(['other.md']);
+    expect(afterDelete.affectedFiles).toContain('a.md');
+
+    const afterCreate = runIncremental([a, other], config, state, afterDelete.report);
+    expect(afterCreate.changedFiles).toEqual(['other.md']);
+    expect(afterCreate.affectedFiles).toContain('a.md');
+  });
 });

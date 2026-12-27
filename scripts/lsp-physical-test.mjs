@@ -400,6 +400,37 @@ try {
     (watchedResp.params.diagnostics ?? []).length > 0,
   );
 
+  // P1-52.2: открытый файл >512 КБ получает видимую диагностику, а не молчаливый пропуск
+  const bigPath = join(repoRoot, 'spec', 'examples', '__p152-big.md');
+  const bigUri = pathToFileURL(bigPath).href;
+  writeFileSync(bigPath, `# Big\n\n${'x'.repeat(600_000)}\n`, 'utf8');
+  try {
+    const markBig = messages.length;
+    notify('textDocument/didOpen', {
+      textDocument: {
+        uri: bigUri,
+        languageId: 'markdown',
+        version: 1,
+        text: readFileSync(bigPath, 'utf8'),
+      },
+    });
+    const bigDiag = await waitFor(
+      (m) =>
+        m.method === 'textDocument/publishDiagnostics' &&
+        m.params?.uri === bigUri &&
+        (m.params.diagnostics ?? []).some((d) => d.code === 'SA-KIT-LARGE'),
+      'publishDiagnostics SA-KIT-LARGE (big file)',
+      markBig,
+    );
+    check(
+      'P1-52.2: файл >512 КБ → диагностика SA-KIT-LARGE',
+      bigDiag.params.diagnostics.some((d) => d.code === 'SA-KIT-LARGE'),
+      `diagnostics=${bigDiag.params.diagnostics.length}`,
+    );
+  } finally {
+    rmSync(bigPath, { force: true });
+  }
+
   const shutdownId = request('shutdown', null);
   const shutdownResp = await waitFor((m) => m.id === shutdownId, 'shutdown result');
   check('shutdown: result null', shutdownResp.result === null);

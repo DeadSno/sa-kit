@@ -1,8 +1,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
-import { baseId, ID_TOKEN_REGEX } from '../ids/index.js';
-import type { TraceRef, TraceReport } from '../types/index.js';
+import { baseId, ID_TOKEN_REGEX, TC_HEADING_RE } from '../ids/index.js';
+import type { TraceRef, TraceRefStatus, TraceReport } from '../types/index.js';
 
 export const CODE_EXTENSIONS = new Set([
   '.ts',
@@ -49,6 +49,8 @@ export interface JUnitCase {
   testName: string;
   text: string;
   line: number;
+  /** P2-54: skipped/failure/error по телу testcase; иначе passed. */
+  status: TraceRefStatus;
 }
 
 function decodeXmlEntities(s: string): string {
@@ -102,10 +104,19 @@ export function parseJUnitXml(source: string): JUnitCase[] {
     // message-атрибут самого testcase (P1-29.2), включая самозакрывающиеся теги.
     const ownMessage = attrs.get('message') ?? '';
     const body = `${decodeXmlEntities(innerNoCdata.replace(/<[^>]+>/g, ' '))} ${attrText} ${ownMessage} ${cdataParts.join(' ')}`;
+    // P2-54: статус по дочерним элементам testcase в исходном inner (до вырезания тегов).
+    const status: TraceRefStatus = /<skipped\b/.test(inner)
+      ? 'skipped'
+      : /<failure\b/.test(inner)
+        ? 'failed'
+        : /<error\b/.test(inner)
+          ? 'error'
+          : 'passed';
     cases.push({
       testName: classname ? `${classname}.${name}` : name,
       text: `${classname ?? ''} ${name} ${body}`,
       line: source.slice(0, m.index).split('\n').length,
+      status,
     });
   }
   return cases;
@@ -211,7 +222,8 @@ function scanMdTestDoc(
   let currentTc: string | undefined;
   const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
   lines.forEach((line, i) => {
-    const hm = line.match(/^#{1,6}\s+(TC-\d{2,6})\b/);
+    // P2-55: TC с доменным суффиксом (TC-API-01) — секция тест-кейсов, как и TC-01.
+    const hm = line.match(TC_HEADING_RE);
     if (hm?.[1]) {
       currentTc = hm[1];
       if (!tcHeadings.includes(currentTc)) tcHeadings.push(currentTc);
@@ -242,14 +254,28 @@ export interface CodeRefLocation {
   token: string;
 }
 
+export interface SkippedLargeFile {
+  path: string;
+  size: number;
+}
+
 /** Точные позиции упоминаний ID в коде (для предупреждения/обновления при rename, P1-10). */
 export async function findCodeReferences(
   rootDir: string,
   token: string,
   exclude: string[] = [],
 ): Promise<CodeRefLocation[]> {
+  return (await findCodeReferencesDetailed(rootDir, token, exclude)).refs;
+}
+
+/** P2-58: как findCodeReferences, но с озвучиванием файлов, пропущенных по лимиту размера. */
+export async function findCodeReferencesDetailed(
+  rootDir: string,
+  token: string,
+  exclude: string[] = [],
+): Promise<{ refs: CodeRefLocation[]; skippedLarge: SkippedLargeFile[] }> {
   const targetBase = baseId(token);
-  if (targetBase.startsWith('TC-')) return [];
+  if (targetBase.startsWith('TC-')) return { refs: [], skippedLarge: [] };
   const files = await fg('**/*', {
     cwd: rootDir,
     onlyFiles: true,
@@ -257,13 +283,18 @@ export async function findCodeReferences(
     followSymbolicLinks: false,
   });
   const out: CodeRefLocation[] = [];
+  const skippedLarge: SkippedLargeFile[] = [];
   for (const rel of files) {
     const dot = rel.lastIndexOf('.');
     if (dot < 0 || !CODE_EXTENSIONS.has(rel.slice(dot).toLowerCase())) continue;
     const abs = join(rootDir, rel);
     try {
       const st = await stat(abs);
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
+      if (!st.isFile()) continue;
+      if (st.size > MAX_FILE_BYTES) {
+        skippedLarge.push({ path: rel, size: st.size });
+        continue;
+      }
       const text = await readFile(abs, 'utf8');
       const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
       text.split('\n').forEach((line, lineIdx) => {
@@ -283,7 +314,7 @@ export async function findCodeReferences(
       // best-effort
     }
   }
-  return out;
+  return { refs: out, skippedLarge };
 }
 
 /** Фаза 1: поиск ID-токенов по тексту исходников (без AST — детерминированно, языконезависимо). */
@@ -313,6 +344,7 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     followSymbolicLinks: false,
   });
 
+  const skippedLarge: SkippedLargeFile[] = [];
   for (const rel of files) {
     const dot = rel.lastIndexOf('.');
     if (dot < 0) continue;
@@ -323,7 +355,12 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     const abs = join(opts.rootDir, rel);
     try {
       const st = await stat(abs);
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
+      if (!st.isFile()) continue;
+      // P2-58: пропуск по лимиту озвучивается в отчёте, а не молча искажает покрытие.
+      if (st.size > MAX_FILE_BYTES) {
+        skippedLarge.push({ path: rel, size: st.size });
+        continue;
+      }
       const text = await readFile(abs, 'utf8');
       if (isMd) {
         scanMdTestDoc(rel, text, addRef);
@@ -374,7 +411,12 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     for (const tc of parseJUnitXml(xml)) {
       tokenRe.lastIndex = 0;
       for (const m of tc.text.matchAll(tokenRe)) {
-        addRef(baseId(m[0]), { file: refFile, line: tc.line, testName: tc.testName });
+        addRef(baseId(m[0]), {
+          file: refFile,
+          line: tc.line,
+          testName: tc.testName,
+          status: tc.status,
+        });
       }
     }
   }
@@ -384,10 +426,18 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     .filter(([id]) => !wanted.has(id))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([id, refs]) => ({ id, refs }));
-  const covered = requirements.filter((r) => r.refs.length > 0).length;
+  // P2-54 политика: skipped-junit тест не запускался и покрытием не считается;
+  // failed/error запускались (покрытие есть, зелёным не считается); ссылки из кода —
+  // существование теста. passed — junit passed или ссылка из кода/md.
+  const isCovering = (ref: TraceRef): boolean => ref.status !== 'skipped';
+  const isPassed = (ref: TraceRef): boolean =>
+    ref.status === undefined || ref.status === 'passed' || ref.status === 'unknown';
+  const covered = requirements.filter((r) => r.refs.some(isCovering)).length;
+  const passed = requirements.filter((r) => r.refs.some(isPassed)).length;
   const total = requirements.length;
   const coverage = {
     covered,
+    passed,
     total,
     percent: total === 0 ? 100 : Math.round((covered / total) * 100),
   };
@@ -405,5 +455,11 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     .map(([name, ids]) => ({ name, requirements: [...ids].sort() }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return { requirements, orphans, coverage, tests };
+  return {
+    requirements,
+    orphans,
+    coverage,
+    tests,
+    ...(skippedLarge.length > 0 ? { skippedLarge } : {}),
+  };
 }

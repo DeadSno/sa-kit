@@ -60,6 +60,30 @@ describe('computeDiagnosticsByPath (LSP grouping)', () => {
     expect(ruleIds).toContain('SA-STR-007');
   });
 
+  it('P1-49: SA-STR-011 разрешает ссылки от rootDir воркспейса, а не от cwd процесса', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-lsp-root-'));
+    try {
+      mkdirSync(join(root, 'spec'));
+      writeFileSync(join(root, 'spec', 'other.md'), '# O\n\nТекст.\n', 'utf8');
+      const source =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\n[other](other.md) и [missing](missing.md)\n';
+      const config = structuredClone(DEFAULT_CONFIG);
+      const byPath = computeDiagnosticsByPath(
+        [{ uri: 'file:///spec/a.md', path: 'spec/a.md', source }],
+        config,
+        root,
+      );
+      const msgs011 = (byPath.get('spec/a.md') ?? [])
+        .filter((d) => d.ruleId === 'SA-STR-011')
+        .map((d) => d.message);
+      // Существующий other.md не флагается; отсутствующий missing.md — флагается.
+      expect(msgs011).toHaveLength(1);
+      expect(msgs011[0]).toContain('missing.md');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('buildRequirementIndex + findDeclarationLocations: fm и heading объявления', () => {
     const inputs = [
       {

@@ -166,7 +166,8 @@
     "thresholds": {
       "default": {
         "failUnder": 70,
-        "dedupMaxDocs": 500
+        "dedupMaxDocs": 500,
+        "maxDiagnosticsPerRule": 20
       },
       "type": "object",
       "properties": {
@@ -181,11 +182,18 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "maxDiagnosticsPerRule": {
+          "default": 20,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
         "failUnder",
-        "dedupMaxDocs"
+        "dedupMaxDocs",
+        "maxDiagnosticsPerRule"
       ],
       "additionalProperties": false
     },

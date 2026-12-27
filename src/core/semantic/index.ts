@@ -252,9 +252,16 @@ export function assertTrackerUrl(baseUrl: string, privacy: string): void {
     throw new Error(`Некорректный baseUrl: ${baseUrl}`);
   }
   if (url.username || url.password) throw new Error('baseUrl не должен содержать userinfo');
-  if (url.protocol !== 'https:' && !LOCAL_LOOPBACK_HOSTS.has(url.hostname)) {
-    throw new Error(`Внешний baseUrl разрешён только по https: ${baseUrl}`);
-  }
+  // P0-19: API-ключ уходит заголовком — внешний хост только по https, http только loopback;
+  // прочие схемы (ftp:, ws: и т.п.) отклоняем даже для loopback.
+  const isLoopback = LOCAL_LOOPBACK_HOSTS.has(url.hostname);
+  if (url.protocol === 'https:') return;
+  if (url.protocol === 'http:' && isLoopback) return;
+  throw new Error(
+    isLoopback
+      ? `Неподдерживаемая схема baseUrl (разрешены https и http для loopback): ${baseUrl}`
+      : `Внешний baseUrl разрешён только по https: ${baseUrl}`,
+  );
 }
 
 export async function fetchJsonGuarded(
@@ -371,7 +378,7 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
 /** OpenAI-совместимые API: OpenAI, DeepSeek, OpenRouter, Azure, Ollama (localhost). */
 export function createOpenAiCompatibleProvider(opts: DirectOptions): SemanticProvider {
   const base = (opts.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
-  assertEgressAllowed(base, opts.privacy);
+  assertTrackerUrl(base, opts.privacy);
   return {
     name: `openai-compatible:${base}`,
     model: opts.model,
@@ -409,7 +416,7 @@ export function createOpenAiCompatibleProvider(opts: DirectOptions): SemanticPro
 
 export function createAnthropicProvider(opts: DirectOptions): SemanticProvider {
   const base = (opts.baseUrl ?? 'https://api.anthropic.com').replace(/\/$/, '');
-  assertEgressAllowed(base, opts.privacy);
+  assertTrackerUrl(base, opts.privacy);
   const apiKey = opts.apiKey;
   if (!apiKey) throw new Error('Для Anthropic нужен API-ключ (env SA_KIT_LLM_API_KEY)');
   return {

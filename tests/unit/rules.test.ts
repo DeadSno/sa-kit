@@ -759,7 +759,7 @@ status: draft
 Ошибка ввода.
 `;
 
-  it('почти идентичные требования дают одну диагностику на меньший ID', () => {
+  it('P2-57: почти идентичные требования дают диагностику на обоих участниках пары', () => {
     const report = runStructural(
       [
         { path: 'a.md', source: dupDoc('US-001') },
@@ -777,7 +777,7 @@ status: draft
     const hits = report.files.flatMap((f) =>
       f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').map(() => f.path),
     );
-    expect(hits).toEqual(['a.md']);
+    expect(hits).toEqual(['a.md', 'b.md']);
   });
 
   it('P1-27.1: шаблонные AC/негатив и скелет не дают ложного дубликата разных ресурсов', () => {
@@ -843,11 +843,11 @@ ${formulation}
       path: f.path,
       n: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').length,
     }));
-    // Пары: (001,002) и (001,003) — на a.md; (002,003) — на b.md
+    // P2-57: каждая пара видна на обоих участниках: a→{002,003}, b→{001,003}, c→{001,002}.
     expect(hitsByPath).toEqual([
       { path: 'a.md', n: 2 },
-      { path: 'b.md', n: 1 },
-      { path: 'c.md', n: 0 },
+      { path: 'b.md', n: 2 },
+      { path: 'c.md', n: 2 },
     ]);
   });
 
@@ -1223,6 +1223,18 @@ ${body}
     expect(run030('Вероятность обнаружения будет 100%.')).toHaveLength(1);
     expect(run030('Доступность системы составляет не менее 99,9%.')).toHaveLength(0);
   });
+
+  it('P1-46.2: допуск в другой клаузе не покрывает номинал без границы', () => {
+    expect(
+      run030('The system shall operate at 12 V and the clock shall be 50 Hz ± 1 Hz.'),
+    ).toHaveLength(1);
+    expect(run030('The system shall operate at 12 V ± 1 V and the clock at 50 Hz.')).toHaveLength(1);
+    // Оба числа с допусками в своих клаузах — чисто.
+    expect(
+      run030('The system shall operate at 12 V ± 1 V and the clock shall be 50 Hz ± 1 Hz.'),
+    ).toHaveLength(0);
+    expect(run030('Питание не более 12 В, часы 50 Гц ± 1 Гц.')).toHaveLength(0);
+  });
 });
 
 describe('INCOSE R10: SA-STR-031 лишние инфинитивы', () => {
@@ -1262,6 +1274,13 @@ ${body}
     expect(run031('Система должна быть способна выполнять операцию.')).toHaveLength(1);
     expect(run031('The LIR shall install lids on jars.')).toHaveLength(0);
     expect(run031('Система должна выполнять операцию.')).toHaveLength(0);
+  });
+
+  it('P1-47: RU «способна + инфинитив» ловится (кириллица в \\p{L}); «способна» с существительным — чисто', () => {
+    expect(run031('Система способна обрабатывать 100 запросов в секунду.')).toHaveLength(1);
+    expect(run031('Система способна выполнять операцию.')).toHaveLength(1);
+    expect(run031('Система должна быть способна обрабатывать запросы.')).toHaveLength(1);
+    expect(run031('Система способна к нагрузке 100 запросов.')).toHaveLength(0);
   });
 });
 
@@ -1344,6 +1363,28 @@ ${body}
     expect(
       run033('The LIR shall report as soon as possible and shut down immediately.'),
     ).toHaveLength(2);
+  });
+
+  it('P1-45: EARS-триггер «As soon as <событие>» чист от 006/033 при ears on/off', () => {
+    const body = 'As soon as the user submits the form, the system shall process it.';
+    for (const earsEnabled of [true, false]) {
+      const cfg = structuredClone(DEFAULT_CONFIG);
+      cfg.ears.enabled = earsEnabled;
+      const ids = (
+        runStructural([{ path: 'a.md', source: doc033(body) }], cfg).files[0]?.diagnostics ?? []
+      ).map((d) => d.ruleId);
+      expect(ids).not.toContain('SA-STR-006');
+      expect(ids).not.toContain('SA-STR-033');
+    }
+    expect(run033('The LIR shall respond as soon as practicable.')).toHaveLength(1);
+  });
+
+  it('P1-46.1: срок во втором предложении не покрывает «immediately» в первом', () => {
+    expect(
+      run033('The system shall respond immediately. The audit log shall be retained within 24 hours.'),
+    ).toHaveLength(1);
+    expect(run033('The system shall respond within 2 sec. The audit log is retained immediately.')).toHaveLength(1);
+    expect(run033('The system shall respond immediately within 2 sec.')).toHaveLength(0);
   });
 });
 
@@ -1460,6 +1501,59 @@ status: draft
     expect(m?.completeness).toBeLessThan(100);
     expect(m?.clarity).toBeLessThan(100);
     expect(m?.consistency).toBeLessThan(100);
+  });
+});
+
+describe('P2-56: лимит диагностик на правило с полным счётчиком', () => {
+  const doc25 = `---
+id: US-994
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+Система должна быстро работать, быстро отвечать, быстро сохранять, быстро загружать, быстро отправлять, быстро проверять, быстро обновлять, быстро удалять, быстро создавать, быстро читать, быстро писать, быстро считать, быстро показывать, быстро скрывать, быстро искать, быстро находить, быстро менять, быстро хранить, быстро передавать, быстро получать, быстро обрабатывать, быстро запускать, быстро останавливать, быстро завершать и быстро открывать.
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('25 вхождений SA-STR-006: 20 warn + info-notice «первые 20 из 25»', () => {
+    const report = runStructural([{ path: 'a.md', source: doc25 }], structuredClone(DEFAULT_CONFIG));
+    const diags006 = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-006');
+    const warns = diags006.filter((d) => d.severity === 'warn');
+    const infos = diags006.filter((d) => d.severity === 'info');
+    expect(warns).toHaveLength(20);
+    expect(infos).toHaveLength(1);
+    expect(infos[0]?.message).toContain('первые 20 из 25');
+    expect(report.summary.warnings).toBeGreaterThanOrEqual(20);
+  });
+
+  it('maxDiagnosticsPerRule из конфига меняет лимит; большой лимит показывает все', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.thresholds.maxDiagnosticsPerRule = 30;
+    const report = runStructural([{ path: 'a.md', source: doc25 }], cfg);
+    const diags006 = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-006');
+    expect(diags006.filter((d) => d.severity === 'warn')).toHaveLength(25);
+    expect(diags006.filter((d) => d.severity === 'info')).toHaveLength(0);
+
+    const cfg5 = structuredClone(DEFAULT_CONFIG);
+    cfg5.thresholds.maxDiagnosticsPerRule = 5;
+    const report5 = runStructural([{ path: 'a.md', source: doc25 }], cfg5);
+    const diags5 = (report5.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-006');
+    expect(diags5.filter((d) => d.severity === 'warn')).toHaveLength(5);
+    expect(diags5.find((d) => d.severity === 'info')?.message).toContain('первые 5 из 25');
   });
 });
 

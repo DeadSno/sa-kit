@@ -627,6 +627,30 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('P2-57: sa_lint_structural path-режим видит SA-STR-025 на обоих документах пары', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-dup025-'));
+    try {
+      const dup = (id: string): string =>
+        `---\nid: ${id}\ntype: user-story\ntitle: Выбор слота\nstatus: draft\n---\n\n# Выбор слота\n\nКак пользователь, я хочу выбирать свободный временной слот онлайн, чтобы планировать день без очереди.\n\n## Критерии приёмки\n\n- AC1: Показываются только свободные слоты.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+      writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ include: ['*.md'] }), 'utf8');
+      writeFileSync(join(root, 'a.md'), dup('US-001'), 'utf8');
+      writeFileSync(join(root, 'b.md'), dup('US-002'), 'utf8');
+      for (const [path, other] of [
+        ['a.md', 'US-002'],
+        ['b.md', 'US-001'],
+      ] as const) {
+        const report = (await callTool('sa_lint_structural', { path }, root)) as {
+          files: { diagnostics: { ruleId: string; message: string }[] }[];
+        };
+        const hits = report.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-025');
+        expect(hits).toHaveLength(1);
+        expect(hits[0]?.message).toContain(other);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-13.2: sa_sync_jira push/pull на локальном Jira-стабе', async () => {
     const { createServer: createHttp } = await import('node:http');
     const seen: { method?: string; body: string }[] = [];
@@ -695,6 +719,119 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       expect(pulled.documents[0]?.path).toBe('PROJ-7.md');
       expect(pulled.documents[0]?.content).toContain('Импортированная задача');
       expect(seen.some((s) => s.method === 'POST' && s.body.includes('PROJ'))).toBe(true);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      jira.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-54: Jira v3 ADF — pull разворачивает ADF в текст, push отправляет ADF-объект, чужой формат предупреждает', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; body: string }[] = [];
+    const adf = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Описание из ADF про заказы.' }],
+        },
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'первый пункт' }] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const jira = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({ method: req.method, body });
+        res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+        if (req.url?.startsWith('/rest/api/3/search')) {
+          res.end(
+            JSON.stringify({
+              issues: [
+                {
+                  key: 'PROJ-7',
+                  fields: {
+                    summary: 'ADF задача',
+                    description: adf,
+                    issuetype: { name: 'Story' },
+                    status: { name: 'To Do' },
+                  },
+                },
+                {
+                  key: 'PROJ-8',
+                  fields: {
+                    summary: 'Странное описание',
+                    description: 42,
+                    issuetype: { name: 'Task' },
+                    status: { name: 'To Do' },
+                  },
+                },
+              ],
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ key: 'PROJ-100' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => jira.listen(0, '127.0.0.1', r));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-jira-adf-'));
+    const saved = { ...process.env };
+    try {
+      const port = (jira.address() as { port: number }).port;
+      process.env.JIRA_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.JIRA_EMAIL = 'agent@example.com';
+      process.env.JIRA_API_TOKEN = 'secret-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'pull' },
+        root,
+      )) as {
+        documents: { path: string; content: string }[];
+        warnings?: string[];
+      };
+      const doc7 = pulled.documents.find((d) => d.path === 'PROJ-7.md');
+      expect(doc7?.content).toContain('Описание из ADF про заказы.');
+      expect(doc7?.content).toContain('- первый пункт');
+      expect(pulled.warnings?.some((w) => w.includes('PROJ-8'))).toBe(true);
+
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'push' },
+        root,
+      )) as { pushed: number };
+      expect(pushed.pushed).toBe(1);
+      const post = seen.find((s) => s.method === 'POST');
+      const sentBody = JSON.parse(post?.body ?? '{}') as {
+        fields?: { description?: { type?: string; content?: unknown } };
+      };
+      expect(sentBody.fields?.description?.type).toBe('doc');
+      expect(JSON.stringify(sentBody.fields?.description)).toContain('пользователь');
     } finally {
       Object.keys(process.env).forEach((k) => {
         if (!(k in saved)) delete process.env[k];

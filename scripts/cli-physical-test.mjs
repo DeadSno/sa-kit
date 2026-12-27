@@ -840,6 +840,37 @@ try {
       !/[А-Яа-яЁё]/.test(`${noticeRun.stdout}\n${noticeRun.stderr}`),
     `notice=${noticeJson.notice ?? '(нет)'} stderr=${noticeRun.stderr.trim()}`,
   );
+  // P1-53: init --target ears/gost не должен дублировать занятый FR-01
+  for (const targetKind of ['ears', 'gost']) {
+    const initProj = join(tmp, `init-${targetKind}`);
+    mkdirSync(join(initProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(initProj, 'spec', 'old.md'),
+      '---\nid: FR-01\ntype: prd\ntitle: Старое\nstatus: draft\n---\n\n# Старое\n\nСистема должна работать.\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(initProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const initRun = await runCli(['init', '--target', targetKind, '--dir', 'spec/new', '--name', 'req.md'], initProj);
+    const created = readFileSync(join(initProj, 'spec', 'new', 'req.md'), 'utf8');
+    const createdId = /^id:\s*(\S+)/m.exec(created)?.[1];
+    const relint = await runCli(['lint', '--format', 'json', 'spec/new/req.md', 'spec/old.md'], initProj);
+    const relintJson = JSON.parse(relint.stdout);
+    const dupDiags = relintJson.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-003');
+    const id002Diags = relintJson.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-002');
+    check(
+      `P1-53: init --target ${targetKind} при занятом FR-01 создаёт свободный ID без SA-STR-003/002`,
+      initRun.status === 0 &&
+        createdId !== undefined &&
+        createdId !== 'FR-01' &&
+        dupDiags.length === 0 &&
+        id002Diags.length === 0,
+      `createdId=${createdId ?? '(нет)'} status=${initRun.status} dup=${dupDiags.length} id002=${id002Diags.length}`,
+    );
+  }
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

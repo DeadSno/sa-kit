@@ -5,6 +5,7 @@ import type { SaKitConfig } from '../config/index.js';
 import { atomicWriteTextFileSync } from '../fixer/index.js';
 import type { Diagnostic, Report } from '../types/index.js';
 import { rebuildReport, scoreFor } from '../validator/index.js';
+import { normalizeWorkspacePath } from '../workspace/index.js';
 
 export interface BaselineEntry {
   fingerprint: string;
@@ -21,13 +22,16 @@ export interface Baseline {
 /** legacy-хеш версии 1 (без ordinal) — для совместимости со старыми baseline. */
 export function legacyFingerprintDiagnostic(path: string, d: Diagnostic): string {
   const normalizedMessage = d.message.replace(/\s+/g, ' ').trim();
-  return createHash('sha256').update(`${d.ruleId}|${path}|${normalizedMessage}`).digest('hex');
+  // P1-50: путь в хэше — нормализованный POSIX-ключ, единая для всех каналов.
+  return createHash('sha256')
+    .update(`${d.ruleId}|${normalizeWorkspacePath(path)}|${normalizedMessage}`)
+    .digest('hex');
 }
 
 export function fingerprintDiagnostic(path: string, d: Diagnostic, ordinal = 0): string {
   const normalizedMessage = d.message.replace(/\s+/g, ' ').trim();
   return createHash('sha256')
-    .update(`${d.ruleId}|${path}|${normalizedMessage}|${ordinal}`)
+    .update(`${d.ruleId}|${normalizeWorkspacePath(path)}|${normalizedMessage}|${ordinal}`)
     .digest('hex');
 }
 
@@ -77,6 +81,17 @@ export function applyBaseline(
     baseline.version === 1
       ? new Set(baseline.entries.map((e) => e.fingerprint))
       : new Set<string>();
+  // P1-50: fallback для baseline, записанных до нормализации путей (Windows `\` в path
+  // и fingerprint): матч по (ruleId, нормализованный путь, сообщение) с тем же лимитом
+  // количества вхождений, что и записи baseline.
+  const tupleCounts = new Map<string, number>();
+  for (const e of baseline.entries) {
+    const normalizedPath = normalizeWorkspacePath(e.path);
+    // Только записи со старым написанием пути: для нормализованных работает точный fingerprint.
+    if (normalizedPath === e.path) continue;
+    const key = `${e.ruleId}|${normalizedPath}|${e.message.replace(/\s+/g, ' ').trim()}`;
+    tupleCounts.set(key, (tupleCounts.get(key) ?? 0) + 1);
+  }
   const ordinals = ordinalsFor(report);
   let suppressed = 0;
   const files = report.files.map((f) => {
@@ -85,6 +100,13 @@ export function applyBaseline(
         known.has(fingerprintDiagnostic(f.path, d, ordinals.get(d) ?? 0)) ||
         (legacyKnown.size > 0 && legacyKnown.has(legacyFingerprintDiagnostic(f.path, d)))
       ) {
+        suppressed++;
+        return false;
+      }
+      const tupleKey = `${d.ruleId}|${normalizeWorkspacePath(f.path)}|${d.message.replace(/\s+/g, ' ').trim()}`;
+      const left = tupleCounts.get(tupleKey) ?? 0;
+      if (left > 0) {
+        tupleCounts.set(tupleKey, left - 1);
         suppressed++;
         return false;
       }
