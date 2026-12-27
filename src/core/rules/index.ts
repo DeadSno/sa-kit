@@ -1305,9 +1305,21 @@ export const RULES: RuleDef[] = [
           // без сильного допуска — граница неопределена.
           const vagueBound =
             approxRe.test(trimmed) && /\d/.test(trimmed) && !strongToleranceRe.test(trimmed);
+          // P2-36 (INCOSE R33): абсолютный процент-номинал «will be 100%» без границы —
+          // неподдающееся проверке значение; целевые «не менее 99,9%» не флагаются.
+          const percentAbsolute =
+            /\b100\s*%/.test(trimmed) &&
+            /(will be|shall be|must be|is|are|составляет|составит|будет|будут|достигает|достигнет|равна|равен|равно)/i.test(
+              trimmed,
+            ) &&
+            !/(at least|at most|within|≤|≥|<=|>=|не менее|не более|минимум|максимум|minimum|maximum|not\s+100|не\s+100)/i.test(
+              trimmed,
+            );
           if (
             trimmed &&
-            ((physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) || vagueBound)
+            ((physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) ||
+              vagueBound ||
+              percentAbsolute)
           ) {
             out.push(
               diag(

@@ -433,3 +433,5 @@
 {"id":"S380","text":"The LIR shall report within approximately every 10 sec.","section":"Формулировка","expect":["SA-STR-030","SA-STR-006"],"source":"synthetic F-27 (SA-STR-030): positive-approx"}
 {"id":"S381","text":"Устройство выдерживает падение с высоты 4 feet.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic F-27 (SA-STR-030): positive-feet"}
 {"id":"S382","text":"Напряжение составляет около 12 В ±5%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-approx-with-tolerance"}
+{"id":"S383","text":"This detector probability will be 100%.","section":"Формулировка","expect":["SA-STR-030","SA-STR-018"],"source":"synthetic F-27 (SA-STR-030): positive-percent-absolute"}
+{"id":"S384","text":"Доступность системы составляет не менее 99,9%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-percent-bound"}

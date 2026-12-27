@@ -1218,6 +1218,10 @@ ${body}
     // P2-36 (INCOSE R33): аппроксиматор с bare-числом и концентрация без допуска.
     expect(run030('The LIR shall report about every 60.')).toHaveLength(1);
     expect(run030('The System shall limit contamination to 1 part per trillion.')).toHaveLength(1);
+    // P2-36 (INCOSE R33): абсолютный процент-номинал без границы; целевое значение с «не менее» — чисто.
+    expect(run030('This detector probability will be 100%.')).toHaveLength(1);
+    expect(run030('Вероятность обнаружения будет 100%.')).toHaveLength(1);
+    expect(run030('Доступность системы составляет не менее 99,9%.')).toHaveLength(0);
   });
 });
 
