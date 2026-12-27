@@ -98,7 +98,18 @@ function isLintable(doc: vscode.TextDocument): boolean {
   if (doc.languageId !== LANGUAGE_ID || doc.uri.scheme !== 'file') return false;
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const folderPath = folder?.uri.fsPath ?? '';
-  const explicit = vscode.workspace.getConfiguration('saKit', doc.uri).get<boolean | undefined>('enabled');
+  // Живая проверка (P2-45): объявленный boolean без default VS Code отдаёт из get()
+  // как false, поэтому tri-state читаем через inspect() — только реально заданные значения.
+  const inspected = vscode.workspace
+    .getConfiguration('saKit', doc.uri)
+    .inspect<boolean>('enabled');
+  const explicit =
+    inspected?.workspaceFolderLanguageValue ??
+    inspected?.workspaceLanguageValue ??
+    inspected?.globalLanguageValue ??
+    inspected?.workspaceFolderValue ??
+    inspected?.workspaceValue ??
+    inspected?.globalValue;
   if (explicit === true) return true;
   if (explicit === false) return false;
   return folderPath !== '' && existsSync(join(folderPath, 'sa-kit.config.json'));
