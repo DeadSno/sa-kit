@@ -83,7 +83,11 @@ jobs:
       - run: pnpm build
       # Trusted Publishing (OIDC): NODE_AUTH_TOKEN не задаём — setup-node с
       # registry-url + permissions.id-token: write обменивают OIDC-токен GitHub
-      # на доступ к npm; секрет NPM_TOKEN больше не нужен.
+      # на доступ к npm; секрет NPM_TOKEN больше не нужен. Bundled с Node 22
+      # npm 10.9 OIDC-обмен trusted publishing не умеет (нужен >=11.5.1):
+      # PUT уходил без авторизации и получал 404 — обновляем CLI явно.
+      - name: Обновить npm CLI для OIDC trusted publishing
+        run: npm install -g npm@latest
       - name: Publish with provenance
         run: npm publish --provenance --access public
       - name: Собрать и опубликовать VSIX (если задан VSCE_PAT)
