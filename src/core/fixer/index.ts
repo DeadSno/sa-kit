@@ -521,6 +521,48 @@ export function planQuickFixForDiagnostic(
   };
 }
 
+export interface SuggestionRangeFix {
+  range: Diagnostic['range'];
+  fragment: string;
+  replacement: string;
+}
+
+/**
+ * Применяет несколько точечных замен по диапазонам одного текста (AI-кандидаты
+ * `--fix-ai-apply`, P1-39): в обратном порядке по позициям, с проверкой, что
+ * фрагмент по диапазону всё ещё совпадает с ожидаемым. При перекрытии диапазонов,
+ * многострочном диапазоне или расхождении фрагмента возвращает null — вызывающий
+ * код не пишет файл (частичное применение поверх сдвинутых координат запрещено).
+ */
+export function applySuggestionRangeFixes(
+  source: string,
+  fixes: SuggestionRangeFix[],
+): string | null {
+  const sortedAsc = [...fixes].sort(
+    (a, b) =>
+      a.range.start.line - b.range.start.line || a.range.start.column - b.range.start.column,
+  );
+  for (let i = 1; i < sortedAsc.length; i++) {
+    const prev = sortedAsc[i - 1];
+    const cur = sortedAsc[i];
+    if (!prev || !cur) continue;
+    const overlaps =
+      cur.range.start.line < prev.range.end.line ||
+      (cur.range.start.line === prev.range.end.line &&
+        cur.range.start.column < prev.range.end.column);
+    if (overlaps) return null;
+  }
+  let out = source;
+  for (const fix of [...sortedAsc].reverse()) {
+    if (fix.range.start.line !== fix.range.end.line) return null;
+    const line = out.split('\n')[fix.range.start.line - 1] ?? '';
+    const current = line.slice(fix.range.start.column - 1, fix.range.end.column - 1);
+    if (current !== fix.fragment) return null;
+    out = replaceRangeText(out, fix.range, fix.replacement);
+  }
+  return out;
+}
+
 /**
  * Применяет replacement из semantic findings к тексту. Каждая находка занимает
  * первое свободное (не перекрывающееся с уже занятыми) вхождение цитаты —

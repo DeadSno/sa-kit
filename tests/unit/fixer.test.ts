@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   applySemanticReplacements,
+  applySuggestionRangeFixes,
   atomicWriteTextFileSync,
   minimalTextEdit,
   planFixes,
@@ -457,5 +458,47 @@ describe('planQuickFixForDiagnostic (editor quick-fix)', () => {
       },
     ]);
     expect(out).toBe('Система должна отвечать за p95 < 300 мс и без потери данных (RPO = 0).');
+  });
+});
+
+describe('applySuggestionRangeFixes (P1-39)', () => {
+  const range = (line: number, startCol: number, endCol: number) => ({
+    start: { line, column: startCol },
+    end: { line, column: endCol },
+  });
+
+  it('две замены в одной строке и в разных строках не сдвигают друг друга', () => {
+    const source = 'Работает быстро и удобно.\nВторая строка остаётся.\n';
+    // «быстро» в строке 1: символы 10–16 (1-based, end exclusive), «удобно» — 19–25.
+    const out = applySuggestionRangeFixes(source, [
+      { range: range(1, 10, 16), fragment: 'быстро', replacement: 'медленно' },
+      { range: range(1, 19, 25), fragment: 'удобно', replacement: 'неудобно' },
+      { range: range(2, 8, 14), fragment: 'строка', replacement: 'текст' },
+    ]);
+    expect(out).toBe('Работает медленно и неудобно.\nВторая текст остаётся.\n');
+  });
+
+  it('расхождение фрагмента, перекрытие и многострочный диапазон дают null', () => {
+    const source = 'Работает быстро.\n';
+    expect(
+      applySuggestionRangeFixes(source, [
+        { range: range(1, 10, 16), fragment: 'медленно', replacement: 'x' },
+      ]),
+    ).toBeNull();
+    expect(
+      applySuggestionRangeFixes(source, [
+        { range: range(1, 10, 16), fragment: 'быстро', replacement: 'x' },
+        { range: range(1, 13, 16), fragment: 'тро', replacement: 'y' },
+      ]),
+    ).toBeNull();
+    expect(
+      applySuggestionRangeFixes(source, [
+        {
+          range: { start: { line: 1, column: 1 }, end: { line: 2, column: 1 } },
+          fragment: 'Работает быстро.\n',
+          replacement: 'x',
+        },
+      ]),
+    ).toBeNull();
   });
 });

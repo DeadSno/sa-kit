@@ -9,6 +9,7 @@ import {
   applyBaseline,
   applySaKitPreset,
   applySemanticReplacements,
+  applySuggestionRangeFixes,
   assessDocument,
   atomicWriteTextFileSync,
   buildFixPrompt,
@@ -43,13 +44,13 @@ import {
   mergeDiagnostics,
   parseDocument,
   planFixes,
-  planQuickFixForDiagnostic,
   type ReportFormat,
   runIncremental,
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
   type SemanticProvider,
+  type SuggestionRangeFix,
   saveBaseline,
   splitCollection,
   TARGET_TEMPLATES,
@@ -652,7 +653,8 @@ program
           const workSource = new Map(inputs.map((i) => [i.path, i.source]));
           const aiChanged = new Set<string>();
           // P2-14.2: кандидаты на файл собираются и опрашиваются ограниченным
-          // пулом (concurrency) под тем же бюджетом; применение — в исходном порядке.
+          // пулом (concurrency) под тем же бюджетом; diff печатается в исходном
+          // порядке, применение — пофайлово в обратном порядке позиций (P1-39).
           interface AiCandidate {
             fileReport: (typeof report.files)[number];
             realPath: string;
@@ -707,6 +709,7 @@ program
               return { candidate: c, replacement: '', budgetSkipped: false as const };
             }
           });
+          const applicableByFile = new Map<string, SuggestionRangeFix[]>();
           for (const outcome of aiOutcomes) {
             if (outcome.budgetSkipped) {
               fixAiBudgetSkipped++;
@@ -715,18 +718,33 @@ program
             const { fileReport, realPath, diag, fragment } = outcome.candidate;
             const replacement = outcome.replacement;
             if (!replacement || replacement === fragment || replacement.includes('\n')) continue;
-            const src = workSource.get(realPath) ?? '';
-            const plan = planQuickFixForDiagnostic({ path: realPath, source: src }, config, {
-              ...diag,
-              suggestion: replacement,
-            });
-            if (!plan) continue;
             cliErr(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
             cliErr(`- ${fragment}`);
             cliErr(`+ ${replacement}`);
             if (opts.fixAiApply) {
-              workSource.set(realPath, plan.newSource);
-              aiChanged.add(realPath);
+              const list = applicableByFile.get(realPath) ?? [];
+              list.push({ range: diag.range, fragment, replacement });
+              applicableByFile.set(realPath, list);
+            }
+          }
+          // P1-39: применяем по файлу целиком и в обратном порядке позиций
+          // (applySuggestionRangeFixes проверяет фрагменты): при расхождении или
+          // пересечении диапазонов файл остаётся без изменений, а не повреждается
+          // применёнными со старыми координатами правками.
+          if (opts.fixAiApply) {
+            for (const [realPath, fixes] of applicableByFile) {
+              const src = workSource.get(realPath) ?? '';
+              const next = applySuggestionRangeFixes(src, fixes);
+              if (next === null) {
+                cliErr(
+                  `sa-kit: --fix-ai: правки для ${realPath} не применены — диапазоны расходятся или пересекаются, файл оставлен без изменений`,
+                );
+                continue;
+              }
+              if (next !== src) {
+                workSource.set(realPath, next);
+                aiChanged.add(realPath);
+              }
             }
           }
           if (fixAiBudgetSkipped > 0) reportBudgetExhausted(fixAiBudgetSkipped);

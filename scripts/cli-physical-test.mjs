@@ -357,6 +357,48 @@ try {
     `plan=${aiPlan.status} apply=${aiApply.status}`,
   );
 
+  // P1-39: --fix-ai-apply с несколькими кандидатами в одном файле не повреждает текст
+  const ai2Proj = join(tmp, 'fixai2-proj');
+  mkdirSync(join(ai2Proj, 'spec'), { recursive: true });
+  const ai2Doc =
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n\nСистема должна быстро и удобно работать.\nВторая строка быстро проверяется.\n';
+  const ai2Expected = ai2Doc.replaceAll('быстро', 'медленно').replaceAll('удобно', 'медленно');
+  writeFileSync(join(ai2Proj, 'spec', 'a.md'), ai2Doc, 'utf8');
+  const ai2Agent = join(ai2Proj, 'agent.mjs');
+  writeFileSync(
+    ai2Agent,
+    [
+      'let input = "";',
+      "process.stdin.on('data', (c) => (input += c.toString('utf8')));",
+      "process.stdin.on('end', () => process.stdout.write(JSON.stringify({ replacement: 'медленно' })));",
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(ai2Proj, 'sa-kit.config.json'),
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      // Изолируем кандидатов SA-STR-006: иначе сюда же попадает SA-STR-021 по строке AC1.
+      rules: { 'SA-STR-021': 'off' },
+      semantic: { mode: 'agent', command: process.execPath, args: [ai2Agent], timeoutMs: 15000 },
+      cache: { enabled: false },
+    }),
+    'utf8',
+  );
+  const ai2Apply = await runCli(
+    ['lint', 'spec/a.md', '--semantic', 'agent', '--fix-ai-apply'],
+    ai2Proj,
+  );
+  const ai2After = readFileSync(join(ai2Proj, 'spec', 'a.md'), 'utf8');
+  check(
+    'P1-39: --fix-ai-apply с тремя кандидатами (две в строке, одна ниже) не повреждает файл',
+    ai2After === ai2Expected &&
+      ai2After.includes('## Критерии приёмки') &&
+      !ai2Apply.stdout.includes('SA-STR-006'),
+    `apply=${ai2Apply.status} after=${JSON.stringify(ai2After.slice(-120))}`,
+  );
+
   // F-14/F-13: html/badge/csv форматы lint и export reqif/jira
   const htmlRun = await runCli(['lint', 'spec/a.md', '--format', 'html'], proj);
   const badgeRun = await runCli(['lint', 'spec/a.md', '--format', 'badge'], proj);
