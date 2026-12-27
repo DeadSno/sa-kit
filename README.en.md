@@ -8,6 +8,8 @@ requirement → test traceability by ID.
 
 Prototype version: **0.0.2**. Node ≥ 22.12.
 
+![SA-Kit demo](assets/demo.svg)
+
 ## Quick start
 
 ```bash

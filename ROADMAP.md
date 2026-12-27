@@ -77,21 +77,16 @@
 
 ## Деталь: LSP и редакторские возможности
 
-### Задача F-07 (остаток): Расширение навигации и редактирования в LSP / VS Code
-Закрыто: workspace/symbol, completion ID, CodeLens покрытия в LSP и расширении, prepareRename в расширении, minimal edits.
-- Подзадача F-07.4: Diagnostics Explorer (группировка по правилам) и рефакторинг «Extract to new requirement».
-
 ### Задача F-08 (остаток): Semantic review из редактора через host-модель
-Закрыто: команда `saKit.reviewWithHostModel` в расширении через VS Code Language Model API (промпт core, валидация цитат, SA-SEM-* в DiagnosticCollection с evidenceQuote-диапазонами).
-- Подзадача F-08.3 (остаток): Интеграционный тест на цепочку «редактор → хост-модель → диагностики» (требуется живой VS Code хост с LM-провайдером; в CI недоступен).
+Закрыто: команда `saKit.reviewWithHostModel` (LM API), цепочка вынесена в core `reviewWithHostModel` и покрыта unit-тестом с фейковой моделью (F-08.3 как логика).
+- Подзадача F-08.3 (остаток): Живая интеграционная проверка в VS Code хосте с LM-провайдером (в CI недоступна).
 
 ## Деталь: Трассировка, генерация и графы
 
 ## Деталь: Экспорт, интеграции и отчётность
 
-### Задача F-13 (остаток): Синхронизация с трекерами
-Закрыто: экспорт CSV/ReqIF/Jira-JSON, AsciiDoc на входе (конвертер заголовков в парсере), ReqIF round-trip (`parseReqif`), MCP `sa_sync_jira` (push/pull/bidirectional через REST, креды из env; проверено на Jira-стабе).
-- Подзадача F-13.2 (остаток): YouTrack-адаптер для `sa_sync_jira`.
+### Задача F-13 (остаток): YouTrack push-формат
+Закрыто: экспорт CSV/ReqIF/Jira-JSON, AsciiDoc на входе, ReqIF round-trip, MCP `sa_sync_jira` (Jira push/pull/bidirectional и YouTrack pull/push через `tracker: "youtrack"`, проверено на локальных стабах).
 
 ## Деталь: Экосистема, локализация и видимость
 
@@ -99,9 +94,7 @@
 Закрыто: словари/триады/пассив de/fr; `locale: ru|en`, EN-сообщения правил и итогов в text/csv/html, EN-README (`README.en.md`), тест сохранения RU.
 - Подзадача F-19.2 (остаток): EN-перевод остальных CLI-текстов (справка, ошибки, doctor/rules) и JSON/SARIF-сообщений.
 
-### Задача F-20: Видимость проекта
-Источник: `README.md` (нет демо-GIF, нет EN-версии), `scripts/demo.ps1` (скрипт демо, не медиа), нет сайта-доки и листингов.
-- Подзадача F-20.1: Демо-GIF в README.
-- Подзадача F-20.2: Сайт-документация на базе `docs/`.
-- Подзадача F-20.3: Листинги в каталогах MCP-серверов и LSP-клиентов; публикация VSIX / GitHub Action (связано с P2-9).
+### Задача F-20 (остаток): Видимость проекта
+Закрыто кодом: анимированный демо-SVG в README (`assets/demo.svg`, генератор `scripts/generate-demo-svg.mjs`), статичный сайт `docs/site/` + workflow Pages, чеклист листингов `docs/LISTINGS.md`, публикация VSIX/OpenVSX шагами release при секретах.
+- Подзадача F-20.3 (исполнение): подать заявки в каталоги MCP/LSP и выполнить публикации (действие мейнтейнера вне репозитория; связано с P2-9.3).
 

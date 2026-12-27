@@ -97,6 +97,19 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           pnpm exec vsce publish --no-dependencies -p "$VSCE_PAT"
+      - name: Опубликовать VSIX в Open VSX (если задан OVSX_TOKEN)
+        working-directory: vscode-extension
+        env:
+          OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
+        run: |
+          if [ -z "$OVSX_TOKEN" ]; then
+            echo "OVSX_TOKEN не задан — публикация в Open VSX пропущена"
+            exit 0
+          fi
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm package:vsix
+          pnpm dlx ovsx publish *.vsix -p "$OVSX_TOKEN"
       - name: Создать GitHub Release из CHANGELOG
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

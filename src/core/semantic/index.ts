@@ -459,6 +459,24 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
   };
 }
 
+/**
+ * Цепочка «редактор → хост-модель → диагностики» (F-08.3): промпт строится ядром,
+ * транспорт (VS Code LM, MCP-хост) передаётся вызывающим кодом.
+ */
+export async function reviewWithHostModel(
+  doc: { id?: string | null; path: string; source: string },
+  sendPrompt: (prompt: string) => Promise<string>,
+): Promise<{ diagnostics: Diagnostic[]; accepted: number; dropped: number }> {
+  const prompt = buildSemanticPrompt(doc);
+  const text = await sendPrompt(prompt);
+  const validated = validateFindings(extractJson(text), doc.source);
+  return {
+    diagnostics: diagnosticsFromFindings(validated.findings, doc.source),
+    accepted: validated.findings.length,
+    dropped: validated.dropped,
+  };
+}
+
 export interface AssessOptions {
   cache?: FileCache;
   allowErrorSeverity?: boolean;

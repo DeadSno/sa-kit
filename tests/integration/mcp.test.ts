@@ -448,6 +448,86 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
+    try {
+      const { runStructural, loadConfig } = await import('../../src/core/index.js');
+      const { readFileSync: rf } = await import('node:fs');
+      const us =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+      const ref = us
+        .replace('id: US-001', 'id: US-002')
+        .replace('Как пользователь', 'См. US-001 и US-999. Как пользователь');
+      writeFileSync(join(root, 'us.md'), us, 'utf8');
+      writeFileSync(join(root, 'ref.md'), ref, 'utf8');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      const viaMcp = (await callTool('sa_lint_structural', { path: 'ref.md' }, root)) as {
+        files: {
+          diagnostics: { ruleId: string; severity: string; message: string; range: unknown }[];
+        }[];
+      };
+      const cfg = loadConfig(root).config;
+      const expected = runStructural(
+        [
+          { path: 'us.md', source: rf(join(root, 'us.md'), 'utf8') },
+          { path: 'ref.md', source: rf(join(root, 'ref.md'), 'utf8') },
+        ],
+        cfg,
+      ).files.find((f) => f.path === 'ref.md');
+      expect(viaMcp.files[0]?.diagnostics).toEqual(expected?.diagnostics);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-13.2: sa_sync_jira с tracker=youtrack на локальном стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: string[] = [];
+    const yt = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push(`${req.method} ${req.url}`);
+        res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+        if (req.url?.startsWith('/api/issues') && req.method === 'GET') {
+          res.end(
+            JSON.stringify([
+              { idReadable: 'PROJ-3', summary: 'Задача YouTrack', description: 'Описание' },
+            ]),
+          );
+        } else {
+          res.end(JSON.stringify({ id: '1-1', idReadable: 'PROJ-100' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => yt.listen(0, '127.0.0.1', r));
+    const saved = { ...process.env };
+    try {
+      const port = (yt.address() as { port: number }).port;
+      process.env.YOUTRACK_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.YOUTRACK_TOKEN = 'yt-token';
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'pull', tracker: 'youtrack' },
+        mkdtempSync(join(tmpdir(), 'sa-kit-yt-')),
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('PROJ-3.md');
+      expect(pulled.documents[0]?.content).toContain('Задача YouTrack');
+      expect(seen.some((s) => s.startsWith('GET /api/issues'))).toBe(true);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      yt.close();
+    }
+  });
+
   it('неизвестный инструмент отклоняется', async () => {
     await expect(client.callTool({ name: 'sa_nope', arguments: {} })).rejects.toThrow();
   });

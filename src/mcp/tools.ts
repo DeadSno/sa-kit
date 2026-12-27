@@ -298,6 +298,81 @@ export async function callTool(
       };
     }
     case 'sa_sync_jira': {
+      const tracker = args.tracker === 'youtrack' ? 'youtrack' : 'jira';
+      const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
+      const syncProjectKey = typeof args.projectKey === 'string' ? args.projectKey : '';
+      if (!syncProjectKey) throw new Error('sa_sync_jira требует projectKey');
+      if (tracker === 'youtrack') {
+        const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');
+        const ytToken = process.env.YOUTRACK_TOKEN;
+        if (!ytBase || !ytToken) {
+          throw new Error('sa_sync_jira (youtrack) требует env YOUTRACK_BASE_URL, YOUTRACK_TOKEN');
+        }
+        const ytFetch = async (path: string, init: RequestInit = {}): Promise<unknown> => {
+          const res = await fetch(`${ytBase}${path}`, {
+            ...init,
+            headers: {
+              authorization: `Bearer ${ytToken}`,
+              accept: 'application/json',
+              'content-type': 'application/json',
+              ...(init.headers ?? {}),
+            },
+          });
+          const text = await res.text();
+          if (!res.ok)
+            throw new Error(
+              `YouTrack ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
+            );
+          return text ? (JSON.parse(text) as unknown) : null;
+        };
+        const ytResult: Record<string, unknown> = {
+          syncMode,
+          projectKey: syncProjectKey,
+          tracker,
+        };
+        if (syncMode === 'pull' || syncMode === 'bidirectional') {
+          const fields = 'id,summary,description,state(name),type(name)';
+          const data = (await ytFetch(
+            `/api/issues?fields=${encodeURIComponent(fields)}&query=${encodeURIComponent(`project: ${syncProjectKey}`)}`,
+          )) as {
+            idReadable?: string;
+            id?: string;
+            summary?: string;
+            description?: string;
+          }[];
+          ytResult.documents = (Array.isArray(data) ? data : []).map((issue) => {
+            const key = issue.idReadable ?? issue.id ?? 'ISSUE';
+            const summary = issue.summary ?? key;
+            return {
+              path: `${key}.md`,
+              content: `---\nid: ${key}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${issue.description ?? ''}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+            };
+          });
+          ytResult.pulled = Array.isArray(data) ? data.length : 0;
+        }
+        if (syncMode === 'push' || syncMode === 'bidirectional') {
+          const ctx = workspaceFor(root);
+          const docs = ctx.listInputs().map((i) => parseDocument(i.path, i.source));
+          const exported = JSON.parse(formatJira(docs)) as {
+            issues: { key: string; fields: Record<string, unknown> }[];
+          };
+          let created = 0;
+          for (const issue of exported.issues) {
+            await ytFetch('/api/issues?fields=id,idReadable', {
+              method: 'POST',
+              body: JSON.stringify({
+                project: { id: syncProjectKey },
+                summary: issue.fields.summary,
+                description: issue.fields.description,
+                $type: 'Issue',
+              }),
+            });
+            created++;
+          }
+          ytResult.pushed = created;
+        }
+        return ytResult;
+      }
       const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
       const email = process.env.JIRA_EMAIL;
       const apiToken = process.env.JIRA_API_TOKEN;

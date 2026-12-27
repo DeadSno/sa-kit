@@ -5,6 +5,16 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F9 (F-01 CLI/расширение, F-07.4, F-08.3 ядро, F-13 YouTrack, F-20 код)
+
+- **F-01**: CLI и расширение переведены на `WorkspaceContext.getConfig()`; тест эквивалентности MCP↔core.
+- **F-07.4**: Diagnostics Explorer в расширении (группировка по ruleId, переход к месту) и команда `Extract to New Requirement` (выделение → новый файл со следующим ID + ссылка в исходнике).
+- **F-08.3**: цепочка ревью вынесена в core `reviewWithHostModel` и покрыта unit-тестом с фейковой хост-моделью; живая проверка в VS Code осталась.
+- **F-13**: YouTrack-ветка `sa_sync_jira` (`tracker: "youtrack"`, pull/push; проверено на локальном стабе).
+- **F-20 (код)**: анимированный `assets/demo.svg` в README, сайт `docs/site/` + Pages workflow, `docs/LISTINGS.md`; P2-9.3: шаг Open VSX в release при `OVSX_TOKEN`.
+
+Проверено: 175 тестов, typecheck/lint/build (включая расширение), физические cli/lsp/action/semantic/mcp-http PASS.
+
 ### Проход F8 (F-01 LSP, F-06.5, F-08, F-13 остаток, F-19.2 EN-README)
 
 - **F-06.5**: SA-STR-025 — детерминированный семантический dedup (Jaccard ≥0.85 по словам, одна диагностика на пару).

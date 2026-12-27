@@ -190,6 +190,7 @@ export function createServer(deps: McpDeps = {}): McpServer {
       inputSchema: z.object({
         projectKey: z.string(),
         syncMode: z.enum(['push', 'pull', 'bidirectional']).optional(),
+        tracker: z.enum(['jira', 'youtrack']).optional(),
       }),
     },
     async (args) => runTool('sa_sync_jira', args, root),

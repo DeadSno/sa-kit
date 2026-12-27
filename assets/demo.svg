@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" aria-label="SA-Kit demo">
+<style>
+rect.bg{fill:#0d1117}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;fill:#c9d1d9}
+text.cmd{fill:#f0f6fc;font-weight:600}
+text.dim{fill:#8b949e}
+text.warn{fill:#d29922}
+text.plus{fill:#3fb950}
+text.minus{fill:#f85149}
+</style>
+<rect class="bg" width="720" height="300" rx="8"/>
+<circle cx="20" cy="18" r="5" fill="#f85149"/><circle cx="38" cy="18" r="5" fill="#d29922"/><circle cx="56" cy="18" r="5" fill="#3fb950"/>
+<text x="16" y="44" class="cmd" opacity="0">$ npx sa-kit lint spec/us-001.md<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="0s" repeatCount="indefinite"/></text>
+<text x="16" y="66" class="dim" opacity="0">spec/us-001.md [US-001] — score 88<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="0.8s" repeatCount="indefinite"/></text>
+<text x="16" y="88" class="warn" opacity="0">  spec/us-001.md:9:3 warn SA-STR-006 Слово-туман "быстро"<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="1.4s" repeatCount="indefinite"/></text>
+<text x="16" y="110" class="dim" opacity="0">Метрики: completeness=100 clarity=98 testability=100 traceability=n/a consistency=100<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="2s" repeatCount="indefinite"/></text>
+<text x="16" y="132" class="dim" opacity="0">Итого: errors=0 warnings=1 infos=0 score=97 exit=0<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="2.4s" repeatCount="indefinite"/></text>
+<text x="16" y="154" class="cmd" opacity="0">$ npx sa-kit lint spec/us-001.md --fix-ai --semantic agent<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="3.2s" repeatCount="indefinite"/></text>
+<text x="16" y="176" class="minus" opacity="0">- быстро<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="4s" repeatCount="indefinite"/></text>
+<text x="16" y="198" class="plus" opacity="0">+ за 2 секунды<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="4.4s" repeatCount="indefinite"/></text>
+<text x="16" y="220" class="cmd" opacity="0">$ npx sa-kit trace .<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="5.2s" repeatCount="indefinite"/></text>
+<text x="16" y="242" class="dim" opacity="0">Покрытие: 100% (1/1)<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.02;0.92;1" dur="8s" begin="5.8s" repeatCount="indefinite"/></text>
+</svg>

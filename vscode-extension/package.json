@@ -27,6 +27,23 @@
     "package:vsix": "vsce package --no-dependencies"
   },
   "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "saKit.diagnosticsExplorer",
+          "name": "SA-Kit Diagnostics"
+        }
+      ]
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "saKit.extractRequirement",
+          "when": "editorHasSelection && editorLangId == markdown",
+          "group": "1_modification"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "saKit.lintFile",
@@ -39,6 +56,10 @@
       {
         "command": "saKit.reviewWithHostModel",
         "title": "SA-Kit: Review with Host Model"
+      },
+      {
+        "command": "saKit.extractRequirement",
+        "title": "SA-Kit: Extract to New Requirement"
       }
     ],
     "configuration": {

@@ -12,6 +12,7 @@ import {
   extractJson,
   findQuoteOccurrences,
   PROMPTS_VERSION,
+  reviewWithHostModel,
   validateFindings,
 } from '../../src/core/semantic/index.js';
 import { buildSemanticBatchPrompt, buildSemanticPrompt } from '../../src/core/semantic/prompts.js';
@@ -158,6 +159,40 @@ describe('createAgentProvider', () => {
       timeoutMs: 5000,
     });
     await expect(provider.assessRaw('prompt')).rejects.toThrow(/definitely-not-exists/);
+  });
+});
+
+describe('F-08.3: цепочка ревью хост-моделью', () => {
+  it('reviewWithHostModel: промпт → JSON модели → валидированные диагностики', async () => {
+    let seenPrompt = '';
+    const result = await reviewWithHostModel(
+      { id: 'US-001', path: 'a.md', source: SOURCE },
+      async (prompt) => {
+        seenPrompt = prompt;
+        return JSON.stringify({
+          findings: [
+            {
+              ruleId: 'SA-SEM-003',
+              severity: 'warn',
+              message: 'Неизмеримо',
+              evidenceQuote: 'работать быстро',
+              replacement: 'отвечать за 2 с',
+            },
+            {
+              ruleId: 'SA-SEM-001',
+              severity: 'warn',
+              message: 'Выдумка',
+              evidenceQuote: 'такого текста нет',
+            },
+          ],
+        });
+      },
+    );
+    expect(seenPrompt).toContain('SA-SEM-003');
+    expect(result.accepted).toBe(1);
+    expect(result.dropped).toBe(1);
+    expect(result.diagnostics[0]?.suggestion).toBe('отвечать за 2 с');
+    expect(result.diagnostics[0]?.range.start.line).toBe(3);
   });
 });
 

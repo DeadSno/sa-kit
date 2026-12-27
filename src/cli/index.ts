@@ -49,6 +49,7 @@ import {
   TEMPLATES,
   type TestFramework,
   traceRequirements,
+  workspaceFor,
 } from '../core/index.js';
 
 function fail(message: string): void {
@@ -199,7 +200,7 @@ program
   .action(async (paths: string[], opts) => {
     try {
       const cwd = process.cwd();
-      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
@@ -533,7 +534,7 @@ program
   .action(async (root: string, opts) => {
     try {
       const cwd = process.cwd();
-      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       const reqFiles = collectFiles([], config, cwd);
@@ -598,7 +599,7 @@ program
         return;
       }
       const cwd = process.cwd();
-      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
@@ -638,7 +639,7 @@ program
         return;
       }
       const cwd = process.cwd();
-      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
@@ -708,7 +709,7 @@ program
         return;
       }
       const cwd = process.cwd();
-      const config = loadConfig(cwd, opts.config as string | undefined).config;
+      const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       if (opts.collections) config.collections.enabled = true;
       const files = collectFiles(paths, config, cwd);
       const docs = readInputs(files, cwd).flatMap((f) => {
@@ -773,7 +774,7 @@ program
         : TEMPLATES[type as 'user-story' | 'use-case' | 'prd'];
       // P1-17.1: следующий свободный ID по корпусу и паттернам конфига,
       // чтобы повторный init в другой каталог не создавал дубликат US-001.
-      const config = loadConfig(process.cwd(), opts.config as string | undefined).config;
+      const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
       const corpusPaths = new Set([
         ...collectFiles([], config, process.cwd()),
         // Уже созданные init-шаблоны вне config.include тоже не должны дублировать ID.

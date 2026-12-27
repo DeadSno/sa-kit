@@ -169,11 +169,11 @@ export class WorkspaceContext {
 const contexts = new Map<string, WorkspaceContext>();
 
 /** Контекст на корень воркспейса (один экземпляр на процесс MCP/LSP). */
-export function workspaceFor(rootDir: string): WorkspaceContext {
-  const key = realRootOf(rootDir);
+export function workspaceFor(rootDir: string, explicitConfigPath?: string): WorkspaceContext {
+  const key = `${realRootOf(rootDir)}|${explicitConfigPath ?? ''}`;
   let ctx = contexts.get(key);
   if (!ctx) {
-    ctx = new WorkspaceContext(key);
+    ctx = new WorkspaceContext(realRootOf(rootDir), explicitConfigPath);
     if (contexts.size > 16) contexts.clear();
     contexts.set(key, ctx);
   }

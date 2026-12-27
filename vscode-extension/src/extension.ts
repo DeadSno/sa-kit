@@ -4,22 +4,20 @@ import * as vscode from 'vscode';
 import {
   applySaKitPreset,
   buildRequirementIndex,
-  buildSemanticPrompt,
   DEFAULT_CONFIG,
-  diagnosticsFromFindings,
-  extractJson,
   findDeclarationLocations,
   HEADING_ID_RE,
   hoverForPosition,
-  loadConfig,
   minimalTextEdit,
   parseDocument,
+  planFixes,
   planQuickFixForDiagnostic,
   planRename,
+  reviewWithHostModel,
   runStructural,
   tokenAtLine,
   traceRequirements,
-  validateFindings,
+  workspaceFor,
   type Diagnostic,
   type SaKitConfig,
 } from '../../src/core/index.js';
@@ -43,7 +41,7 @@ let lintWorkspaceCache: { at: number; path: string; inputs: { path: string; sour
 function buildConfig(folderPath: string, settingsUri: vscode.Uri): SaKitConfig {
   let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
   try {
-    cfg = loadConfig(folderPath).config;
+    cfg = workspaceFor(folderPath).getConfig();
   } catch (err) {
     output.appendLine(
       `sa-kit: не загрузился конфиг, использованы дефолты (${err instanceof Error ? err.message : String(err)})`,
@@ -178,6 +176,7 @@ async function lintDocument(doc: vscode.TextDocument, notify = false): Promise<v
   const score = ownFiles.length === 0 ? 100 : Math.round(ownFiles.reduce((s, f) => s + f.score, 0) / ownFiles.length);
   lastScores.set(doc.uri.toString(), score);
   codeLensEmitter.fire();
+  diagnosticsExplorer.refresh();
   updateStatusBar(doc, errors);
 
   output.appendLine(`${relPath}: score=${score} errors=${errors} warnings=${warnings}`);
@@ -245,6 +244,7 @@ async function lintWorkspace(): Promise<void> {
     }
   }
   codeLensEmitter.fire();
+  diagnosticsExplorer.refresh();
   const active = vscode.window.activeTextEditor?.document;
   if (active) updateStatusBar(active, undefined);
   void vscode.window.showInformationMessage(
@@ -450,6 +450,133 @@ async function provideRenameEdits(
   return edit;
 }
 
+/** Дерево диагностик по правилам (F-07.4): группы по ruleId, листья — переход к месту. */
+class DiagnosticsExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
+  private readonly emitter = new vscode.EventEmitter<vscode.TreeItem | undefined>();
+  readonly onDidChangeTreeData = this.emitter.event;
+
+  refresh(): void {
+    this.emitter.fire(undefined);
+  }
+
+  private groups(): Map<string, { uri: vscode.Uri; diag: vscode.Diagnostic }[]> {
+    const groups = new Map<string, { uri: vscode.Uri; diag: vscode.Diagnostic }[]>();
+    collection.forEach((uri, diags) => {
+      for (const d of diags) {
+        const rawCode = d.code;
+        const code =
+          typeof rawCode === 'string'
+            ? rawCode
+            : typeof rawCode === 'number'
+              ? String(rawCode)
+              : String(rawCode?.value ?? 'SA-STR-???');
+        const list = groups.get(code) ?? [];
+        list.push({ uri, diag: d });
+        groups.set(code, list);
+      }
+    });
+    return groups;
+  }
+
+  getTreeItem(element: vscode.TreeItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
+    const groups = this.groups();
+    if (!element) {
+      return [...groups.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([code, items]) => {
+          const item = new vscode.TreeItem(code, vscode.TreeItemCollapsibleState.Expanded);
+          item.description = `${items.length}`;
+          item.id = `group:${code}`;
+          item.contextValue = 'saKitGroup';
+          return item;
+        });
+    }
+    const code = String(element.id ?? '').replace(/^group:/, '');
+    return (groups.get(code) ?? []).map(({ uri, diag }) => {
+      const fileName = uri.path.split('/').pop() ?? uri.toString();
+      const item = new vscode.TreeItem(
+        `${fileName}:${diag.range.start.line + 1} ${diag.message}`,
+        vscode.TreeItemCollapsibleState.None,
+      );
+      item.resourceUri = uri;
+      item.command = {
+        command: 'vscode.open',
+        arguments: [uri, { selection: diag.range }],
+        title: 'Открыть',
+      };
+      return item;
+    });
+  }
+}
+
+const diagnosticsExplorer = new DiagnosticsExplorerProvider();
+
+async function extractSelectedToRequirement(): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || !isLintable(editor.document)) {
+    void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+    return;
+  }
+  const doc = editor.document;
+  const selection = editor.selection;
+  const selected = doc.getText(selection).trim();
+  if (!selected) {
+    void vscode.window.showWarningMessage('SA-Kit: выделите текст формулировки для извлечения');
+    return;
+  }
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
+  const inputs = await collectWorkspaceInputs(doc);
+  const probePath = vscode.workspace.asRelativePath(doc.uri, false);
+  const [generated] = planFixes([{ path: probePath, source: '' }], cfg, {
+    onlyRule: 'SA-STR-001',
+    workspaceInputs: inputs,
+  });
+  const newId = generated?.source.match(/^id:\s*(\S+)/m)?.[1] ?? 'US-001';
+  const titleGuess = selected.split('\n')[0]?.slice(0, 60) ?? newId;
+  const title = await vscode.window.showInputBox({
+    prompt: 'Название нового требования',
+    value: titleGuess,
+  });
+  if (!title) return;
+  const newUri = vscode.Uri.joinPath(doc.uri, '..', `${newId}.md`);
+  const content = [
+    '---',
+    `id: ${newId}`,
+    'type: user-story',
+    `title: ${JSON.stringify(title)}`,
+    'status: draft',
+    '---',
+    '',
+    `# ${title}`,
+    '',
+    selected,
+    '',
+    '## Критерии приёмки',
+    '',
+    '- AC1:',
+    '',
+    '## Негативный сценарий',
+    '',
+    'Ошибка ввода.',
+    '',
+  ].join('\n');
+  const edit = new vscode.WorkspaceEdit();
+  edit.createFile(newUri, { overwrite: false });
+  edit.replace(doc.uri, selection, `См. ${newId}.`);
+  const ok = await vscode.workspace.applyEdit(edit);
+  if (!ok) {
+    void vscode.window.showErrorMessage('SA-Kit: не удалось извлечь требование');
+    return;
+  }
+  await vscode.workspace.fs.writeFile(newUri, new TextEncoder().encode(content));
+  void vscode.window.showInformationMessage(`SA-Kit: создано требование ${newId}`);
+}
+
 function scheduleLint(doc: vscode.TextDocument): void {
   const key = doc.uri.toString();
   const existing = timers.get(key);
@@ -554,6 +681,8 @@ export function activate(context: vscode.ExtensionContext): void {
       lintDocument(doc, true);
     }),
     vscode.commands.registerCommand('saKit.lintWorkspace', () => lintWorkspace()),
+    vscode.window.registerTreeDataProvider('saKit.diagnosticsExplorer', diagnosticsExplorer),
+    vscode.commands.registerCommand('saKit.extractRequirement', () => extractSelectedToRequirement()),
     vscode.commands.registerCommand('saKit.reviewWithHostModel', async () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {
@@ -577,37 +706,39 @@ export function activate(context: vscode.ExtensionContext): void {
       const source = doc.getText();
       const relPath = vscode.workspace.asRelativePath(doc.uri, false);
       const parsed = parseDocument(relPath, source);
-      const prompt = buildSemanticPrompt({
-        id: parsed.frontmatter?.id ?? null,
-        path: relPath,
-        source,
-      });
-      const messages = [vscode.LanguageModelChatMessage.User(prompt)];
-      const response = await model.sendRequest(messages, {}, new vscode.CancellationTokenSource().token);
-      let text = '';
-      for await (const chunk of response.text) {
-        text += chunk;
-      }
-      let raw: unknown;
+      let review: Awaited<ReturnType<typeof reviewWithHostModel>>;
       try {
-        raw = extractJson(text);
+        review = await reviewWithHostModel(
+          { id: parsed.frontmatter?.id ?? null, path: relPath, source },
+          async (prompt) => {
+            const response = await model.sendRequest(
+              [vscode.LanguageModelChatMessage.User(prompt)],
+              {},
+              new vscode.CancellationTokenSource().token,
+            );
+            let text = '';
+            for await (const chunk of response.text) {
+              text += chunk;
+            }
+            return text;
+          },
+        );
       } catch (err) {
         void vscode.window.showErrorMessage(
           `SA-Kit: не удалось разобрать ответ модели (${err instanceof Error ? err.message : String(err)})`,
         );
         return;
       }
-      const validated = validateFindings(raw, source);
-      const semanticDiags = diagnosticsFromFindings(validated.findings, source).map(toVsDiagnostic);
+      const semanticDiags = review.diagnostics.map(toVsDiagnostic);
       const structural = (collection.get(doc.uri) ?? []).filter(
         (d) => !String(d.code ?? '').startsWith('SA-SEM-'),
       );
       collection.set(doc.uri, [...structural, ...semanticDiags]);
       output.appendLine(
-        `${relPath}: host-model принял ${validated.findings.length}, отброшено ${validated.dropped}`,
+        `${relPath}: host-model принял ${review.accepted}, отброшено ${review.dropped}`,
       );
       void vscode.window.showInformationMessage(
-        `SA-Kit: семантика хоста — принято ${validated.findings.length}, отброшено цитат ${validated.dropped}`,
+        `SA-Kit: семантика хоста — принято ${review.accepted}, отброшено цитат ${review.dropped}`,
       );
     }),
     vscode.workspace.onDidOpenTextDocument((doc) => {

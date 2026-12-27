@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SA-Kit — System Analysis as Code</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#0d1117;color:#c9d1d9}
+  header,main{max-width:880px;margin:0 auto;padding:2rem 1rem}
+  h1{color:#f0f6fc} a{color:#58a6ff}
+  code{background:#161b22;padding:.15rem .4rem;border-radius:4px}
+  pre{background:#161b22;padding:1rem;border-radius:8px;overflow:auto}
+  .card{border:1px solid #30363d;border-radius:8px;padding:1rem 1.25rem;margin:1rem 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>SA-Kit</h1>
+  <p><strong>System Analysis as Code</strong> — линтер требований на Markdown:
+  детерминированная структурная проверка (SA-STR-001…025), семантика через хост-модель или провайдера,
+  трассировка требование → тест, генерация тестов, импорт OpenAPI, граф зависимостей.</p>
+  <img src="../../assets/demo.svg" alt="SA-Kit demo" style="max-width:100%">
+</header>
+<main>
+  <div class="card">
+    <h2>Быстрый старт</h2>
+    <pre>npx sa-kit lint spec/**/*.md
+npx sa-kit init --type user-story
+npx sa-kit trace .
+sa-kit graph --format mermaid spec</pre>
+  </div>
+  <div class="card">
+    <h2>Документация</h2>
+    <ul>
+      <li><a href="../../README.md">README (RU)</a> · <a href="../../README.en.md">README (EN)</a></li>
+      <li><a href="../INTEGRATION.md">Интеграция (MCP, LSP, CLI-агенты, CI)</a></li>
+      <li><a href="../ARCHITECTURE.md">Архитектура и ADR</a></li>
+      <li><a href="../AGENT-STEWARD-GATE.md">Objective gate для agent-steward</a></li>
+      <li><a href="../PACKS.md">Каталог rule-паков</a></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Каналы</h2>
+    <p>CLI · MCP (stdio и HTTP) · LSP · VS Code extension · GitHub Action с SARIF и PR-комментариями.</p>
+  </div>
+</main>
+</body>
+</html>

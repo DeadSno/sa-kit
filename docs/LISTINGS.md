@@ -1,0 +1,25 @@
+# Листинги и публикация (F-20.3 / P2-9.3)
+
+Чеклист ручной публикации (требует секретов мейнтейнера — в CI это шаги с гардом по env):
+
+## GitHub Action (Marketplace)
+
+- [ ] Корневой `action.yml` идентичен `action/action.yml` (проверяется action-physical-тестом); Marketplace требует `action.yml` в корне репозитория.
+- [ ] Опубликовать релизный тег через Release workflow (provenance для npm).
+- [ ] В настройках релиза/репозитория включить листинг в GitHub Marketplace (категория CI/CD), приложить README и логотип при наличии.
+
+## VS Code расширение (Marketplace / Open VSX)
+
+- [ ] Завести `VSCE_PAT` (Azure DevOps PAT издателя `deadsno`) и `OVSX_TOKEN` в секретах репозитория.
+- [ ] Релизный workflow сам соберёт и опубликует VSIX при заданном `VSCE_PAT`
+      (`vscode-extension: pnpm exec vsce publish`); для Open VSX добавить аналогичный шаг с `OVSX_TOKEN`.
+- [ ] Проверить листинг: описание из `vscode-extension/README.md`, иконка, скриншоты демо.
+
+## MCP-сервер и LSP-клиенты
+
+- [ ] Заявка в каталог MCP-серверов (modelcontextprotocol.io / PulseMCP): имя `sa-kit`, транспорт stdio + Streamable HTTP, tools `sa_*`.
+- [ ] LSP: запись в списке клиентов (Neovim/Helix/Zed конфиги — сниппеты в `docs/INTEGRATION.md`).
+
+## Сайт документации
+
+- [ ] Включить GitHub Pages (Source: GitHub Actions); workflow `pages.yml` деплоит `docs/site/`.
