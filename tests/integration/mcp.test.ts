@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -525,6 +526,152 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       });
       Object.assign(process.env, saved);
       yt.close();
+    }
+  });
+
+  it('P0-16: sa_sync_jira уважает privacy, валидирует projectKey и идемпотентен', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const issues: { key: string; fields: Record<string, unknown> }[] = [];
+    let postCount = 0;
+    let putCount = 0;
+    const jira = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        if (req.url?.startsWith('/rest/api/3/search') && req.method === 'GET') {
+          res.end(JSON.stringify({ issues }));
+          return;
+        }
+        if (req.url?.startsWith('/rest/api/3/issue/') && req.method === 'PUT') {
+          putCount++;
+          const key = decodeURIComponent(req.url.split('/').pop() ?? '');
+          const parsed = JSON.parse(body) as { fields: Record<string, unknown> };
+          const hit = issues.find((i) => i.key === key);
+          if (hit) hit.fields = { ...hit.fields, ...parsed.fields };
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.url === '/rest/api/3/issue' && req.method === 'POST') {
+          postCount++;
+          const parsed = JSON.parse(body) as { fields: Record<string, unknown> };
+          const key = `PROJ-${100 + issues.length}`;
+          issues.push({
+            key,
+            fields: { ...parsed.fields, summary: parsed.fields.summary, status: { name: 'To Do' } },
+          });
+          res.statusCode = 201;
+          res.end(JSON.stringify({ key }));
+          return;
+        }
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((r) => jira.listen(0, '127.0.0.1', r));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-jira-idem-'));
+    const saved = { ...process.env };
+    try {
+      const port = (jira.address() as { port: number }).port;
+      process.env.JIRA_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.JIRA_EMAIL = 'agent@example.com';
+      process.env.JIRA_API_TOKEN = 'secret-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const first = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'push' },
+        root,
+      )) as { created: number; updated: number; pushed: number };
+      expect(first).toMatchObject({ created: 1, updated: 0, pushed: 1 });
+      const second = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'push' },
+        root,
+      )) as { created: number; updated: number; pushed: number };
+      expect(second).toMatchObject({ created: 0, updated: 1, pushed: 1 });
+      expect(postCount).toBe(1);
+      expect(putCount).toBe(1);
+
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'PROJ OR 1=1', syncMode: 'pull' }, root),
+      ).rejects.toThrow(/projectKey/);
+
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'], privacy: 'local-only' }),
+        'utf8',
+      );
+      process.env.JIRA_BASE_URL = 'http://example.invalid';
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'PROJ', syncMode: 'pull' }, root),
+      ).rejects.toThrow(/privacy=local-only/);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      jira.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-23: sa_apply_fix проверяет docHash и не затирает изменённый файл', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-toctou-'));
+    try {
+      const file = join(root, 'a.md');
+      const original = '---\ntitle: T\n---\n\n# T\n\nТекст.\n';
+      writeFileSync(file, original, 'utf8');
+      const plan = (await callTool('sa_plan_fixes', { path: 'a.md' }, root)) as {
+        docHash: string;
+      };
+      expect(plan.docHash).toMatch(/^[0-9a-f]{64}$/);
+      const edited = `${original}\nПравка пользователя.\n`;
+      writeFileSync(file, edited, 'utf8');
+      await expect(
+        callTool('sa_apply_fix', { path: 'a.md', docHash: plan.docHash }, root),
+      ).rejects.toThrow(/docHash/);
+      expect(readFileSync(file, 'utf8')).toBe(edited);
+      const applied = (await callTool(
+        'sa_apply_fix',
+        { path: 'a.md', docHash: createHash('sha256').update(edited).digest('hex') },
+        root,
+      )) as { changed: boolean };
+      expect(applied.changed).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P0-17: sa_apply_fix не ломает документ-коллекцию', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-coll-'));
+    try {
+      const file = join(root, 'collection.md');
+      const source =
+        '# Спецификация\n\n### FR-01\n\nСистема должна показывать отчёт.\n\n### FR-02\n\nСистема должна сохранять отчёт.\n';
+      writeFileSync(file, source, 'utf8');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'], privacy: 'local-only' }),
+        'utf8',
+      );
+      const res = (await callTool('sa_apply_fix', { path: 'collection.md' }, root)) as {
+        changed: boolean;
+        skippedReason?: string;
+      };
+      expect(res.changed).toBe(false);
+      expect(res.skippedReason).toContain('коллекция');
+      expect(readFileSync(file, 'utf8')).toBe(source);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

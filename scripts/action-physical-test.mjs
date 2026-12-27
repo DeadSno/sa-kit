@@ -22,6 +22,30 @@ if (actionYml !== rootActionYml) {
 }
 console.log('PASS  P2-9.3: корневой action.yml идентичен action/action.yml (Marketplace)');
 const lines = actionYml.split(/\r?\n/);
+{
+  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+  const versionIdx = lines.findIndex((l) => /^  version:\s*$/.test(l));
+  const defaultLine = lines
+    .slice(versionIdx + 1, versionIdx + 8)
+    .find((l) => /^\s+default:/.test(l));
+  const actionVersion = defaultLine?.match(/default:\s*['"]?([^'"\s]+)['"]?/)?.[1];
+  if (versionIdx < 0 || actionVersion !== pkg.version) {
+    console.error(
+      `FAIL  P2-21.2: дефолтная версия action.yml (${actionVersion}) != package.json (${pkg.version})`,
+    );
+    process.exit(1);
+  }
+  console.log(`PASS  P2-21.2: версия action.yml синхронна package.json (${pkg.version})`);
+  for (const wf of ['ci.yml', 'codeql.yml', 'action-test.yml']) {
+    const src = readFileSync(join(repoRoot, '.github', 'workflows', wf), 'utf8');
+    const branches = src.match(/branches:\s*\[([^\]]+)\]/)?.[1] ?? '';
+    if (!branches.split(',').some((b) => b.trim() === 'dev')) {
+      console.error(`FAIL  P2-21.1: ${wf} не запускается на ветке dev`);
+      process.exit(1);
+    }
+  }
+  console.log('PASS  P2-21.1: ci/codeql/action-test запускаются на main и dev');
+}
 const start = lines.findIndex((l) => /^\s*- id: lint\s*$/.test(l));
 if (start < 0) throw new Error('не найден шаг id:lint в action.yml');
 const runIdx = lines.findIndex((l, i) => i > start && /^\s+run: \|\s*$/.test(l));

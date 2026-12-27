@@ -164,6 +164,7 @@ export function createServer(deps: McpDeps = {}): McpServer {
       inputSchema: z.object({
         path: z.string(),
         onlyRule: z.string().optional(),
+        docHash: z.string().optional(),
       }),
     },
     async (args) => runTool('sa_apply_fix', args, root),
@@ -186,7 +187,7 @@ export function createServer(deps: McpDeps = {}): McpServer {
     'sa_sync_jira',
     {
       description:
-        'Синхронизация требований с Jira (push/pull/bidirectional) через REST API; креды — только из env',
+        'СЕТЕВОЙ инструмент: синхронизация требований с Jira/YouTrack (push/pull/bidirectional). Требует privacy=standard и креды из env; при privacy=local-only доступен только loopback-стаб.',
       inputSchema: z.object({
         projectKey: z.string(),
         syncMode: z.enum(['push', 'pull', 'bidirectional']).optional(),

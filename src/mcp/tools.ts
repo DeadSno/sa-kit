@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import fg from 'fast-glob';
 import {
@@ -12,6 +20,7 @@ import {
   createBaseline,
   diagnosticsFromFindings,
   FINDINGS_JSON_SCHEMA,
+  fetchJsonGuarded,
   formatJira,
   isTargetTemplateType,
   isTemplateType,
@@ -106,14 +115,30 @@ function workspaceInputs(root: string, target?: DocInput): DocInput[] {
 function lintAgainstWorkspace(root: string, target: DocInput): Report {
   return workspaceFor(root).lintDocument(target);
 }
-/** Проверка docHash из sa_semantic_start: документ не должен был измениться (TOCTOU). */
+/** Проверка docHash из sa_semantic_start/sa_plan_fixes: документ не изменился (TOCTOU). */
 function assertDocHash(source: string, expected: unknown, path: string): void {
   if (typeof expected !== 'string' || expected === '') return;
   const actual = createHash('sha256').update(source).digest('hex');
   if (actual !== expected) {
     throw new Error(
-      `docHash не совпадает для ${path}: документ изменился после sa_semantic_start, повторите ревью`,
+      `docHash не совпадает для ${path}: документ изменился после plan/semantic_start, повторите операцию`,
     );
+  }
+}
+
+/** Атомарная запись файла через временный файл и rename (P1-23). */
+function atomicWriteFileSync(abs: string, source: string): void {
+  const tmp = `${abs}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    writeFileSync(tmp, source, 'utf8');
+    renameSync(tmp, abs);
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // временный файл уже отсутствует
+    }
+    throw err;
   }
 }
 
@@ -279,7 +304,11 @@ export async function callTool(
       const onlyRule = typeof args.onlyRule === 'string' ? args.onlyRule : undefined;
       const workspace = workspaceInputs(root, doc);
       const [result] = planFixes([doc], config, { onlyRule, workspaceInputs: workspace });
-      return { files: result ? [result] : [] };
+      return {
+        files: result ? [result] : [],
+        docHash: createHash('sha256').update(doc.source).digest('hex'),
+        ...(result?.skippedReason ? { skippedReason: result.skippedReason } : {}),
+      };
     }
     case 'sa_apply_fix': {
       if (typeof args.path !== 'string' || args.path === '') {
@@ -287,89 +316,131 @@ export async function callTool(
       }
       const abs = resolveConfined(root, args.path);
       const doc = resolveDoc(root, { path: args.path });
+      assertDocHash(doc.source, args.docHash, doc.path);
       const onlyRule = typeof args.onlyRule === 'string' ? args.onlyRule : undefined;
       const workspace = workspaceInputs(root, doc);
       const [result] = planFixes([doc], config, { onlyRule, workspaceInputs: workspace });
-      if (result?.changed) writeFileSync(abs, result.source, 'utf8');
+      if (result?.changed) atomicWriteFileSync(abs, result.source);
       return {
         path: doc.path,
         changed: result?.changed ?? false,
         appliedRules: result?.appliedRules ?? [],
+        ...(result?.skippedReason ? { skippedReason: result.skippedReason } : {}),
       };
     }
     case 'sa_sync_jira': {
+      // Сетевой инструмент: egress через общий контур семантики (P0-16),
+      // при privacy=local-only допускаются только loopback-стабы.
       const tracker = args.tracker === 'youtrack' ? 'youtrack' : 'jira';
       const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
       const syncProjectKey = typeof args.projectKey === 'string' ? args.projectKey : '';
       if (!syncProjectKey) throw new Error('sa_sync_jira требует projectKey');
+      const keyRe = tracker === 'jira' ? /^[A-Z][A-Z0-9_]*$/ : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+      if (!keyRe.test(syncProjectKey)) {
+        throw new Error(`sa_sync_jira: некорректный projectKey "${syncProjectKey}"`);
+      }
+      const privacy = config.privacy;
+      const oneLine = (s: string): string =>
+        s
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/^\s*#+\s*/, '')
+          .trim() || 'Без названия';
+      const safeBody = (s: string): string =>
+        s.replace(/\r\n?/g, '\n').replace(/^---$/m, '--- ').trim();
+      const exportedIssues = (): { key: string; fields: Record<string, unknown> }[] => {
+        const docs = workspaceFor(root)
+          .listInputs()
+          .map((i) => parseDocument(i.path, i.source));
+        return (
+          JSON.parse(formatJira(docs)) as {
+            issues: { key: string; fields: Record<string, unknown> }[];
+          }
+        ).issues;
+      };
       if (tracker === 'youtrack') {
         const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');
         const ytToken = process.env.YOUTRACK_TOKEN;
         if (!ytBase || !ytToken) {
           throw new Error('sa_sync_jira (youtrack) требует env YOUTRACK_BASE_URL, YOUTRACK_TOKEN');
         }
-        const ytFetch = async (path: string, init: RequestInit = {}): Promise<unknown> => {
-          const res = await fetch(`${ytBase}${path}`, {
-            ...init,
-            headers: {
-              authorization: `Bearer ${ytToken}`,
-              accept: 'application/json',
-              'content-type': 'application/json',
-              ...(init.headers ?? {}),
+        const ytFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+          fetchJsonGuarded(
+            ytBase,
+            path,
+            {
+              ...init,
+              headers: {
+                authorization: `Bearer ${ytToken}`,
+                accept: 'application/json',
+                'content-type': 'application/json',
+                ...(init.headers ?? {}),
+              },
             },
-          });
-          const text = await res.text();
-          if (!res.ok)
-            throw new Error(
-              `YouTrack ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
-            );
-          return text ? (JSON.parse(text) as unknown) : null;
-        };
+            privacy,
+          );
         const ytResult: Record<string, unknown> = {
           syncMode,
           projectKey: syncProjectKey,
           tracker,
         };
+        const query = encodeURIComponent(`project: ${syncProjectKey}`);
+        const fields = 'id,idReadable,summary,description,state(name),type(name)';
+        const existing = (
+          syncMode !== 'push'
+            ? await ytFetch(`/api/issues?fields=${encodeURIComponent(fields)}&query=${query}`)
+            : await ytFetch(`/api/issues?fields=id,idReadable,summary&query=${query}`)
+        ) as {
+          idReadable?: string;
+          id?: string;
+          summary?: string;
+          description?: string;
+        }[];
         if (syncMode === 'pull' || syncMode === 'bidirectional') {
-          const fields = 'id,summary,description,state(name),type(name)';
-          const data = (await ytFetch(
-            `/api/issues?fields=${encodeURIComponent(fields)}&query=${encodeURIComponent(`project: ${syncProjectKey}`)}`,
-          )) as {
-            idReadable?: string;
-            id?: string;
-            summary?: string;
-            description?: string;
-          }[];
-          ytResult.documents = (Array.isArray(data) ? data : []).map((issue) => {
+          ytResult.documents = (Array.isArray(existing) ? existing : []).map((issue) => {
             const key = issue.idReadable ?? issue.id ?? 'ISSUE';
-            const summary = issue.summary ?? key;
+            const summary = oneLine(issue.summary ?? key);
             return {
               path: `${key}.md`,
-              content: `---\nid: ${key}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${issue.description ?? ''}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              content: `---\nid: ${key}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(issue.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
             };
           });
-          ytResult.pulled = Array.isArray(data) ? data.length : 0;
+          ytResult.pulled = Array.isArray(existing) ? existing.length : 0;
         }
         if (syncMode === 'push' || syncMode === 'bidirectional') {
-          const ctx = workspaceFor(root);
-          const docs = ctx.listInputs().map((i) => parseDocument(i.path, i.source));
-          const exported = JSON.parse(formatJira(docs)) as {
-            issues: { key: string; fields: Record<string, unknown> }[];
-          };
-          let created = 0;
-          for (const issue of exported.issues) {
-            await ytFetch('/api/issues?fields=id,idReadable', {
-              method: 'POST',
-              body: JSON.stringify({
-                project: { id: syncProjectKey },
-                summary: issue.fields.summary,
-                description: issue.fields.description,
-                $type: 'Issue',
-              }),
-            });
-            created++;
+          const bySummary = new Map<string, string>();
+          for (const issue of Array.isArray(existing) ? existing : []) {
+            if (issue.summary && (issue.idReadable ?? issue.id)) {
+              bySummary.set(issue.summary, issue.idReadable ?? issue.id ?? '');
+            }
           }
-          ytResult.pushed = created;
+          let created = 0;
+          let updated = 0;
+          for (const issue of exportedIssues()) {
+            const summary = oneLine(String(issue.fields.summary ?? issue.key));
+            const body = {
+              project: { id: syncProjectKey },
+              summary,
+              description: safeBody(String(issue.fields.description ?? '')),
+              $type: 'Issue',
+            };
+            const key = bySummary.get(summary);
+            if (key) {
+              await ytFetch(`/api/issues/${encodeURIComponent(key)}`, {
+                method: 'POST',
+                body: JSON.stringify(body),
+              });
+              updated++;
+            } else {
+              await ytFetch('/api/issues?fields=id,idReadable', {
+                method: 'POST',
+                body: JSON.stringify(body),
+              });
+              created++;
+            }
+          }
+          ytResult.pushed = created + updated;
+          ytResult.created = created;
+          ytResult.updated = updated;
         }
         return ytResult;
       }
@@ -379,69 +450,85 @@ export async function callTool(
       if (!baseUrl || !email || !apiToken) {
         throw new Error('sa_sync_jira требует env JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN');
       }
-      const projectKey = typeof args.projectKey === 'string' ? args.projectKey : '';
-      if (!projectKey) throw new Error('sa_sync_jira требует projectKey');
-      const mode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
       const auth = Buffer.from(`${email}:${apiToken}`).toString('base64');
-      const jiraFetch = async (path: string, init: RequestInit = {}): Promise<unknown> => {
-        const res = await fetch(`${baseUrl}${path}`, {
-          ...init,
-          headers: {
-            authorization: `Basic ${auth}`,
-            accept: 'application/json',
-            'content-type': 'application/json',
-            ...(init.headers ?? {}),
+      const jiraFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+        fetchJsonGuarded(
+          baseUrl,
+          path,
+          {
+            ...init,
+            headers: {
+              authorization: `Basic ${auth}`,
+              accept: 'application/json',
+              'content-type': 'application/json',
+              ...(init.headers ?? {}),
+            },
           },
-        });
-        const text = await res.text();
-        if (!res.ok)
-          throw new Error(
-            `Jira ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
-          );
-        return text ? (JSON.parse(text) as unknown) : null;
-      };
-      const result: Record<string, unknown> = { syncMode: mode, projectKey };
-      if (mode === 'pull' || mode === 'bidirectional') {
-        const data = (await jiraFetch(
-          `/rest/api/3/search?jql=${encodeURIComponent(`project = ${projectKey}`)}&maxResults=50`,
-        )) as { issues?: { key: string; fields?: Record<string, unknown> }[] };
+          privacy,
+        );
+      const result: Record<string, unknown> = { syncMode, projectKey: syncProjectKey };
+      const searchUrl = `/rest/api/3/search?jql=${encodeURIComponent(`project = ${syncProjectKey}`)}&maxResults=100`;
+      const existingData =
+        syncMode === 'push'
+          ? null
+          : ((await jiraFetch(searchUrl)) as {
+              issues?: { key: string; fields?: Record<string, unknown> }[];
+            });
+      if (syncMode === 'pull' || syncMode === 'bidirectional') {
         const typeByJira: Record<string, string> = { Story: 'user-story', Task: 'use-case' };
-        result.documents = (data.issues ?? []).map((issue) => {
+        result.documents = (existingData?.issues ?? []).map((issue) => {
           const fields = issue.fields ?? {};
           const issueType = (fields.issuetype as { name?: string } | undefined)?.name ?? 'Task';
           const status = (fields.status as { name?: string } | undefined)?.name ?? 'To Do';
-          const summary = typeof fields.summary === 'string' ? fields.summary : issue.key;
+          const summary = oneLine(typeof fields.summary === 'string' ? fields.summary : issue.key);
           const description = typeof fields.description === 'string' ? fields.description : '';
           return {
             path: `${issue.key}.md`,
-            content: `---\nid: ${issue.key}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${description}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+            content: `---\nid: ${issue.key}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(description)}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
             status,
           };
         });
-        result.pulled = (data.issues ?? []).length;
+        result.pulled = (existingData?.issues ?? []).length;
       }
-      if (mode === 'push' || mode === 'bidirectional') {
-        const ctx = workspaceFor(root);
-        const docs = ctx.listInputs().map((i) => parseDocument(i.path, i.source));
-        const exported = JSON.parse(formatJira(docs)) as {
-          issues: { key: string; fields: Record<string, unknown> }[];
-        };
-        let created = 0;
-        for (const issue of exported.issues) {
-          await jiraFetch('/rest/api/3/issue', {
-            method: 'POST',
-            body: JSON.stringify({
-              fields: {
-                project: { key: projectKey },
-                summary: issue.fields.summary,
-                description: issue.fields.description,
-                issuetype: issue.fields.issuetype,
-              },
-            }),
+      if (syncMode === 'push' || syncMode === 'bidirectional') {
+        const existing =
+          existingData ??
+          ((await jiraFetch(searchUrl)) as {
+            issues?: { key: string; fields?: Record<string, unknown> }[];
           });
-          created++;
+        const bySummary = new Map<string, string>();
+        for (const issue of existing.issues ?? []) {
+          const s = issue.fields?.summary;
+          if (typeof s === 'string') bySummary.set(s, issue.key);
         }
-        result.pushed = created;
+        let created = 0;
+        let updated = 0;
+        for (const issue of exportedIssues()) {
+          const summary = oneLine(String(issue.fields.summary ?? issue.key));
+          const fields = {
+            project: { key: syncProjectKey },
+            summary,
+            description: safeBody(String(issue.fields.description ?? '')),
+            issuetype: issue.fields.issuetype,
+          };
+          const key = bySummary.get(summary);
+          if (key) {
+            await jiraFetch(`/rest/api/3/issue/${encodeURIComponent(key)}`, {
+              method: 'PUT',
+              body: JSON.stringify({ fields }),
+            });
+            updated++;
+          } else {
+            await jiraFetch('/rest/api/3/issue', {
+              method: 'POST',
+              body: JSON.stringify({ fields }),
+            });
+            created++;
+          }
+        }
+        result.pushed = created + updated;
+        result.created = created;
+        result.updated = updated;
       }
       return result;
     }

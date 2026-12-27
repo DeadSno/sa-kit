@@ -220,6 +220,53 @@ export function assertEgressAllowed(baseUrl: string, privacy: string): void {
   }
 }
 
+/**
+ * Единый egress-контур для внешних HTTP-вызовов (семантика и трекеры, P0-16):
+ * privacy=local-only допускает только loopback, редиректы запрещены,
+ * ответ ограничен по размеру и времени.
+ */
+export function assertTrackerUrl(baseUrl: string, privacy: string): void {
+  assertEgressAllowed(baseUrl, privacy);
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error(`Некорректный baseUrl: ${baseUrl}`);
+  }
+  if (url.username || url.password) throw new Error('baseUrl не должен содержать userinfo');
+  if (url.protocol !== 'https:' && !LOCAL_LOOPBACK_HOSTS.has(url.hostname)) {
+    throw new Error(`Внешний baseUrl разрешён только по https: ${baseUrl}`);
+  }
+}
+
+export async function fetchJsonGuarded(
+  baseUrl: string,
+  path: string,
+  init: RequestInit,
+  privacy: string,
+  timeoutMs = 15_000,
+): Promise<unknown> {
+  assertTrackerUrl(baseUrl, privacy);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    const text = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
+    if (!res.ok) {
+      throw new Error(
+        `Трекер ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
+      );
+    }
+    return text ? (JSON.parse(text) as unknown) : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const MAX_RESPONSE_BYTES = 2_000_000;
 const MAX_RETRIES = 2;
 

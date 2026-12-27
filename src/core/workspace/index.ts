@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { findConfigFile, loadConfig, type SaKitConfig } from '../config/index.js';
@@ -55,6 +55,40 @@ export class WorkspaceContext {
     const loaded = loadConfig(this.rootDir, this.explicitConfigPath).config;
     this.configCache = { path: found, mtimeMs, config: structuredClone(loaded) };
     return loaded;
+  }
+
+  /**
+   * Сбор входных файлов CLI-семантики (F-01): явные пути/каталоги/glob либо
+   * config.include при пустом списке; возвращает абсолютные пути.
+   */
+  collectInputs(paths: string[], config: SaKitConfig): string[] {
+    const cwd = this.rootDir;
+    const found = new Set<string>();
+    const addGlob = (pattern: string, globCwd: string): void => {
+      for (const f of fg.sync(pattern, {
+        cwd: globCwd,
+        ignore: config.exclude,
+        absolute: true,
+        onlyFiles: true,
+      })) {
+        found.add(f);
+      }
+    };
+    for (const arg of paths) {
+      const absArg = resolve(cwd, arg);
+      if (existsSync(absArg)) {
+        const st = statSync(absArg);
+        if (st.isFile()) {
+          found.add(absArg);
+          continue;
+        }
+        addGlob('**/*.md', absArg);
+        continue;
+      }
+      addGlob(arg, cwd);
+    }
+    if (paths.length === 0) for (const pattern of config.include) addGlob(pattern, cwd);
+    return [...found].sort();
   }
 
   /** Все входы корпуса по config.include; replacements подменяют/добавляют целевые документы. */

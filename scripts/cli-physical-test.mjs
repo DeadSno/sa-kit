@@ -724,6 +724,34 @@ try {
     privOn.status === 2 && !privOn.stderr.includes('privacy=local-only'),
     `status=${privOn.status} stderr=${privOn.stderr.trim().split('\n')[0] ?? ''}`,
   );
+
+  // P0-17: --fix не добавляет файловый frontmatter в документ-коллекцию
+  const collDir = join(tmp, 'collection-fix');
+  mkdirSync(collDir, { recursive: true });
+  const collSource =
+    '# Спецификация\n\n### FR-01\n\nСистема должна показывать отчёт.\n\n### FR-02\n\nСистема должна сохранять отчёт.\n';
+  const collFile = join(collDir, 'collection.md');
+  writeFileSync(collFile, collSource, 'utf8');
+  writeFileSync(
+    join(collDir, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['*.md'], collections: { enabled: true } }),
+    'utf8',
+  );
+  const collFix = await runCli(['lint', '--fix', 'collection.md'], collDir);
+  const collAfter = readFileSync(collFile, 'utf8');
+  check(
+    'P0-17: lint --fix на коллекции оставляет файл без изменений и объясняет пропуск',
+    collAfter === collSource &&
+      collFix.stderr.includes('пропущен') &&
+      collFix.stderr.includes('коллекция'),
+    `status=${collFix.status} changed=${collAfter !== collSource} stderr=${collFix.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+  const collLint = await runCli(['lint', '--collections', 'collection.md'], collDir);
+  check(
+    'P0-17: повторный lint --collections видит те же виртуальные документы',
+    collLint.status !== 2 && !collLint.stderr.includes('frontmatter'),
+    `status=${collLint.status}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

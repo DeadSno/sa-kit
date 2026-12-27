@@ -566,14 +566,13 @@ async function extractSelectedToRequirement(): Promise<void> {
     '',
   ].join('\n');
   const edit = new vscode.WorkspaceEdit();
-  edit.createFile(newUri, { overwrite: false });
+  edit.createFile(newUri, { overwrite: false, contents: new TextEncoder().encode(content) });
   edit.replace(doc.uri, selection, `См. ${newId}.`);
   const ok = await vscode.workspace.applyEdit(edit);
   if (!ok) {
     void vscode.window.showErrorMessage('SA-Kit: не удалось извлечь требование');
     return;
   }
-  await vscode.workspace.fs.writeFile(newUri, new TextEncoder().encode(content));
   void vscode.window.showInformationMessage(`SA-Kit: создано требование ${newId}`);
 }
 

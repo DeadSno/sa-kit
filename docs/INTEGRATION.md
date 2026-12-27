@@ -128,3 +128,13 @@ vim.lsp.enable("sa-kit")
 SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.deepseek.com SA_KIT_LLM_MODEL=deepseek-chat \
   npx sa-kit lint --semantic direct
 ```
+
+## Синхронизация с трекерами (сетевой MCP-инструмент)
+
+`sa_sync_jira` (`tracker: "jira" | "youtrack"`, `syncMode: "push" | "pull" | "bidirectional"`)
+выполняет внешние REST-вызовы через тот же egress-контур, что и семантика: таймаут, лимит
+ответа 2 МБ, запрет редиректов, только `https` или loopback. При `privacy: "local-only"`
+внешний трекер отклоняется (допускается только loopback-стаб); для облачного Jira/YouTrack
+нужен `privacy: "standard"` и креды в env (`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`
+или `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN`). Push идемпотентен: существующие issue
+обновляются по заголовку, новые создаются.

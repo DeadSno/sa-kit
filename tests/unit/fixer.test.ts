@@ -199,6 +199,15 @@ status: draft
     expect(ids).not.toContain('SA-STR-004');
   });
 
+  it('P0-17: planFixes не трогает документ-коллекцию и объясняет отказ', () => {
+    const source = `# Спецификация\n\n### FR-01\n\nСистема должна показывать отчёт.\n\n### FR-02\n\nСистема должна сохранять отчёт.\n`;
+    const [fixed] = planFixes([{ path: 'collection.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fixed?.changed).toBe(false);
+    expect(fixed?.source).toBe(source);
+    expect(fixed?.skippedReason).toContain('коллекция');
+    expect(fixed?.source).not.toContain('---\nid:');
+  });
+
   it('P0-5: следующий номер считается по существующим ID формата пресета', () => {
     const config = applySaKitPreset(structuredClone(DEFAULT_CONFIG), 'zooticket');
     const existing = `---\nid: FR-07\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nТекст.\n`;

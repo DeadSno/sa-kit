@@ -3,7 +3,18 @@
 Формат: закрытые задачи и уже реализованные/проверенные пункты. Открытые дефекты —
 в [`ROADMAP.md`](ROADMAP.md) (только открытые задачи).
 
-## [Unreleased] — 2026-12-26
+## [Unreleased] — 2026-12-27
+
+### Проход F10 (P0-16, P0-17, P1-23, P2-23, P2-21, F-01 CLI collectInputs)
+
+- **P0-16**: `sa_sync_jira` переведён на общий egress-контур (`assertTrackerUrl`/`fetchJsonGuarded`: privacy-проверка, loopback/https, запрет редиректов, timeout, лимит ответа 2 МБ), валидация `projectKey`, идемпотентный upsert (Jira PUT/YouTrack update по summary), санитизация summary/description при pull; инструмент задокументирован как сетевой (`server.ts`, `docs/INTEGRATION.md`, `docs/ARCHITECTURE.md`).
+- **P0-17**: `planFixes` явно отказывает для документов-коллекций (`skippedReason`), CLI печатает причину пропуска, MCP возвращает `skippedReason`; структура секций не ломается.
+- **P1-23**: `sa_plan_fixes` возвращает `docHash`, `sa_apply_fix` проверяет его (TOCTOU) и пишет атомарно через tmp+rename.
+- **P2-23**: `Extract to New Requirement` создаёт файл с содержимым одним `createFile` без второго `writeFile`.
+- **P2-21**: CI/CodeQL/action-test запускаются на `main` и `dev`; версия `action.yml` сверяется с `package.json`, action-test находит тарбол по маске.
+- **F-01.2 (частично)**: CLI собирает входы через `WorkspaceContext.collectInputs`; LSP/расширение и 4-канальная эквивалентность остаются открытыми.
+
+Проверено: 179 тестов, typecheck/lint/build (включая расширение), физические cli/lsp/action/semantic/mcp-http PASS.
 
 ### Проход F9 (F-01 CLI/расширение, F-07.4, F-08.3 ядро, F-13 YouTrack, F-20 код)
 

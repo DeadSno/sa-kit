@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
-import fg from 'fast-glob';
 import { parse as parseYaml } from 'yaml';
 import {
   applyBaseline,
@@ -58,31 +57,7 @@ function fail(message: string): void {
 }
 
 function collectFiles(args: string[], config: SaKitConfig, cwd: string): string[] {
-  const found = new Set<string>();
-  const addGlob = (pattern: string, globCwd: string): void => {
-    for (const f of fg.sync(pattern, {
-      cwd: globCwd,
-      ignore: config.exclude,
-      absolute: true,
-      onlyFiles: true,
-    })) {
-      found.add(f);
-    }
-  };
-  for (const arg of args) {
-    if (existsSync(arg)) {
-      const st = statSync(arg);
-      if (st.isFile()) {
-        found.add(resolve(arg));
-        continue;
-      }
-      addGlob('**/*.md', resolve(arg));
-      continue;
-    }
-    addGlob(arg, cwd);
-  }
-  if (args.length === 0) for (const pattern of config.include) addGlob(pattern, cwd);
-  return [...found].sort();
+  return workspaceFor(cwd).collectInputs(args, config);
 }
 
 function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
@@ -215,6 +190,10 @@ program
       let inputs = readInputs(files, cwd);
       if (opts.fix) {
         const fixes = planFixes(inputs, config);
+        for (const f of fixes) {
+          if (f.skippedReason)
+            console.error(`sa-kit: --fix пропущен ${f.path}: ${f.skippedReason}`);
+        }
         let changed = 0;
         inputs = fixes.map((f) => {
           if (f.changed) {

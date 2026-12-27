@@ -1,6 +1,6 @@
 import type { SaKitConfig } from '../config/index.js';
 import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
-import { parseDocument } from '../parser/index.js';
+import { parseDocument, splitCollection } from '../parser/index.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
@@ -10,6 +10,8 @@ export interface FixResult {
   source: string;
   changed: boolean;
   appliedRules: string[];
+  /** Причина отказа от авто-фикса (например, документ-коллекция, P0-17). */
+  skippedReason?: string;
 }
 
 function yamlScalar(value: string): string {
@@ -247,6 +249,20 @@ export function planFixes(
   for (const id of opts.usedIds ?? []) usedIds.add(id);
 
   return files.map((file) => {
+    // Документ-коллекция (секции «### FR-01» без файлового frontmatter-id):
+    // файловый авто-фикс материализует id на уровне файла и отключает
+    // splitCollection в следующих прогонах. Безопаснее явно отказаться (P0-17).
+    const parsed = parseDocument(file.path, file.source);
+    if (!parsed.frontmatter?.id && splitCollection(parsed).length > 0) {
+      return {
+        path: file.path,
+        source: file.source,
+        changed: false,
+        appliedRules: [],
+        skippedReason:
+          'документ-коллекция: файловый --fix не применяется, исправляйте секции вручную',
+      };
+    }
     const applied: string[] = [];
     let source = file.source;
 

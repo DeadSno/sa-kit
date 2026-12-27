@@ -2,9 +2,9 @@ name: Action self-test
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -23,11 +23,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Pack tarball
-        run: pnpm pack --pack-destination "$RUNNER_TEMP"
+        id: pack
+        run: |
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          TARBALL=$(ls "$RUNNER_TEMP"/sa-kit-*.tgz | head -n 1)
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
       - name: Good fixture must pass
         uses: ./action
         with:
-          tarball: ${{ runner.temp }}/sa-kit-0.0.2.tgz
+          tarball: ${{ steps.pack.outputs.tarball }}
           paths: spec/examples/good/auth-login.md
           format: text
           upload-sarif: 'false'
@@ -35,7 +39,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         with:
-          tarball: ${{ runner.temp }}/sa-kit-0.0.2.tgz
+          tarball: ${{ steps.pack.outputs.tarball }}
           paths: spec/examples/bad/auth-login.md
           format: text
           upload-sarif: 'false'
