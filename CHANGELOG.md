@@ -157,6 +157,12 @@
 
 Проверено: `node scripts/corpus-eval.mjs --reqeval-dir <temp-клон>` exit 0, основной гейт 100% (TP=282).
 
+### Проход 2026-12-27 (22): P2-36 (второй внешний корпус — INCOSE GtWR v4)
+
+- `corpus-eval --incose-csv <original_requirements.csv из Zenodo 18771450>` (CC BY 4.0, 2026-02-25, бинарные метки INCOSE R01…R38) добавляет информационный отчёт приблизительного маппинга: R07&08→SA-STR-006 P=86%/R=22%, R24→SA-STR-018 P=67%/R=29%, R33→SA-STR-030 R=0% (только физ. единицы), R18→SA-STR-028 P=100%/R=38%. Результаты и выводы (escape clauses, EN‑словарь, обобщение допуска) зафиксированы в `docs/BENCHMARK.md`, остаток P2-36.1 уточнён в ROADMAP.
+
+Проверено: прогон на скачанном CSV exit 0, основной corpus gate 100% (TP=282).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

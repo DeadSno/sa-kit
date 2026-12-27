@@ -235,4 +235,70 @@ if (reqEvalFiles.length === 0) {
   // неоднозначный announces в предложении.
 }
 
+// P2-36: независимый размеченный корпус INCOSE (Zenodo 18771450, CC BY 4.0, 2026-02-25) —
+// original_requirements.csv с бинарными метками нарушений INCOSE GtWR v4 (R01…R38).
+// Маппинг на правила sa-kit намеренно консервативный/приблизительный: определения
+// INCOSE шире (например R07&08 включает escape clauses, R18 — любой «and»), поэтому
+// это информационный отчёт о границах покрытия, а не строгий per-rule gate.
+const incoseArg = (() => {
+  const idx = args.indexOf('--incose-csv');
+  if (idx >= 0) return args[idx + 1];
+  const eq = args.find((a) => a.startsWith('--incose-csv='));
+  return eq ? eq.slice('--incose-csv='.length) : undefined;
+})();
+const INCOSE_MAP = {
+  'R07&08': 'SA-STR-006', // vague terms + escape clauses → словари туманных слов (EN)
+  R24: 'SA-STR-018', // pronouns → местоимение в начале предложения
+  R33: 'SA-STR-030', // range of values → единица без допуска
+  R18: 'SA-STR-028', // single thought → составное требование (только ≥2 модальности)
+};
+if (incoseArg && existsSync(resolve(incoseArg))) {
+  const raw = readFileSync(resolve(incoseArg), 'utf8').trim().split(/\r?\n/);
+  const header = raw[0].split(',');
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.dictionaries.languages = ['en'];
+  const rows = raw.slice(1).map((line) => {
+    // CSV с кавычками: минимальный парсер для полей id,text и меток 0/1.
+    const cells = [];
+    let cur = '';
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (quoted && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else quoted = !quoted;
+      } else if (ch === ',' && !quoted) {
+        cells.push(cur);
+        cur = '';
+      } else cur += ch;
+    }
+    cells.push(cur);
+    return cells;
+  });
+  console.log('## INCOSE GtWR v4 (внешний, приблизительный маппинг)');
+  for (const [col, rule] of Object.entries(INCOSE_MAP)) {
+    const ci = header.indexOf(col);
+    if (ci < 0) continue;
+    let tp = 0;
+    let fp = 0;
+    let fn = 0;
+    for (const cells of rows) {
+      const text = (cells[header.indexOf('text')] ?? '').trim();
+      if (!text || cells[ci] === undefined) continue;
+      const expected = cells[ci] === '1';
+      const report = runStructural([{ path: 'incose.md', source: text }], config);
+      const predicted =
+        report.files[0]?.diagnostics.some((d) => d.ruleId === rule) ?? false;
+      if (predicted && expected) tp++;
+      else if (predicted && !expected) fp++;
+      else if (!predicted && expected) fn++;
+    }
+    console.log(
+      `${col} → ${rule}: TP=${tp} FP=${fp} FN=${fn} Precision=${fmtPercent(tp, tp + fp)} Recall=${fmtPercent(tp, tp + fn)}`,
+    );
+  }
+}
+
 if (gateFailed) process.exit(1);
