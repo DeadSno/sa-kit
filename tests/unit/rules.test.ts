@@ -1225,6 +1225,85 @@ ${body}
   });
 });
 
+describe('INCOSE R10: SA-STR-031 лишние инфинитивы', () => {
+  const doc031 = (body: string): string => `---
+id: US-997
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run031 = (body: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc031(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-031');
+
+  it('be able/capable/try to и RU «должен быть способен» — warn; прямое действие — чисто', () => {
+    expect(run031('The LIR shall be able to install lids on jars.')).toHaveLength(1);
+    expect(run031('The LIR shall be capable of installing lids on jars.')).toHaveLength(1);
+    expect(run031('The LIR shall try to install a lid.')).toHaveLength(1);
+    expect(run031('Система должна быть способна выполнять операцию.')).toHaveLength(1);
+    expect(run031('The LIR shall install lids on jars.')).toHaveLength(0);
+    expect(run031('Система должна выполнять операцию.')).toHaveLength(0);
+  });
+});
+
+describe('INCOSE R16: SA-STR-032 отрицательные формулировки', () => {
+  const doc032 = (body: string): string => `---
+id: US-996
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run032 = (body: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc032(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-032');
+
+  it('shall not / never / не должна — warn; положительная формулировка — чисто', () => {
+    expect(run032('The LIR shall not be damaged.')).toHaveLength(1);
+    expect(run032('The LIR must never exceed 12 В.')).toHaveLength(1);
+    expect(run032('Система не должна изменять конфигурацию.')).toHaveLength(1);
+    expect(run032('The LIR shall remain below 12 В.')).toHaveLength(0);
+    expect(run032('Система должна оставаться ниже 12 В.')).toHaveLength(0);
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

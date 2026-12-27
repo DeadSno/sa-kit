@@ -1335,6 +1335,80 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // INCOSE R10 (superfluous infinitives): «shall be able/capable to», «shall try to» —
+    // заменяются прямым глаголом действия. Целевые конструкции (to allow/enable) не трогаем.
+    id: 'SA-STR-031',
+    title: 'Лишний инфинитив «be able to / try to» вместо прямого действия',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const patterns = [
+        /\b(?:shall|must|should|will)\s+be\s+(?:able|capable|available)\s+(?:to|of)\b/gi,
+        /\bto\s+be\s+(?:able|capable)\s+(?:to|of)\b/gi,
+        /\b(?:shall|must|should|will)\s+try\s+to\b/gi,
+        /(?:должен|должна|обязан|обязана)\s+быть\s+способ(?:ен|на|но|ны)(?![A-Za-zА-Яа-яЁё0-9])/gi,
+        /способ(?:ен|на|но|ны)\s+\w+(?:ть|ти)(?![A-Za-zА-Яа-яЁё0-9])/gi,
+      ];
+      const out: Diagnostic[] = [];
+      absorb31: for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        for (const re of patterns) {
+          re.lastIndex = 0;
+          let m = re.exec(segment.text);
+          while (m !== null) {
+            out.push(
+              diag(
+                'SA-STR-031',
+                `Лишний инфинитив «${m[0]}»: замените прямым глаголом действия`,
+                locateInSegment(segment, m.index, m[0].length),
+              ),
+            );
+            if (out.length >= 20) break absorb31;
+            m = re.exec(segment.text);
+          }
+        }
+      }
+      return out;
+    },
+  },
+  {
+    // INCOSE R16 (negative statements): «shall not / must not / не должна» — отрицательные
+    // требования труднее проверять и они легко читаются наоборот; сформулируйте положительно
+    // с измеримой границей (например «≤ 1 отказ за 24 ч» вместо «не должна отказывать»).
+    id: 'SA-STR-032',
+    title:
+      'Отрицательная формулировка требования (shall not / не должна) вместо положительной границы',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const patterns = [
+        /\b(?:shall|must|should|will)\s+not\b/gi,
+        /\b(?:shalln'?t|mustn'?t|shouldn'?t|won'?t|never)\b/gi,
+        /(?<![A-Za-zА-Яа-яЁё])не\s+(?:должен|должна|должно|должны|обязан|обязана|будет|будут)(?![A-Za-zА-Яа-яЁё])/gi,
+      ];
+      const out: Diagnostic[] = [];
+      absorb32: for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        for (const re of patterns) {
+          re.lastIndex = 0;
+          let m = re.exec(segment.text);
+          while (m !== null) {
+            out.push(
+              diag(
+                'SA-STR-032',
+                `Отрицательная формулировка «${m[0]}»: сформулируйте положительно с измеримой границей`,
+                locateInSegment(segment, m.index, m[0].length),
+              ),
+            );
+            if (out.length >= 20) break absorb32;
+            m = re.exec(segment.text);
+          }
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {

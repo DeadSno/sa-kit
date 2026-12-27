@@ -206,6 +206,26 @@
 
 Проверено: живой VS Code тест PASS (после фикса inspect), unit-тесты, typecheck/lint/build, corpus/INCOSE/ReqEval харнессы.
 
+### Проход 2026-12-27 (28): SA-STR-031 superfluous infinitives (INCOSE R10)
+
+- Новое правило **SA-STR-031** (warn): лишние инфинитивы «shall be able/capable to», «shall try to», RU «должен/должна быть способен…» вместо прямого глагола действия; целевые конструкции (to allow/enable и т.п.) и прямое действие не флагаются. EN-перевод в reporter, диапазон правил расширен до `SA-STR-001…031` (README/ru+en, ARCHITECTURE, сайт, Spec Kit lint.md).
+- Замер на независимом INCOSE GtWR v4: R10→031 **TP=16 FP=0 FN=1, P=100%/R=94%**; +3 корпусных кейса (440; micro TP=291 FP=0 FN=0), unit-кейсы EN/RU.
+
+Проверено: unit-тесты 031, corpus-eval gate 100% (production, 16 правил), INCOSE харнесс R10 TP=16.
+
+### Проход 2026-12-27 (29): SA-STR-032 отрицательные формулировки (INCOSE R16)
+
+- Новое правило **SA-STR-032** (warn): отрицательные формулировки в нормативных разделах «shall not / must not / should not / never», RU «не должен/не должна/не будет» — recommends положительную формулировку с измеримой границей (INCOSE R16). EN-заголовок и перевод сообщения, диапазон `SA-STR-001…032` (README/ru+en, ARCHITECTURE, сайт, Spec Kit lint.md).
+- Замер на независимом INCOSE GtWR v4: R16→032 **TP=6 FP=0 FN=3, P=100%/R=67%**; +3 корпусных кейса (443; micro TP=293 FP=0 FN=0), unit-кейсы EN/RU.
+
+Проверено: unit-тесты 032, corpus-eval gate 100% (production, 17 правил), INCOSE харнесс R16 TP=6.
+
+### Проход 2026-12-27 (30): P2-36 уточнение INCOSE-маппинга (R19)
+
+- Маппинг R19 (combinators: любой `and`/`or`) → SA‑STR‑017 (только «и/или») удалён из INCOSE-харнесса: давал TP=0 из‑за несоизмеримости определений; вместе с R09/R26/R32 зафиксирован в `docs/BENCHMARK.md` как сознательно исключённый. Оставшиеся маппинги остаются информационными (основной corpus gate не зависит от внешних корпусов).
+
+Проверено: `corpus-eval --incose-csv` exit 0, основной gate 100% (TP=293).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

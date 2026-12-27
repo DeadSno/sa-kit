@@ -435,3 +435,9 @@
 {"id":"S382","text":"Напряжение составляет около 12 В ±5%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-approx-with-tolerance"}
 {"id":"S383","text":"This detector probability will be 100%.","section":"Формулировка","expect":["SA-STR-030","SA-STR-018"],"source":"synthetic F-27 (SA-STR-030): positive-percent-absolute"}
 {"id":"S384","text":"Доступность системы составляет не менее 99,9%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-percent-bound"}
+{"id":"S385","text":"The LIR shall be able to install lids on jars.","section":"Формулировка","expect":"SA-STR-031","source":"synthetic F-27 (SA-STR-031): positive-en"}
+{"id":"S386","text":"Система должна быть способна выполнять операцию.","section":"Формулировка","expect":"SA-STR-031","source":"synthetic F-27 (SA-STR-031): positive-ru"}
+{"id":"S387","text":"The LIR shall install lids on jars.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-031): negative-direct"}
+{"id":"S388","text":"The LIR shall not be damaged.","section":"Формулировка","expect":"SA-STR-032","source":"synthetic F-27 (SA-STR-032): positive-en"}
+{"id":"S389","text":"Система не должна изменять конфигурацию.","section":"Формулировка","expect":"SA-STR-032","source":"synthetic F-27 (SA-STR-032): positive-ru"}
+{"id":"S390","text":"Система сохраняет конфигурацию.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-032): negative-positive"}

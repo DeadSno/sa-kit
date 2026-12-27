@@ -192,6 +192,14 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Значение с единицей без допуска или границы: укажите ±, диапазон или пороговое сравнение — «([\s\S]*?)»$/,
     'Value with a unit but no tolerance or bound: specify ±, a range or a threshold comparison — "$1"',
   ],
+  [
+    /^Лишний инфинитив «(.+?)»: замените прямым глаголом действия$/,
+    'Superfluous infinitive "$1": replace with a direct action verb',
+  ],
+  [
+    /^Отрицательная формулировка «(.+?)»: сформулируйте положительно с измеримой границей$/,
+    'Negative statement "$1": formulate positively with a measurable bound',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -235,6 +243,9 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-028': 'Compound requirement: multiple imperatives in one sentence',
   'SA-STR-029': 'Glossary conformance: non-preferred term instead of the accepted term',
   'SA-STR-030': 'Value with a unit but no tolerance or bound (no ±, range or threshold)',
+  'SA-STR-031': 'Superfluous infinitive ("be able to / try to") instead of a direct action verb',
+  'SA-STR-032':
+    'Negative requirement statement ("shall not") instead of a positive measurable bound',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
