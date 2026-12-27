@@ -39,6 +39,7 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "coverage:adapters": "vitest run --coverage --config vitest.adapters.config.ts",
     "test:watch": "vitest",
     "prepublishOnly": "npm run build && npm run test"
   },

@@ -24,10 +24,6 @@
 
 ## Деталь: Тесты и coverage
 
-### Задача P2-46: Coverage-гейт не охватывает адаптеры CLI/MCP/LSP/расширения
-Подтверждено конфигом и прогоном: покрытие считается только по `src/core/**` (`vitest.config.ts:7-10`); фактические значения core — statements 89.46%, branches 74.64%, functions 93.6%, lines 92.32% (самые низкие: `workspace` 60.29%, `cache` 74.57%, `semantic` 80.06%, `reporter` 83.5%), но `src/cli`, `src/mcp`, `src/lsp`, `vscode-extension` в метрику не входят.
-- Подзадача P2-46.1: расширить coverage на адаптеры (или ввести отдельные пороги/отчёт), не понижая текущие пороги core (85/70/85/85); публиковать покрытие адаптеров в CI-артефактах.
-
 ## Деталь: Документация, локализация, сайт и примеры
 
 ---
@@ -75,10 +71,6 @@
 - Подзадача F-28.2: живая проверка Spec Kit extension реальным `specify extension add --dev` и e2e `/speckit.sa-kit.lint` (в CI сейчас только unit-валидация манифеста, `tests/unit/spec-kit-extension.test.ts`); каталог остаётся внешним действием F-24.2.
 - Подзадача F-28.3: gate-шаблоны для OpenSpec/Kiro-спеков (Markdown/git) без нового пресета `kiro` (в коде пресета нет, enum `zooticket|speckit|openspec|gost` — `src/core/config/index.ts:291`), SARIF/baseline-приёмка в CI.
 - Сознательно не делать (не ниша): enterprise SSO/BI, нативные плагины Word/DOORS/Jama/Polarion, собственная LLM-инфраструктура/генератор требований как основной продукт, недетерминированные блокирующие семантические гейты по умолчанию (ADR-8 сохраняется).
-
-### Задача F-29 (стратегическая, к 0.1.0): CLI-импорт ReqIF по спросу
-Сейчас ReqIF — только core `parseReqif` (`src/core/exporter/index.ts:107`), CLI-импорт принимает `openapi|doorstop|strictdoc|sphinx-needs` (`src/cli/index.ts:999-1005`); AsciiDoc — конвертер парсера (`src/core/parser/index.ts:235-247`), а не формат CLI-импорта. Не повторять ошибочные прежние утверждения.
-- Подзадача F-29.1: при подтверждённом спросе добавить `import --format reqif` поверх `parseReqif` с нормализацией ID к встроенным префиксам и сохранением исходного UID в описании (как Doorstop/StrictDoc-импортёры).
 
 ---
 

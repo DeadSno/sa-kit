@@ -1,9 +1,13 @@
 import {
   DEFAULT_CONFIG,
   detectImportFormat,
+  formatReqif,
   importDoorstop,
+  importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  parseDocument,
+  parseReqif,
   runStructural,
 } from '../../src/core/index.js';
 
@@ -130,6 +134,44 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(lintErrors([...doorDocs, ...sdocDocs, ...needsDocs])).toEqual([]);
   });
 
+  it('F-29: ReqIF → markdown с нормализацией ID, сохранением UID и без ошибок линта', () => {
+    const docs = importReqif([
+      {
+        id: 'EXT-001',
+        title: 'Заголовок из DOORS',
+        type: '',
+        status: 'Принято',
+        description: 'Чужое описание & детали',
+      },
+      {
+        id: 'US-042',
+        title: 'История входа',
+        type: 'user-story',
+        status: 'approved',
+        description: 'Как пользователь, я хочу вход, чтобы видеть заказы.',
+      },
+    ]);
+    expect(docs).toHaveLength(2);
+    expect(docs[0]?.file).toBe('FR-001.md');
+    expect(docs[0]?.content).toContain('Исходный UID: EXT-001');
+    expect(docs[0]?.content).toContain('status: draft');
+    expect(docs[1]?.file).toBe('US-042.md');
+    expect(docs[1]?.content).toContain('status: approved');
+    expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('F-29: round-trip formatReqif → parseReqif → importReqif сохраняет ID', () => {
+    const doc = parseDocument(
+      'fr.md',
+      '---\nid: FR-01\ntype: prd\ntitle: Отчёт\nstatus: approved\n---\n\n# Отчёт\n\nСистема должна показывать отчёт.\n\n## Критерии приёмки\n\n- AC1: за 2 секунды\n',
+    );
+    const back = importReqif(parseReqif(formatReqif([doc])));
+    expect(back).toHaveLength(1);
+    expect(back[0]?.file).toBe('FR-01.md');
+    expect(back[0]?.content).toContain('title: "Отчёт"');
+    expect(lintErrors(back)).toEqual([]);
+  });
+
   it('detectImportFormat: автоопределение по расширению и имени', () => {
     expect(detectImportFormat('spec')).toBe('openapi');
     expect(detectImportFormat('reqs', true)).toBe('doorstop');
@@ -137,5 +179,7 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(detectImportFormat('build/needs.json')).toBe('sphinx-needs');
     expect(detectImportFormat('.doorstop.yml')).toBe('doorstop');
     expect(detectImportFormat('openapi.yaml')).toBe('openapi');
+    expect(detectImportFormat('requirements.reqif')).toBe('reqif');
+    expect(detectImportFormat('export.xml')).toBe('reqif');
   });
 });

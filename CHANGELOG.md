@@ -106,6 +106,19 @@
 
 Проверено: 262 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; `sa-kit rules` показывает заголовки 005/006 с RU/EN/de/fr.
 
+### Проход 2026-12-27 (14): P2-46 (coverage адаптеров)
+
+- **P2-46**: отдельный `vitest.adapters.config.ts` + скрипт `coverage:adapters` с порогами lines 20 / statements 20 / branches 15 / functions 22 (чуть ниже измеренных 26.0/25.5/21.0/28.3 на 2026-12-27 для `src/cli|mcp|lsp`); core-гейт `vitest.config.ts` (85/70/85/85) не понижен. CI добавляет adapters coverage step и загружает `coverage-adapters/coverage-summary.json` как артефакт. Расширение VS Code по-прежнему проверяется typecheck/build в отдельном CI job (модуль `vscode` недоступен vitest).
+
+Проверено: `npm run coverage:adapters` exit 0 (summary: statements 25.48% / branches 20.98% / functions 28.25% / lines 25.97%), core coverage по-прежнему выше порогов; lint проходит с новым конфигом.
+
+### Проход 2026-12-27 (15): F-29 (CLI-импорт ReqIF)
+
+- **F-29**: `sa-kit import --format reqif` поверх core `parseReqif` — новый `importReqif` в импортёре нормализует внешние UID к встроенным префиксам (как Doorstop/StrictDoc), сохраняет исходный UID в описании, неизвестные статусы заменяет на `draft`; автоопределение формата по расширениям `.reqif`/`.xml` в `detectImportFormat`; EN-фразы CLI (`src/cli/i18n.ts`) и тест-каталог синхронизированы.
+- Регрессии: unit в `tests/unit/importer.test.ts` (нормализация/UID/round-trip export→import без ошибок линта, автоопределение) и temp-прогон CLI: `export --format reqif` → `import reqs.reqif` (авто и явно) → импортированный документ лимитится с 0 ошибок/score 100.
+
+Проверено: 264 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, `coverage:adapters` exit 0, физические cli/lsp/action/semantic/mcp-http PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -120,13 +120,13 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['каталог вывода сгенерированных файлов', 'output directory for generated files'],
   ['перезаписывать существующие сгенерированные файлы', 'overwrite existing generated files'],
   [
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs (формат определяется по --format или расширению)',
-    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs (format detected by --format or extension)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif (формат определяется по --format или расширению)',
+    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif (format detected by --format or extension)',
   ],
   ['path к файлу/каталогу источника', 'path to the source file/directory'],
   [
-    'openapi|doorstop|strictdoc|sphinx-needs (по умолчанию — автоопределение)',
-    'openapi|doorstop|strictdoc|sphinx-needs (default — auto-detect)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif (default — auto-detect)',
   ],
   ['каталог вывода', 'output directory'],
   [
@@ -258,10 +258,11 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не читается StrictDoc', 'Cannot read StrictDoc'],
   ['Не читается needs.json', 'Cannot read needs.json'],
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],
+  ['Не читается ReqIF', 'Cannot read ReqIF'],
   ['import: сгенерировано документов:', 'import: documents generated:'],
   [
-    'ожидается openapi|doorstop|strictdoc|sphinx-needs',
-    'expected openapi|doorstop|strictdoc|sphinx-needs',
+    'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif',
+    'expected openapi|doorstop|strictdoc|sphinx-needs|reqif',
   ],
   ['ожидается reqif|jira', 'expected reqif|jira'],
   ['export: записан', 'export: written'],

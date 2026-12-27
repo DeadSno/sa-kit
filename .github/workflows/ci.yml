@@ -33,6 +33,16 @@ jobs:
       - name: Coverage gate
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: pnpm coverage
+      - name: Adapters coverage gate + artifact (P2-46)
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: pnpm coverage:adapters
+      - name: Upload adapters coverage summary
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        uses: actions/upload-artifact@v5
+        with:
+          name: coverage-adapters
+          path: coverage-adapters/coverage-summary.json
+          if-no-files-found: error
       - name: Corpus precision/recall gate
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: |

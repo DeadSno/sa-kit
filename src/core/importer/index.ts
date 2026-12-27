@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml';
+import type { ReqifItem } from '../exporter/index.js';
 
 export interface ImportedMarkdownDoc {
   file: string;
@@ -296,15 +297,48 @@ export function importSphinxNeeds(raw: unknown): ImportedMarkdownDoc[] {
   return docs;
 }
 
-/** Автоопределение формата импорта по имени/расширению (F-22.3). */
+const KNOWN_STATUSES = new Set(['draft', 'in-review', 'approved', 'deprecated', 'superseded']);
+
+/**
+ * F-29: элементы ReqIF (после `parseReqif`) → markdown-документы.
+ * Внешние UID нормализуются к встроенным префиксам и сохраняются в описании,
+ * неизвестные статусы заменяются на `draft` (как у остальных импортёров).
+ */
+export function importReqif(items: ReqifItem[]): ImportedMarkdownDoc[] {
+  const used = new Set<string>();
+  const docs: ImportedMarkdownDoc[] = [];
+  items.forEach((item, index) => {
+    const rawId = clean(item.id);
+    const title = clean(item.title);
+    const description = clean(item.description);
+    if (!rawId && !title && !description) return;
+    const type = typeFromUid(rawId, toType(item.type));
+    const id = normalizeId(rawId || `REQ-${index + 1}`, type, used);
+    const status = KNOWN_STATUSES.has(item.status) ? item.status : 'draft';
+    docs.push(
+      buildDoc({
+        id,
+        type,
+        title: title || description.split('\n')[0]?.slice(0, 80) || id,
+        body: description,
+        originalUid: rawId || undefined,
+        status,
+      }),
+    );
+  });
+  return docs;
+}
+
+/** Автоопределение формата импорта по имени/расширению (F-22.3, F-29: ReqIF). */
 export function detectImportFormat(
   input: string,
   isDirectory = false,
-): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' {
+): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' {
   const lower = input.toLowerCase();
   if (isDirectory || /(?:^|[\\/])(?:doorstop\.ya?ml|\.doorstop\.yml)$/.test(lower))
     return 'doorstop';
   if (lower.endsWith('.sdoc')) return 'strictdoc';
   if (/(?:^|[\\/])needs\.json$/.test(lower)) return 'sphinx-needs';
+  if (lower.endsWith('.reqif') || lower.endsWith('.xml')) return 'reqif';
   return 'openapi';
 }

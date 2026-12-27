@@ -35,6 +35,7 @@ import {
   type IncrementalState,
   importDoorstop,
   importOpenApi,
+  importReqif,
   importSphinxNeeds,
   importStrictDoc,
   isTargetTemplateType,
@@ -44,6 +45,7 @@ import {
   MAX_DOC_BYTES,
   mergeDiagnostics,
   parseDocument,
+  parseReqif,
   planFixes,
   type ReportFormat,
   runIncremental,
@@ -1042,12 +1044,12 @@ program
 program
   .command('import')
   .description(
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs (формат определяется по --format или расширению)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif (формат определяется по --format или расширению)',
   )
   .argument('<file>', 'path к файлу/каталогу источника')
   .option(
     '--format <format>',
-    'openapi|doorstop|strictdoc|sphinx-needs (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif (по умолчанию — автоопределение)',
   )
   .option('--output <dir>', 'каталог вывода', 'spec')
   .option('--force', 'перезаписывать существующие импортированные документы')
@@ -1057,9 +1059,11 @@ program
       let format = (opts.format as string | undefined)?.toLowerCase();
       if (
         format !== undefined &&
-        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs'].includes(format)
+        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs', 'reqif'].includes(format)
       ) {
-        fail(`Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs`);
+        fail(
+          `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif`,
+        );
         return;
       }
       if (format === undefined) {
@@ -1092,6 +1096,15 @@ program
           return;
         }
         docs = importSphinxNeeds(parsed);
+      } else if (format === 'reqif') {
+        let source: string;
+        try {
+          source = readFileSync(abs, 'utf8');
+        } catch (err) {
+          fail(`Не читается ReqIF ${file}: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+        docs = importReqif(parseReqif(source));
       } else {
         let spec: unknown;
         try {
