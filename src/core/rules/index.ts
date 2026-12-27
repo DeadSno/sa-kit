@@ -1270,6 +1270,44 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-27: номинальное значение с физической единицей без допуска/границы в нормативном
+    // предложении (QVscribe/IBM «missing limits»). Единицы времени не флагаются: порог
+    // отклика «за 2 секунды» — уже граница. Регистр важен: «12 В» (вольт) ≠ «12 в» (предлог).
+    id: 'SA-STR-030',
+    title: 'Значение с единицей без допуска или границы (нет ±, диапазона или порога)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const physicalWithUnit =
+        /\d+(?:[.,]\d+)?\s*(?:В|Вт|кВт|кг|см|мм|км|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/;
+      const toleranceRe =
+        /(±|\+\/-|погрешност|допуск|не более|не менее|≤|≥|<=|>=|в пределах|максимум|минимум|maximum|minimum|within)|\d\s*[–—-]\s*\d|(?<![A-Za-zА-Яа-яЁё])от\s+\d/i;
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = protectEarsDots(segment.text);
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
+          const lead = raw.length - raw.trimStart().length;
+          if (trimmed && physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) {
+            out.push(
+              diag(
+                'SA-STR-030',
+                `Значение с единицей без допуска или границы: укажите ±, диапазон или пороговое сравнение — «${trimmed.slice(0, 60)}»`,
+                locateInSegment(segment, s.index + lead, trimmed.length),
+              ),
+            );
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {

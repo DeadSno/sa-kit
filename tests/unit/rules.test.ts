@@ -1174,6 +1174,46 @@ ${body}
   });
 });
 
+describe('F-27: SA-STR-030 значение с единицей без допуска', () => {
+  const doc030 = (body: string): string => `---
+id: US-995
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run030 = (body: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc030(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-030');
+
+  it('номинал с физ. единицей без допуска — warn (RU/EN); с ±/диапазоном/порогом и время — чисто', () => {
+    expect(run030('Напряжение питания составляет 12 В.')).toHaveLength(1);
+    expect(run030('The supply voltage is 12 V.')).toHaveLength(1);
+    expect(run030('Напряжение питания составляет 12 В ±5%.')).toHaveLength(0);
+    expect(run030('Напряжение питания составляет от 10 до 12 В.')).toHaveLength(0);
+    expect(run030('Система отвечает за 2 секунды.')).toHaveLength(0);
+    expect(run030('Входит 2 в систему.')).toHaveLength(0);
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

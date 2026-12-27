@@ -144,6 +144,19 @@
 
 Проверено: 271 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, corpus-eval gate 100% (production), физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон CLI с глоссарием → SA-STR-029, без глоссария — чисто.
 
+### Проход 2026-12-27 (20): F-27.1 единицы (SA-STR-030) и F-27.2 scoreBreakdown — задача F-27 закрыта
+
+- **SA-STR-030**: номинальное значение с физической единицей (В/Вт/кг/см/мм/°C/Гц/Ом/Па/бар и EN-аналоги, регистр важен — «12 В» ≠ «12 в») без допуска/границы в нормативном предложении → warn; единицы времени не флагаются, маркеры ±/диапазона/порога исключают. EN-перевод, диапазоны «SA-STR-001…030», +4 корпусных кейса (432; TP=2/FP=0/FN=0, micro TP=282), BENCHMARK синхронизирован.
+- **F-27.2**: аддитивная декомпозиция score — `summary.scoreBreakdown.byRule` (сырые очки по фактическим severity, сортировка по штрафу) в JSON/SARIF-отчётах и строка «Штраф по правилам / Penalty by rule» в text; считается в валидаторе и `WorkspaceContext.lintDocument`, пересчитывается на baseline/incremental путях через `summarize`. Третья из выбранных проверок F-27.1 (028 compound, 029 glossary, 030 units) завершает задачу; универсальные квантификаторы и кросс-документные противоречия сознательно не делаются (частично покрыты 006-словарём и SA-SEM-006).
+
+Проверено: 271+ тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, corpus-eval gate 100% (production), физические cli/lsp/action/semantic/mcp-http PASS; temp-прогоны CLI: SA-STR-030 только на «12 В» без допуска, text/JSON содержат scoreBreakdown (`SA-STR-006=6`).
+
+### Проход 2026-12-27 (21): P2-36 (внешний корпус ReqEval)
+
+- `scripts/corpus-eval.mjs --reqeval-dir <клон nlp4re-reqeval>` подключает независимый корпус NLP4RE ReqEval 2020 (CC BY 4.0, 212 разметок неоднозначных местоимений, 7 доменов) как информационный внешний отчёт без провала основного гейта. SA-STR-018 на нём: TP=12 FP=10 FN=94, P=55%/R=11% — нижняя граница широты правила (оно проверяет только начало предложения), зафиксирована в `docs/BENCHMARK.md` и дополняет открытую задачу P2-36.1.
+
+Проверено: `node scripts/corpus-eval.mjs --reqeval-dir <temp-клон>` exit 0, основной гейт 100% (TP=282).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

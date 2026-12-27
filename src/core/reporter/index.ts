@@ -188,6 +188,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Термин «(.+?)» не из глоссария: используйте принятый термин «(.+?)»$/,
     'Term "$1" is not in the glossary: use the accepted term "$2"',
   ],
+  [
+    /^Значение с единицей без допуска или границы: укажите ±, диапазон или пороговое сравнение — «([\s\S]*?)»$/,
+    'Value with a unit but no tolerance or bound: specify ±, a range or a threshold comparison — "$1"',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -230,6 +234,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-027': 'Normative sentence without modality "must/shall" (only with ears.enabled)',
   'SA-STR-028': 'Compound requirement: multiple imperatives in one sentence',
   'SA-STR-029': 'Glossary conformance: non-preferred term instead of the accepted term',
+  'SA-STR-030': 'Value with a unit but no tolerance or bound (no ±, range or threshold)',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
@@ -283,6 +288,12 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
     const label = locale === 'en' ? 'Metrics' : 'Метрики';
     lines.push(
       `${label}: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
+    );
+  }
+  if (s.scoreBreakdown && s.scoreBreakdown.byRule.length > 0) {
+    const label = locale === 'en' ? 'Penalty by rule' : 'Штраф по правилам';
+    lines.push(
+      `${label}: ${s.scoreBreakdown.byRule.map((r) => `${r.ruleId}=${r.penalty}`).join(', ')}`,
     );
   }
   const totalLabel = locale === 'en' ? 'Total' : 'Итого';

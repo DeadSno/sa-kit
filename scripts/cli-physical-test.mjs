@@ -683,7 +683,10 @@ try {
     ? readFileSync(collSemMarker, 'utf8').trim().split('\n').filter(Boolean).length
     : 0;
   const collSemText = readFileSync(join(collSemProj, 'spec', 'fr.md'), 'utf8');
-  const semOccurrences = collSemRun.stdout.split('SA-SEM-003').length - 1;
+  // F-27.2: строка «Штраф по правилам: SA-SEM-003=3» не диагностическая — считаем только строки диагностик.
+  const semOccurrences = collSemRun.stdout
+    .split('\n')
+    .filter((line) => line.includes(' SA-SEM-003 ')).length;
   // P2-13.3: после --fix-semantic отчёт не stale (структурные нарушения пересчитаны по новому тексту)
   const staleProj = join(tmp, 'stale-proj');
   mkdirSync(join(staleProj, 'spec'), { recursive: true });

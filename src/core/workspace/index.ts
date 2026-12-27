@@ -6,7 +6,7 @@ import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import type { Report } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
-import { computeQualityMetrics, runStructural } from '../validator/index.js';
+import { computeQualityMetrics, runStructural, scoreBreakdownOf } from '../validator/index.js';
 
 export interface WorkspaceDocInput {
   path: string;
@@ -257,6 +257,7 @@ export class WorkspaceContext {
     );
     const score =
       files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
+    const breakdown = scoreBreakdownOf(files);
     return {
       ...report,
       files,
@@ -266,6 +267,7 @@ export class WorkspaceContext {
         infos,
         score,
         metrics: computeQualityMetrics(targetDocs, files),
+        ...(breakdown.byRule.length > 0 ? { scoreBreakdown: breakdown } : {}),
       },
       exitCode: errors > 0 || score < config.thresholds.failUnder ? 1 : 0,
     };

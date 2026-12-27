@@ -25,13 +25,14 @@ IO — конфиг, воркспейс, кэш, атомарная запись
 `Diagnostic {ruleId, severity, message, range{line,column}, source}`,
 `Report {schemaVersion: 1, files[], summary, exitCode}`. Scoring: error=10, warn=3, info=1;
 `score=max(0,100−Σ)`; exit 1 при ошибках или `score < thresholds.failUnder` (дефолт 70), exit 2 — конфиг/IO.
-ID правил не переиспользуются.
+ID правил не переиспользуются. `summary.scoreBreakdown.byRule` (аддитивно, F-27.2) —
+сырые очки штрафа по правилам до floor на файле и усреднения `score`.
 
 ## Модули core
 
 `parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы, сплит коллекций по `### FR-01`,
 AsciiDoc-заголовки) · `ids` (паттерны только со встроенными префиксами US|UC|FR|NFR|TC, индекс с
-heading-ID, ссылки) · `rules` (правила SA-STR-001…029: встроенные + декларативные кастомные
+heading-ID, ссылки) · `rules` (правила SA-STR-001…030: встроенные + декларативные кастомные
 `SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr в `src/core/rules/dictionaries.ts`) ·
 `validator` (structural runner, `runStructural`, метрики качества, `rebuildReport`/`mergeDiagnostics`) ·
 `semantic` (порт `SemanticProvider`: openai-compatible/anthropic fetch-адаптеры, agent-cli

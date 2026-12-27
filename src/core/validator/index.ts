@@ -76,6 +76,37 @@ export function computeQualityMetrics(
   };
 }
 
+/** F-27.2: декомпозиция штрафа по правилам (сырые очки до floor/усреднения score). */
+export function scoreBreakdownOf(
+  files: FileReport[],
+): NonNullable<Report['summary']['scoreBreakdown']> {
+  const byRule = new Map<
+    string,
+    { ruleId: string; penalty: number; errors: number; warnings: number; infos: number }
+  >();
+  for (const f of files) {
+    for (const d of f.diagnostics) {
+      const entry = byRule.get(d.ruleId) ?? {
+        ruleId: d.ruleId,
+        penalty: 0,
+        errors: 0,
+        warnings: 0,
+        infos: 0,
+      };
+      entry.penalty += SEVERITY_PENALTY[d.severity];
+      if (d.severity === 'error') entry.errors++;
+      else if (d.severity === 'warn') entry.warnings++;
+      else entry.infos++;
+      byRule.set(d.ruleId, entry);
+    }
+  }
+  return {
+    byRule: [...byRule.values()].sort(
+      (a, b) => b.penalty - a.penalty || a.ruleId.localeCompare(b.ruleId),
+    ),
+  };
+}
+
 function summarize(
   files: FileReport[],
   config: SaKitConfig,
@@ -94,7 +125,16 @@ function summarize(
   const score =
     files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
   const exitCode: 0 | 1 = errors > 0 || score < config.thresholds.failUnder ? 1 : 0;
-  return { errors, warnings, infos, score, ...(metrics ? { metrics } : {}), exitCode };
+  const scoreBreakdown = scoreBreakdownOf(files);
+  return {
+    errors,
+    warnings,
+    infos,
+    score,
+    ...(metrics ? { metrics } : {}),
+    ...(scoreBreakdown.byRule.length > 0 ? { scoreBreakdown } : {}),
+    exitCode,
+  };
 }
 
 export interface InputFile {

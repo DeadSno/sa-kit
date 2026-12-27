@@ -4,8 +4,8 @@
  * spec/corpus/labeled.jsonl. Режимы: dictionaries.stemmed = false | true.
  * Использование: pnpm build && node scripts/corpus-eval.mjs
  */
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG, runStructural } from '../dist/index.js';
 
@@ -18,7 +18,7 @@ const items = readFileSync(corpusPath, 'utf8')
   .map((line) => JSON.parse(line));
 
 // F-25.2: per-rule измерение расширено на ключевые правила, поддержанные harness
-// (005/006/010/017/018/019/020/021/022/023/026/027/028/029). Мульти-лейблы: expect — строка/массив/null.
+// (005/006/010/017/018/019/020/021/022/023/026/027/028/029/030). Мульти-лейблы: expect — строка/массив/null.
 const RULES = [
   'SA-STR-005',
   'SA-STR-006',
@@ -34,6 +34,7 @@ const RULES = [
   'SA-STR-027',
   'SA-STR-028',
   'SA-STR-029',
+  'SA-STR-030',
 ];
 
 function expectedSet(item) {
@@ -165,6 +166,73 @@ for (const stemmed of [false, true]) {
     }
     console.log('');
   }
+}
+
+// P2-36: независимый внешний корпус ReqEval (NLP4RE 2020, CC BY 4.0) —
+// аннотация неоднозначных местоимений, не используется для обучения sa-kit.
+// Путь к клону https://github.com/frieden84/nlp4re-reqeval (или каталог с data/*.tsv).
+const reqEvalArg = (() => {
+  const idx = args.indexOf('--reqeval-dir');
+  if (idx >= 0) return args[idx + 1];
+  const eq = args.find((a) => a.startsWith('--reqeval-dir='));
+  return eq ? eq.slice('--reqeval-dir='.length) : undefined;
+})();
+const reqEvalDir = reqEvalArg
+  ? resolve(reqEvalArg)
+  : join(repoRoot, '..', 'nlp4re-reqeval');
+const reqEvalFiles = ['data/training.tsv', 'data/test.tsv']
+  .map((rel) => join(reqEvalDir, rel))
+  .filter((p) => existsSync(p));
+if (reqEvalFiles.length === 0) {
+  console.log(
+    'Внешний корпус ReqEval не найден (--reqeval-dir <path-to-nlp4re-reqeval>); внешний гейт пропущен.',
+  );
+} else {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.dictionaries.languages = ['en'];
+  const rows = reqEvalFiles.flatMap((file) =>
+    readFileSync(file, 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((line) => line.split('\t'))
+      .filter((cols) => cols.length >= 3 && (cols[2] === 'NOCUOUS' || cols[2] === 'INNOCUOUS'))
+      .map((cols) => ({
+        id: `${cols[0]}`,
+        text: cols[1].replaceAll(/<\/?referential>/g, ''),
+        nocuous: cols[2] === 'NOCUOUS',
+      })),
+  );
+  const reported = new Set();
+  let tp = 0;
+  let fp = 0;
+  let fn = 0;
+  const misses = [];
+  for (const row of rows) {
+    // Несколько строк ReqEval referential на одну и ту же фразу дедуплицируем:
+    // если хоть одна разметка NOCUOUS — предложение неоднозначно.
+    const report = runStructural([{ path: 'external.md', source: row.text }], config);
+    const hit = report.files[0]?.diagnostics.some((d) => d.ruleId === 'SA-STR-018') ?? false;
+    const key = `${row.text}|${row.nocuous}`;
+    if (reported.has(key)) continue;
+    reported.add(key);
+    if (hit && row.nocuous) tp++;
+    else if (hit && !row.nocuous) {
+      fp++;
+      misses.push(`FP ${row.id}`);
+    } else if (!hit && row.nocuous) {
+      fn++;
+      misses.push(`FN ${row.id}`);
+    }
+  }
+  const p = fmtPercent(tp, tp + fp);
+  const r = fmtPercent(tp, tp + fn);
+  console.log(`## ReqEval (внешний, 018: местоимение в начале, ${rows.length} разметок)`);
+  console.log(`TP=${tp} FP=${fp} FN=${fn} Precision=${p} Recall=${r}`);
+  if (misses.length) console.log(`Ошибки ReqEval (${misses.length}): ${misses.slice(0, 12).join(', ')}`);
+  // Информационный отчёт без провала основного гейта: 018 намеренно узкое правило
+  // (только местоимение в начале предложения), тогда как ReqEval размечает любой
+  // неоднозначный announces в предложении.
 }
 
 if (gateFailed) process.exit(1);

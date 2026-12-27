@@ -5,6 +5,7 @@ import {
   formatReport,
   formatSarif,
   formatText,
+  runStructural,
   translateMessage,
 } from '../../src/core/index.js';
 import type { Report } from '../../src/core/types/index.js';
@@ -280,6 +281,17 @@ describe('formatCsv / formatHtml (P2-22)', () => {
         'en',
       ),
     ).toBe('Semantic budget: time budget exhausted (calls: 3); skipped without semantics: 2');
+  });
+
+  it('F-27.2: scoreBreakdown считается по правилам и печатается в text-отчёте', () => {
+    const doc =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nСистема работает быстро и удобно.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+    const report = runStructural([{ path: 'a.md', source: doc }], structuredClone(DEFAULT_CONFIG));
+    expect(report.summary.scoreBreakdown?.byRule).toEqual([
+      { ruleId: 'SA-STR-006', penalty: 6, errors: 0, warnings: 2, infos: 0 },
+    ]);
+    expect(formatText(report, 'ru')).toContain('Штраф по правилам: SA-STR-006=6');
+    expect(formatText(report, 'en')).toContain('Penalty by rule: SA-STR-006=6');
   });
 
   it('HTML: lang, заголовок и шапка по локали отчёта', () => {

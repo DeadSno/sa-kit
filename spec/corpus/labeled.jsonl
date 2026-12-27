@@ -426,3 +426,7 @@
 {"id":"S373","text":"The user completes log-on from the main screen.","section":"Формулировка","glossary":{"terms":[{"preferred":"sign-in","forbidden":["log-on"]}]},"expect":"SA-STR-029","source":"synthetic F-27 (SA-STR-029): positive-en"}
 {"id":"S374","text":"Заявка пользователя обрабатывается системой.","section":"Формулировка","glossary":{"terms":[{"preferred":"заявка","forbidden":["обращение пользователя"]}]},"expect":null,"source":"synthetic F-27 (SA-STR-029): negative-preferred"}
 {"id":"S375","text":"Обращение пользователя обрабатывается системой.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-029): negative-no-glossary-config"}
+{"id":"S376","text":"Напряжение питания составляет 12 В.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic F-27 (SA-STR-030): positive-ru"}
+{"id":"S377","text":"The supply voltage is 12 V.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic F-27 (SA-STR-030): positive-en"}
+{"id":"S378","text":"Напряжение питания составляет 12 В ±5%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-tolerance"}
+{"id":"S379","text":"Система отвечает за 2 секунды.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-time"}

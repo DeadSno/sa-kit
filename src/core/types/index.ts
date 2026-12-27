@@ -105,6 +105,19 @@ export interface Report {
     infos: number;
     score: number;
     metrics?: QualityMetrics;
+    /**
+     * Декомпозиция штрафа score по правилам (F-27.2, аддитивно в schemaVersion 1):
+     * сырые очки по фактическим severity диагностик — до floor на файле и усреднения score.
+     */
+    scoreBreakdown?: {
+      byRule: {
+        ruleId: string;
+        penalty: number;
+        errors: number;
+        warnings: number;
+        infos: number;
+      }[];
+    };
   };
   exitCode: 0 | 1;
 }
