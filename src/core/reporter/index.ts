@@ -200,6 +200,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Отрицательная формулировка «(.+?)»: сформулируйте положительно с измеримой границей$/,
     'Negative statement "$1": formulate positively with a measurable bound',
   ],
+  [
+    /^Неопределённый временной срок «(.+?)»: укажите измеримый срок \(например «в течение 2 с»\)$/,
+    'Indefinite temporal expression "$1": specify a measurable deadline (e.g. "within 2 s")',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -246,6 +250,8 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-031': 'Superfluous infinitive ("be able to / try to") instead of a direct action verb',
   'SA-STR-032':
     'Negative requirement statement ("shall not") instead of a positive measurable bound',
+  'SA-STR-033':
+    'Indefinite temporal expression without a numeric bound (e.g. "as soon as possible")',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

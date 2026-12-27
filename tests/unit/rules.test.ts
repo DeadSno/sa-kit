@@ -1297,10 +1297,53 @@ ${body}
 
   it('shall not / never / не должна — warn; положительная формулировка — чисто', () => {
     expect(run032('The LIR shall not be damaged.')).toHaveLength(1);
+    expect(run032('The LIR shall limit noise so as not to hurt people.')).toHaveLength(1);
     expect(run032('The LIR must never exceed 12 В.')).toHaveLength(1);
     expect(run032('Система не должна изменять конфигурацию.')).toHaveLength(1);
     expect(run032('The LIR shall remain below 12 В.')).toHaveLength(0);
     expect(run032('Система должна оставаться ниже 12 В.')).toHaveLength(0);
+  });
+});
+
+describe('INCOSE R35: SA-STR-033 неопределённый временной срок', () => {
+  const doc033 = (body: string): string => `---
+id: US-995
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run033 = (body: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc033(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-033');
+
+  it('as soon as possible / немедленно флагуются; числовой срок — чисто', () => {
+    expect(run033('The LIR shall shut down as soon as possible.')).toHaveLength(1);
+    expect(run033('Система должна отключиться немедленно.')).toHaveLength(1);
+    expect(run033('The LIR shall report within 2 sec.')).toHaveLength(0);
+    expect(run033('Система должна отключиться в течение 2 с.')).toHaveLength(0);
+    // Несколько вхождений в одном сегменте — каждое получает собственную диагностику.
+    expect(
+      run033('The LIR shall report as soon as possible and shut down immediately.'),
+    ).toHaveLength(2);
   });
 });
 

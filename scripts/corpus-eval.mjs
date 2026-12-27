@@ -18,7 +18,7 @@ const items = readFileSync(corpusPath, 'utf8')
   .map((line) => JSON.parse(line));
 
 // F-25.2: per-rule измерение расширено на ключевые правила, поддержанные harness
-// (005/006/010/017/018/019/020/021/022/023/026/027/028/029/030/031/032). Мульти-лейблы: expect — строка/массив/null.
+// (005/006/010/017/018/019/020/021/022/023/026/027/028/029/030/031/032/033). Мульти-лейблы: expect — строка/массив/null.
 const RULES = [
   'SA-STR-005',
   'SA-STR-006',
@@ -37,6 +37,7 @@ const RULES = [
   'SA-STR-030',
   'SA-STR-031',
   'SA-STR-032',
+  'SA-STR-033',
 ];
 
 function expectedSet(item) {
@@ -257,6 +258,7 @@ const INCOSE_MAP = {
   // ловит только двусмысленную конструкцию «и/или», а не обычные союзы (TP=0).
   R10: 'SA-STR-031', // superfluous infinitives → be able/capable/try to (SA-STR-031)
   R16: 'SA-STR-032', // negative statements → shall not / never (SA-STR-032)
+  R35: 'SA-STR-033', // indefinite temporal dependencies → as soon as possible / immediately
   R24: 'SA-STR-018', // pronouns → местоимение в начале предложения
   R33: 'SA-STR-030', // range of values → единица без допуска
   R18: 'SA-STR-028', // single thought → составное требование (только ≥2 модальности)

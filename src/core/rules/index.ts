@@ -1384,6 +1384,7 @@ export const RULES: RuleDef[] = [
       const patterns = [
         /\b(?:shall|must|should|will)\s+not\b/gi,
         /\b(?:shalln'?t|mustn'?t|shouldn'?t|won'?t|never)\b/gi,
+        /\bso\s+as\s+not\s+to\b/gi,
         /(?<![A-Za-zА-Яа-яЁё])не\s+(?:должен|должна|должно|должны|обязан|обязана|будет|будут)(?![A-Za-zА-Яа-яЁё])/gi,
       ];
       const out: Diagnostic[] = [];
@@ -1405,6 +1406,45 @@ export const RULES: RuleDef[] = [
             m = re.exec(segment.text);
           }
         }
+      }
+      return out;
+    },
+  },
+  {
+    // INCOSE R35 ( indefinite temporal dependencies): неопределённые временные слова
+    // без числового срока («as soon as possible», «immediately», «eventually», RU
+    // «немедленно/как можно быстрее») — укажите измеримый срок («в течение 2 с»).
+    // EARS-триггеры «Когда/Как только…» и «once <событие>» не флагаются.
+    id: 'SA-STR-033',
+    title: 'Неопределённый временной срок без числовой границы (as soon as possible / немедленно)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const vagueTime =
+        /\b(?:as\s+soon\s+as|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте)(?![A-Za-zА-Яа-яЁё])/gi;
+      const explicitTime =
+        /\b\d+(?:[.,]\d+)?\s*(?:sec\w*|min\w*|hours?|days?|ms|s)\b|\bwithin\s+\d|\bв\s+течение\s+\d/i;
+      const out: Diagnostic[] = [];
+      absorb33: for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = segment.text;
+        vagueTime.lastIndex = 0;
+        if (!vagueTime.test(text) || explicitTime.test(text)) continue;
+        vagueTime.lastIndex = 0;
+        let m = vagueTime.exec(text);
+        while (m !== null) {
+          out.push(
+            diag(
+              'SA-STR-033',
+              `Неопределённый временной срок «${m[0]}»: укажите измеримый срок (например «в течение 2 с»)`,
+              locateInSegment(segment, m.index, m[0].length),
+            ),
+          );
+          if (out.length >= 20) break absorb33;
+          m = vagueTime.exec(text);
+        }
+        vagueTime.lastIndex = 0;
+        if (out.length >= 20) break;
       }
       return out;
     },

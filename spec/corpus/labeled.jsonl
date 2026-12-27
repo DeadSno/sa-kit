@@ -441,3 +441,6 @@
 {"id":"S388","text":"The LIR shall not be damaged.","section":"Формулировка","expect":"SA-STR-032","source":"synthetic F-27 (SA-STR-032): positive-en"}
 {"id":"S389","text":"Система не должна изменять конфигурацию.","section":"Формулировка","expect":"SA-STR-032","source":"synthetic F-27 (SA-STR-032): positive-ru"}
 {"id":"S390","text":"Система сохраняет конфигурацию.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-032): negative-positive"}
+{"id":"S391","text":"The LIR shall shut down as soon as possible.","section":"Формулировка","expect":["SA-STR-033","SA-STR-006"],"source":"synthetic F-27 (SA-STR-033): positive-en"}
+{"id":"S392","text":"Система должна отключиться немедленно.","section":"Формулировка","expect":"SA-STR-033","source":"synthetic F-27 (SA-STR-033): positive-ru"}
+{"id":"S393","text":"Система должна отключиться в течение 2 с.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-033): negative-bound"}
