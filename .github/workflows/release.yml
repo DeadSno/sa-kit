@@ -90,6 +90,11 @@ jobs:
         run: npm install -g npm@latest
       - name: Publish with provenance
         run: npm publish --provenance --access public
+      # P1-44: после публикации проверяем, что packument отдал readme для latest-версии
+      # (страница npm без README — известный дефект staged publishing, npm/cli#9405;
+      # визуальная проверка страницы остаётся шагом мейнтейнера).
+      - name: Пострелиз-проверка README на npm (P1-44)
+        run: node scripts/verify-published-readme.mjs
       - name: Собрать и опубликовать VSIX (если задан VSCE_PAT)
         working-directory: vscode-extension
         env:

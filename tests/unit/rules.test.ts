@@ -1211,6 +1211,10 @@ ${body}
     expect(run030('Напряжение питания составляет от 10 до 12 В.')).toHaveLength(0);
     expect(run030('Система отвечает за 2 секунды.')).toHaveLength(0);
     expect(run030('Входит 2 в систему.')).toHaveLength(0);
+    // P2-36 (INCOSE R33): дистанции и аппроксиматоры перед числом с единицей.
+    expect(run030('Устройство выдерживает падение с высоты 4 feet.')).toHaveLength(1);
+    expect(run030('The LIR shall report within approximately every 10 sec.')).toHaveLength(1);
+    expect(run030('Напряжение составляет около 12 В ±5%.')).toHaveLength(0);
   });
 });
 

@@ -261,7 +261,7 @@
 {"id":"S208","text":"Администратор может закрыть заявку. Вариант 5.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S209","text":"The system may cache results. Вариант 6.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S210","text":"The user might cancel the order. Вариант 7.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
-{"id":"S211","text":"The system can handle many roles. Вариант 8.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
+{"id":"S211","text":"The system can handle many roles. Вариант 8.","section":"Формулировка","expect":["SA-STR-022","SA-STR-006"],"source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S212","text":"Система может сохранять черновик. Вариант 9.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S213","text":"Пользователь может изменить настройки. Вариант 10.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S214","text":"Можно экспортировать отчёт. Вариант 11.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
@@ -269,7 +269,7 @@
 {"id":"S216","text":"Администратор может закрыть заявку. Вариант 13.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S217","text":"The system may cache results. Вариант 14.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S218","text":"The user might cancel the order. Вариант 15.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
-{"id":"S219","text":"The system can handle many roles. Вариант 16.","section":"Формулировка","expect":"SA-STR-022","source":"synthetic F-25 (SA-STR-022): positive"}
+{"id":"S219","text":"The system can handle many roles. Вариант 16.","section":"Формулировка","expect":["SA-STR-022","SA-STR-006"],"source":"synthetic F-25 (SA-STR-022): positive"}
 {"id":"S220","text":"Система сохраняет черновик номер 1.","section":"Формулировка","expect":null,"source":"synthetic F-25 (SA-STR-022): negative"}
 {"id":"S221","text":"Система сохраняет черновик номер 2.","section":"Формулировка","expect":null,"source":"synthetic F-25 (SA-STR-022): negative"}
 {"id":"S222","text":"Система сохраняет черновик номер 3.","section":"Формулировка","expect":null,"source":"synthetic F-25 (SA-STR-022): negative"}
@@ -430,3 +430,6 @@
 {"id":"S377","text":"The supply voltage is 12 V.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic F-27 (SA-STR-030): positive-en"}
 {"id":"S378","text":"Напряжение питания составляет 12 В ±5%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-tolerance"}
 {"id":"S379","text":"Система отвечает за 2 секунды.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-time"}
+{"id":"S380","text":"The LIR shall report within approximately every 10 sec.","section":"Формулировка","expect":["SA-STR-030","SA-STR-006"],"source":"synthetic F-27 (SA-STR-030): positive-approx"}
+{"id":"S381","text":"Устройство выдерживает падение с высоты 4 feet.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic F-27 (SA-STR-030): positive-feet"}
+{"id":"S382","text":"Напряжение составляет около 12 В ±5%.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-030): negative-approx-with-tolerance"}

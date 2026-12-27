@@ -1274,12 +1274,18 @@ export const RULES: RuleDef[] = [
     // F-27: номинальное значение с физической единицей без допуска/границы в нормативном
     // предложении (QVscribe/IBM «missing limits»). Единицы времени не флагаются: порог
     // отклика «за 2 секунды» — уже граница. Регистр важен: «12 В» (вольт) ≠ «12 в» (предлог).
+    // P2-36 (INCOSE R33): аппроксиматор перед числом с единицей («approximately every
+    // 10 sec») — сама граница неопределена, флаг даже при within (без сильного допуска).
     id: 'SA-STR-030',
     title: 'Значение с единицей без допуска или границы (нет ±, диапазона или порога)',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const physicalWithUnit =
-        /\d+(?:[.,]\d+)?\s*(?:В|Вт|кВт|кг|см|мм|км|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/;
+        /\d+(?:[.,]\d+)?\s*(?:В|Вт|кВт|кг|см|мм|км|метр\w*|фут\w*|ярд\w*|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|meters?|metres?|feet|foot|ft|yards?|miles?|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/;
+      const anyUnit =
+        /\d+(?:[.,]\d+)?\s*(?:секунд\w*|минут\w*|час\w*|дней|дня|день|мс|sec\w*|min\w*|hours?|days?|%|В|Вт|кВт|кг|см|мм|км|метр\w*|фут\w*|ярд\w*|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|meters?|metres?|feet|foot|ft|yards?|miles?|inches|inch|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/i;
+      const approxRe = /(approximately|about|около|примерно|приблизительн\w*)/i;
+      const strongToleranceRe = /(±|\+\/-|погрешност|допуск|≤|≥|<=|>=|в пределах)|\d\s*[–—-]\s*\d/i;
       const toleranceRe =
         /(±|\+\/-|погрешност|допуск|не более|не менее|≤|≥|<=|>=|в пределах|максимум|минимум|maximum|minimum|within)|\d\s*[–—-]\s*\d|(?<![A-Za-zА-Яа-яЁё])от\s+\d/i;
       const out: Diagnostic[] = [];
@@ -1293,7 +1299,12 @@ export const RULES: RuleDef[] = [
           const raw = s[0];
           const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
           const lead = raw.length - raw.trimStart().length;
-          if (trimmed && physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) {
+          const vagueBound =
+            approxRe.test(trimmed) && anyUnit.test(trimmed) && !strongToleranceRe.test(trimmed);
+          if (
+            trimmed &&
+            ((physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) || vagueBound)
+          ) {
             out.push(
               diag(
                 'SA-STR-030',
