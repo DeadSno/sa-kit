@@ -31,14 +31,21 @@ export type PackFile = z.infer<typeof PackFileSchema>;
 const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
   { re: /\\[1-9]/, reason: 'обратные ссылки запрещены (риск ReDoS)' },
   {
-    re: /\([^)]*[*+?][^)]*\)\s*(?:[*+]|\{\d)/,
-    reason: 'вложенные квантификаторы (включая {n,m})',
+    // P1-43: `{` внутри группы тоже квантификатор — `(a{1,2})+$` не должен проходить.
+    re: /\([^)]*[*+?{][^)]*\)\s*(?:[*+]|\{\d)/,
+    reason: 'вложенные квантификаторы (включая {n,m}) под внешним квантификатором',
   },
   {
     re: /\([^)]*\|[^)]*\)\s*(?:[*+]|\{\d)/,
     reason: 'альтернация под внешним квантификатором (включая {n,m})',
   },
-  { re: /[*+]\?[*+]/, reason: 'соседние квантификаторы' },
+  {
+    // P1-43: квантификатор сразу за квантификатором (`a{2,3}+`, `a*+`); ленивые
+    // `*?`/`+?`/`??` не трогаем (второй символ — `?`, не `*`/`+`), экранированный
+    // `\+` после `}` тоже не флагается (между ними `\`).
+    re: /[*+}][*+]/,
+    reason: 'соседние квантификаторы',
+  },
 ];
 
 export function assertSafePattern(pattern: string, ruleId: string, sourcePath: string): void {
@@ -412,7 +419,11 @@ export function assertBuiltinIdPattern(type: string, raw: string, sourcePath: st
   }
 }
 
-export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
+export function parseConfig(
+  raw: unknown,
+  sourcePath: string,
+  opts: { skipRulesCheck?: boolean } = {},
+): SaKitConfig {
   const result = SaKitConfigSchema.safeParse(raw);
   if (!result.success) {
     const issues = result.error.issues
@@ -433,16 +444,20 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
     assertBuiltinIdPattern(type, pattern, sourcePath);
   }
   // Неизвестные ID правил в rules-override — ошибка конфига (P2-19.2).
-  const knownRuleIds = new Set([
-    ...listRuleDefinitions().map((r) => r.id),
-    ...SEMANTIC_RULES.map((r) => r.id),
-    ...result.data.customRules.map((r) => r.id),
-  ]);
-  const unknownRules = Object.keys(result.data.rules).filter((id) => !knownRuleIds.has(id));
-  if (unknownRules.length > 0) {
-    throw new Error(
-      `Invalid config ${sourcePath}:\n  rules: неизвестные ID правил: ${unknownRules.join(', ')}`,
-    );
+  // P1-41: loadConfig пропускает эту проверку здесь (skipRulesCheck) и выполняет её
+  // после загрузки паков — иначе ID правил из packs ложно считались неизвестными.
+  if (!opts.skipRulesCheck) {
+    const knownRuleIds = new Set([
+      ...listRuleDefinitions().map((r) => r.id),
+      ...SEMANTIC_RULES.map((r) => r.id),
+      ...result.data.customRules.map((r) => r.id),
+    ]);
+    const unknownRules = Object.keys(result.data.rules).filter((id) => !knownRuleIds.has(id));
+    if (unknownRules.length > 0) {
+      throw new Error(
+        `Invalid config ${sourcePath}:\n  rules: неизвестные ID правил: ${unknownRules.join(', ')}`,
+      );
+    }
   }
   return result.data;
 }
@@ -481,6 +496,8 @@ export function loadConfig(
   const parsed = parseConfig(
     resolveExtends(raw, dirname(path), new Set([resolve(path)]), dependencies, dirname(path)),
     path,
+    // P1-41: rules-override проверяем после загрузки паков (ниже, unknownAfterPacks).
+    { skipRulesCheck: true },
   );
   validateCustomRules(parsed.customRules, path);
   const withPacks = loadPacksIntoConfig(parsed, dirname(path), dependencies);

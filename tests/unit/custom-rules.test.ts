@@ -123,6 +123,33 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(() =>
       validateCustomRules([{ ...MANUAL_RULE, pattern: '(a+){2,4}$' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
+    // P1-43: {n,m} внутри группы под внешним квантификатором и соседние квантификаторы.
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a{1,2})+$' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(a{2,3}){2,}$' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: 'a{2,3}+' }], 'config.json'),
+    ).toThrow(/небезопасный паттерн/);
+    // Обычные паттерны гард пропускает: ограниченные повторы без вложенности,
+    // группы без внешнего квантификатора и ленивые квантификаторы.
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '^FR-\\d{2,3}$' }], 'config.json'),
+    ).not.toThrow();
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '^(?:US|UC)-\\d{3}$' }], 'config.json'),
+    ).not.toThrow();
+    expect(() =>
+      validateCustomRules(
+        [{ ...MANUAL_RULE, pattern: '^UC(?:-[A-Z]{2,4})?-\\d{2}$' }],
+        'config.json',
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: 'a+?b' }], 'config.json'),
+    ).not.toThrow();
     expect(() =>
       validateCustomRules([{ ...MANUAL_RULE, pattern: '(a)\\1' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
@@ -153,6 +180,31 @@ describe('custom declarative rules (rule-паки)', () => {
     const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
     expect(ids).toContain('SA-CUS-010');
     expect(ids).toContain('SA-CUS-020');
+  });
+
+  it('P1-41: rules-override для ID из пака работает, неизвестный ID отклоняется', () => {
+    const base = mkdtempSync(join(tmpdir(), 'sa-kit-pack-override-'));
+    const configPath = join(base, 'sa-kit.config.json');
+    const technical = join(process.cwd(), 'spec', 'packs', 'technical.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({ packs: [technical], rules: { 'SA-CUS-010': 'off' } }),
+      'utf8',
+    );
+    const { config } = loadConfig(tmpdir(), configPath);
+    expect(config.customRules.map((r) => r.id)).toContain('SA-CUS-010');
+    const report = runStructural(
+      [{ path: 'a.md', source: wrap('Система высоконагруженная и работает.') }],
+      config,
+    );
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-CUS-010');
+
+    writeFileSync(
+      configPath,
+      JSON.stringify({ packs: [technical], rules: { 'SA-CUS-999': 'off' } }),
+      'utf8',
+    );
+    expect(() => loadConfig(tmpdir(), configPath)).toThrow(/неизвестные ID.*SA-CUS-999/);
   });
 
   it('packs: JSON-пак рядом с конфигом подгружается, дубли с inline запрещены', () => {
