@@ -342,6 +342,14 @@
       "items": {
         "type": "string"
       }
+    },
+    "locale": {
+      "default": "ru",
+      "type": "string",
+      "enum": [
+        "ru",
+        "en"
+      ]
     }
   },
   "required": [
@@ -358,7 +366,8 @@
     "presets",
     "customRules",
     "packs",
-    "extends"
+    "extends",
+    "locale"
   ],
   "additionalProperties": false
 }

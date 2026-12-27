@@ -467,6 +467,31 @@ try {
     `lines=${histLines.length} stderr=${histSecond.stderr.trim().split('\n').pop() ?? ''}`,
   );
 
+  // F-02.4: бенчмарк инкрементального прогона на 120 файлах
+  const bench = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'benchmark-incremental.mjs')], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  check(
+    'F-02.4: benchmark-incremental на 120 файлах печатает времена и множества',
+    bench.status === 0 &&
+      String(bench.stdout).includes('"files":120') &&
+      String(bench.stdout).includes('"unchangedCount":120'),
+    `status=${bench.status} out=${String(bench.stdout).trim().split('\n').pop()}`,
+  );
+
+  // F-19.2: locale en в текстовом отчёте
+  const enProj = join(tmp, 'en-proj');
+  mkdirSync(join(enProj, 'spec'), { recursive: true });
+  writeFileSync(join(enProj, 'sa-kit.config.json'), JSON.stringify({ locale: 'en', include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(join(enProj, 'spec', 'a.md'), '# Без id\n\nТекст.\n', 'utf8');
+  const enRun = await runCli(['lint'], enProj);
+  check(
+    'F-19.2: locale=en переводит сообщения и итог в text-отчёте',
+    enRun.stdout.includes('Missing identifier') && enRun.stdout.includes('Total:'),
+    `status=${enRun.status}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

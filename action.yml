@@ -1,0 +1,152 @@
+name: SA-Kit lint
+description: Линтер требований SA-Kit (структурная проверка, опционально SARIF в code scanning)
+author: Vladislav (DeadSno)
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  paths:
+    description: Пути/глобы требований (пусто — include из sa-kit.config.json)
+    required: false
+    default: ''
+  version:
+    description: Версия sa-kit из npm
+    required: false
+    default: '0.0.2'
+  format:
+    description: Формат отчёта (sarif|text|json)
+    required: false
+    default: 'sarif'
+  fail-under:
+    description: Порог score для падения (пусто — из конфига)
+    required: false
+    default: ''
+  preset:
+    description: Пресет конвенций (zooticket|speckit|openspec)
+    required: false
+    default: ''
+  collections:
+    description: Включить режим документов-коллекций
+    required: false
+    default: 'false'
+  upload-sarif:
+    description: Загрузить SARIF в GitHub code scanning
+    required: false
+    default: 'true'
+  tarball:
+    description: Путь к локальному tarball пакета (приоритет над version; для тестов монорепозитория)
+    required: false
+    default: ''
+  baseline:
+    description: Путь к baseline-файлу нарушений (применить --baseline)
+    required: false
+    default: ''
+  comment-on-pr:
+    description: Публиковать/обновлять комментарий с итогом lint в PR (нужен format sarif)
+    required: false
+    default: 'false'
+  post-to-slack:
+    description: Отправить итог lint в Slack (нужен вход slack-webhook-url)
+    required: false
+    default: 'false'
+  slack-webhook-url:
+    description: Slack webhook URL для post-to-slack (передавайте из секрета вызывающего workflow)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+
+    - id: lint
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
+        INPUT_PRESET: ${{ inputs.preset }}
+        INPUT_COLLECTIONS: ${{ inputs.collections }}
+        INPUT_TARBALL: ${{ inputs.tarball }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+      run: |
+        # sa-kit умеет fast-glob сам: передаём паттерны как есть, без shell-экспансии
+        # (пути с пробелами и вложенные **/*.md не ломаются).
+        set -f
+        if [ -n "$INPUT_TARBALL" ]; then
+          npm install -g "$INPUT_TARBALL"
+          cmd=(sa-kit)
+        else
+          cmd=(npx -y "sa-kit@$INPUT_VERSION")
+        fi
+        args=(lint --format "$INPUT_FORMAT")
+        if [ -n "$INPUT_FAIL_UNDER" ]; then args+=(--fail-under "$INPUT_FAIL_UNDER"); fi
+        if [ -n "$INPUT_PRESET" ]; then args+=(--preset "$INPUT_PRESET"); fi
+        if [ "$INPUT_COLLECTIONS" = "true" ]; then args+=(--collections); fi
+        if [ -n "$INPUT_BASELINE" ]; then args+=(--baseline "$INPUT_BASELINE"); fi
+        paths=()
+        if [ -n "$INPUT_PATHS" ]; then
+          while IFS= read -r line; do
+            [ -n "$line" ] && paths+=("$line")
+          done <<< "$INPUT_PATHS"
+        fi
+        set +e
+        if [ "$INPUT_FORMAT" = "sarif" ]; then
+          "${cmd[@]}" "${args[@]}" "${paths[@]}" > sa-kit.sarif
+        else
+          "${cmd[@]}" "${args[@]}" "${paths[@]}"
+        fi
+        code=$?
+        set -e
+        json_valid() {
+          if command -v jq >/dev/null 2>&1; then
+            jq empty "$1" >/dev/null 2>&1
+          else
+            node -e "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$1" >/dev/null 2>&1
+          fi
+        }
+        if [ "$INPUT_FORMAT" = "sarif" ] && { [ "$code" = "2" ] || ! json_valid sa-kit.sarif; }; then
+          echo "::warning::SARIF не будет загружен: exit_code=$code или невалидный JSON"
+          echo "sarif_valid=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "sarif_valid=true" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.upload-sarif == 'true' && inputs.format == 'sarif' && steps.lint.outputs.sarif_valid == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: sa-kit.sarif
+        category: sa-kit
+
+    - if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && steps.lint.outputs.sarif_valid == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GITHUB_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        SARIF_FILE: sa-kit.sarif
+      run: |
+        ROOT="$GITHUB_ACTION_PATH"
+        [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
+        node "$ROOT/scripts/pr-comment.mjs"
+
+    - if: inputs.post-to-slack == 'true' && steps.lint.outputs.sarif_valid == 'true'
+      shell: bash
+      env:
+        SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
+        SARIF_FILE: sa-kit.sarif
+      run: |
+        ROOT="$GITHUB_ACTION_PATH"
+        [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
+        node "$ROOT/scripts/slack-notify.mjs"
+
+    - if: steps.lint.outputs.exit_code != '0' && steps.lint.outputs.exit_code != ''
+      shell: bash
+      run: |
+        echo "::error::SA-Kit lint завершился с кодом ${{ steps.lint.outputs.exit_code }}"
+        exit 1

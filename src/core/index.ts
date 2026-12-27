@@ -17,3 +17,4 @@ export * from './templates/index.js';
 export * from './tracer/index.js';
 export * from './types/index.js';
 export * from './validator/index.js';
+export * from './workspace/index.js';

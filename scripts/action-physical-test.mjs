@@ -15,6 +15,12 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const actionYml = readFileSync(join(repoRoot, 'action', 'action.yml'), 'utf8');
+const rootActionYml = readFileSync(join(repoRoot, 'action.yml'), 'utf8');
+if (actionYml !== rootActionYml) {
+  console.error('FAIL  P2-9.3: корневой action.yml расходится с action/action.yml');
+  process.exit(1);
+}
+console.log('PASS  P2-9.3: корневой action.yml идентичен action/action.yml (Marketplace)');
 const lines = actionYml.split(/\r?\n/);
 const start = lines.findIndex((l) => /^\s*- id: lint\s*$/.test(l));
 if (start < 0) throw new Error('не найден шаг id:lint в action.yml');

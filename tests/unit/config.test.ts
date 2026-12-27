@@ -74,6 +74,19 @@ describe('config', () => {
     expect(() => loadConfig(root)).toThrow(/Цикл extends/);
   });
 
+  it('F-18.3: пакет без конфига наследует корневой в monorepo', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-mono-'));
+    mkdirSync(join(root, 'packages', 'api'), { recursive: true });
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ thresholds: { failUnder: 42 } }),
+      'utf8',
+    );
+    const { config, path } = loadConfig(join(root, 'packages', 'api'));
+    expect(path).toBe(join(root, 'sa-kit.config.json'));
+    expect(config.thresholds.failUnder).toBe(42);
+  });
+
   it('частичный конфиг дополняется дефолтами', () => {
     const cfg = parseConfig({ semantic: { mode: 'direct', model: 'deepseek-chat' } }, 'x.json');
     expect(cfg.semantic.mode).toBe('direct');

@@ -224,6 +224,7 @@ export const SaKitConfigSchema = z.object({
   customRules: z.array(CustomRuleSchema).default([]),
   packs: z.array(z.string()).default([]),
   extends: z.array(z.string()).default([]),
+  locale: z.enum(['ru', 'en']).default('ru'),
 });
 
 export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;

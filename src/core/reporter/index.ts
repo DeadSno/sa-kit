@@ -6,6 +6,81 @@ import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
 
 export type ReportFormat = 'text' | 'json' | 'sarif' | 'html' | 'badge' | 'csv';
 
+/** Фразовые замены RU→EN для локализованного вывода (F-19.2); JSON/SARIF сохраняют исходные сообщения. */
+const EN_PHRASES: [string, string][] = [
+  [
+    'Нет идентификатора: заполните поле "id" во frontmatter',
+    'Missing identifier: fill the "id" frontmatter field',
+  ],
+  ['не соответствует формату для типа', 'does not match the format for type'],
+  ['Дубликат ID', 'Duplicate ID'],
+  ['Не заполнено обязательное поле frontmatter', 'Required frontmatter field is missing'],
+  ['Не найдена часть триады истории', 'Missing user-story triad part'],
+  ['Слово-туман', 'Vague word'],
+  ['замените измеримым критерием', 'replace with a measurable criterion'],
+  [
+    'Нет заголовка критериев приёмки (например "Критерии приёмки")',
+    'Missing acceptance criteria heading (e.g. "Acceptance Criteria")',
+  ],
+  [
+    'В критериях приёмки нет пунктов списка: добавьте проверяемые пункты AC1, AC2, …',
+    'Acceptance criteria have no list items: add verifiable AC1, AC2, … items',
+  ],
+  [
+    'Не описан негативный сценарий: что происходит при ошибке или недопустимом вводе',
+    'Negative scenario is not described: what happens on error or invalid input',
+  ],
+  ['Ссылка на отсутствующее требование', 'Reference to a missing requirement'],
+  ['Тип связи', 'Relation type'],
+  ['не соответствует для', 'is invalid for'],
+  ['Локальный файл по ссылке не найден', 'Local file for link not found'],
+  ['Незавершённая часть документа: маркер', 'Unfinished document part: marker'],
+  [
+    'Конструкция «и/или» двусмысленна: разведите случаи или укажите точное условие',
+    'The "and/or" wording is ambiguous: split the cases or state the exact condition',
+  ],
+  ['Местоимение', 'Pronoun'],
+  ['в начале предложения: назовите сущность явно', 'at sentence start: name the entity explicitly'],
+  ['Пассивная конструкция', 'Passive construction'],
+  [
+    'укажите деятеля и действие («Система должна …»)',
+    'name the actor and action ("The system shall …")',
+  ],
+  [
+    'Отсылка без конкретной цели: укажите раздел, документ или требование',
+    'Reference without a target: point to a section, document or requirement',
+  ],
+  [
+    'AC без измеримого критерия (нужны число или единица измерения)',
+    'AC without a measurable criterion (a number or unit is needed)',
+  ],
+  ['Слабая модальность', 'Weak modality'],
+  [
+    'в нормативном тексте: для требований нужен «должен/must» (RFC 2119)',
+    'in normative text: requirements need "must" (RFC 2119)',
+  ],
+  ['Неизвестный статус', 'Unknown status'],
+  [
+    'Статус superseded без поля supersedes: укажите заменяющий документ',
+    'Status superseded without a supersedes field: name the replacing document',
+  ],
+  [
+    'Поле supersedes ссылается на отсутствующее требование',
+    'The supersedes field references a missing requirement',
+  ],
+  ['AC без TC: требование', 'AC without TC: requirement'],
+  ['Не заполнено обязательное поле frontmatter', 'Required frontmatter field is missing'],
+  ['например', 'e.g.'],
+  ['ожидается', 'expected'],
+];
+
+export function translateMessage(message: string, locale: 'ru' | 'en'): string {
+  if (locale !== 'en') return message;
+  let out = message;
+  for (const [ru, en] of EN_PHRASES) out = out.replaceAll(ru, en);
+  return out;
+}
+
 const ANSI: Record<Severity, string> = { error: '31', warn: '33', info: '36' };
 
 function useColor(): boolean {
@@ -16,26 +91,28 @@ function paint(sev: Severity, s: string): string {
   return useColor() ? `\u001b[${ANSI[sev]}m${s}\u001b[0m` : s;
 }
 
-export function formatText(report: Report): string {
+export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   const lines: string[] = [];
   for (const file of report.files) {
     const header = `${file.path}${file.id ? ` [${file.id}]` : ''} — score ${file.score}`;
     lines.push(header);
     for (const d of file.diagnostics) {
       lines.push(
-        `  ${file.path}:${d.range.start.line}:${d.range.start.column} ${paint(d.severity, d.severity)} ${d.ruleId} ${d.message}`,
+        `  ${file.path}:${d.range.start.line}:${d.range.start.column} ${paint(d.severity, d.severity)} ${d.ruleId} ${translateMessage(d.message, locale)}`,
       );
     }
   }
   const s = report.summary;
   if (s.metrics) {
     const m = s.metrics;
+    const label = locale === 'en' ? 'Metrics' : 'Метрики';
     lines.push(
-      `Метрики: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
+      `${label}: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
     );
   }
+  const totalLabel = locale === 'en' ? 'Total' : 'Итого';
   lines.push(
-    `\nИтого: errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}`,
+    `\n${totalLabel}: errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}`,
   );
   return lines.join('\n');
 }
@@ -155,7 +232,7 @@ function escapeHtml(s: string): string {
     .replaceAll('"', '&quot;');
 }
 
-export function formatHtml(report: Report): string {
+export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   const s = report.summary;
   const metrics = s.metrics
     ? `<tr><td>completeness</td><td>${s.metrics.completeness}</td></tr><tr><td>clarity</td><td>${s.metrics.clarity}</td></tr><tr><td>testability</td><td>${s.metrics.testability}</td></tr><tr><td>traceability</td><td>${s.metrics.traceability ?? 'n/a'}</td></tr><tr><td>consistency</td><td>${s.metrics.consistency}</td></tr>`
@@ -165,7 +242,7 @@ export function formatHtml(report: Report): string {
       const rows = f.diagnostics
         .map(
           (d) =>
-            `<tr><td>${d.range.start.line}:${d.range.start.column}</td><td>${escapeHtml(d.severity)}</td><td>${escapeHtml(d.ruleId)}</td><td>${escapeHtml(d.message)}</td></tr>`,
+            `<tr><td>${d.range.start.line}:${d.range.start.column}</td><td>${escapeHtml(d.severity)}</td><td>${escapeHtml(d.ruleId)}</td><td>${escapeHtml(translateMessage(d.message, locale))}</td></tr>`,
         )
         .join('\n');
       return `<h2>${escapeHtml(f.path)}${f.id ? ` [${escapeHtml(f.id)}]` : ''} — score ${f.score}</h2><table><thead><tr><th>Поз.</th><th>Severity</th><th>Правило</th><th>Сообщение</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -199,7 +276,7 @@ function csvCell(v: string | number): string {
 }
 
 /** CSV-диагностики для spreadsheet-обработки (F-13.1). */
-export function formatCsv(report: Report): string {
+export function formatCsv(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   const lines = ['path,line,column,severity,ruleId,message'];
   for (const f of report.files) {
     for (const d of f.diagnostics) {
@@ -210,7 +287,7 @@ export function formatCsv(report: Report): string {
           d.range.start.column,
           d.severity,
           d.ruleId,
-          csvCell(d.message),
+          csvCell(translateMessage(d.message, locale)),
         ].join(','),
       );
     }
@@ -225,12 +302,12 @@ export function formatReport(report: Report, format: ReportFormat, config?: SaKi
     case 'sarif':
       return JSON.stringify(formatSarif(report, config), null, 2);
     case 'html':
-      return formatHtml(report);
+      return formatHtml(report, config?.locale ?? 'ru');
     case 'badge':
       return formatBadge(report);
     case 'csv':
-      return formatCsv(report);
+      return formatCsv(report, config?.locale ?? 'ru');
     default:
-      return formatText(report);
+      return formatText(report, config?.locale ?? 'ru');
   }
 }

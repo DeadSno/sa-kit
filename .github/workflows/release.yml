@@ -85,6 +85,18 @@ jobs:
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Собрать и опубликовать VSIX (если задан VSCE_PAT)
+        working-directory: vscode-extension
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "VSCE_PAT не задан — публикация VSIX пропущена"
+            exit 0
+          fi
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm exec vsce publish --no-dependencies -p "$VSCE_PAT"
       - name: Создать GitHub Release из CHANGELOG
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

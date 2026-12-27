@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, formatSarif } from '../../src/core/index.js';
+import { DEFAULT_CONFIG, formatSarif, formatText } from '../../src/core/index.js';
 import type { Report } from '../../src/core/types/index.js';
 
 describe('formatSarif', () => {
@@ -96,5 +96,35 @@ describe('formatSarif', () => {
       physicalLocation: { artifactLocation: { uri: string } };
     };
     expect(loc.physicalLocation.artifactLocation.uri).toBe('fr.md');
+  });
+
+  it('F-19.2/19.3: locale en переводит сообщения, ru по умолчанию не меняется', () => {
+    const report: Report = {
+      schemaVersion: 1,
+      files: [
+        {
+          path: 'a.md',
+          id: null,
+          score: 90,
+          diagnostics: [
+            {
+              ruleId: 'SA-STR-001',
+              severity: 'error',
+              message: 'Нет идентификатора: заполните поле "id" во frontmatter, например US-042',
+              range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+              source: 'structural',
+            },
+          ],
+        },
+      ],
+      summary: { errors: 1, warnings: 0, infos: 0, score: 90 },
+      exitCode: 1,
+    };
+    const en = formatText(report, 'en');
+    const ru = formatText(report, 'ru');
+    expect(en).toContain('Missing identifier');
+    expect(en).toContain('Total:');
+    expect(ru).toContain('Нет идентификатора');
+    expect(ru).toContain('Итого:');
   });
 });

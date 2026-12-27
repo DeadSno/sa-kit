@@ -130,14 +130,20 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         SARIF_FILE: sa-kit.sarif
-      run: node "$GITHUB_ACTION_PATH/scripts/pr-comment.mjs"
+      run: |
+        ROOT="$GITHUB_ACTION_PATH"
+        [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
+        node "$ROOT/scripts/pr-comment.mjs"
 
     - if: inputs.post-to-slack == 'true' && steps.lint.outputs.sarif_valid == 'true'
       shell: bash
       env:
         SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
         SARIF_FILE: sa-kit.sarif
-      run: node "$GITHUB_ACTION_PATH/scripts/slack-notify.mjs"
+      run: |
+        ROOT="$GITHUB_ACTION_PATH"
+        [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
+        node "$ROOT/scripts/slack-notify.mjs"
 
     - if: steps.lint.outputs.exit_code != '0' && steps.lint.outputs.exit_code != ''
       shell: bash
