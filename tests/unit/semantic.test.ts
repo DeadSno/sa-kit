@@ -114,6 +114,28 @@ describe('validateFindings', () => {
     expect(result.findings).toHaveLength(0);
     expect(result.dropped).toBe(1);
   });
+
+  it('P2-42: SA-SEM ID вне каталога правил отбрасывается в dropped', () => {
+    const result = validateFindings(
+      [
+        {
+          ruleId: 'SA-SEM-999',
+          severity: 'warn',
+          message: 'Несуществующее правило',
+          evidenceQuote: 'работать быстро',
+        },
+        {
+          ruleId: 'SA-SEM-006',
+          severity: 'warn',
+          message: 'Известное правило',
+          evidenceQuote: 'работать быстро',
+        },
+      ],
+      SOURCE,
+    );
+    expect(result.findings.map((f) => f.ruleId)).toEqual(['SA-SEM-006']);
+    expect(result.dropped).toBe(1);
+  });
 });
 
 describe('diagnosticsFromFindings', () => {
@@ -224,6 +246,19 @@ describe('FileCache TTL/LRU (P2-13)', () => {
     expect(fresh.get('old-key')).toBeNull();
     expect(fresh.get('new-key')).toBe('{"new":true}');
   });
+
+  it('P2-42: get() просроченной записи возвращает null без промежуточной записи', async () => {
+    const { utimesSync, existsSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-cache-getttl-'));
+    const cache = new FileCache({ enabled: true, dir });
+    cache.set('stale-key', '{"stale":true}');
+    const stalePath = join(dir, 'stale-key.json');
+    const longAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    utimesSync(stalePath, longAgo, longAgo);
+    const fresh = new FileCache({ enabled: true, dir });
+    expect(fresh.get('stale-key')).toBeNull();
+    expect(existsSync(stalePath)).toBe(false);
+  });
 });
 
 describe('createAgentProvider', () => {
@@ -246,6 +281,25 @@ describe('createAgentProvider', () => {
     expect(a.name).toContain('opencode run');
     expect(a.name).not.toBe(b.name);
     expect(a.model).not.toBe(b.model);
+  });
+
+  it('P2-42: кириллица в stdout агента, разрезанная по чанкам, декодируется полно', async () => {
+    const script = [
+      "const s = JSON.stringify({ findings: [{ ruleId: 'SA-SEM-003', severity: 'warn', message: 'm', evidenceQuote: 'q', replacement: 'медленно' }] });",
+      "const b = Buffer.from(s, 'utf8');",
+      "const idx = b.indexOf(Buffer.from('м', 'utf8'));",
+      'process.stdout.write(b.subarray(0, idx + 1));',
+      'setTimeout(() => process.stdout.write(b.subarray(idx + 1)), 30);',
+    ].join('\n');
+    const provider = createAgentProvider({
+      command: process.execPath,
+      args: ['-e', script],
+      timeoutMs: 10000,
+    });
+    const raw = (await provider.assessRaw('prompt')) as {
+      findings: { replacement?: string }[];
+    };
+    expect(raw.findings[0]?.replacement).toBe('медленно');
   });
 
   it('P2-14.3: пустой/пробельный Retry-After даёт backoff по умолчанию', () => {
@@ -320,6 +374,31 @@ describe('privacy=local-only (P0-14)', () => {
         privacy: 'local-only',
       });
       await expect(provider.assessRaw('prompt')).rejects.toThrow(/redirect|fetch failed/i);
+      expect(hit).toBe(1);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('P2-42: при privacy=standard 307 тоже не следует (ключи не уходят за редиректом)', async () => {
+    let hit = 0;
+    const server = createHttpServer((_req, res) => {
+      hit++;
+      res.writeHead(307, { location: '/v1/target' });
+      res.end();
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
+    try {
+      const port = (server.address() as { port: number }).port;
+      const provider = createOpenAiCompatibleProvider({
+        provider: 'openai-compatible',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'stub',
+        apiKey: 'secret-key',
+        timeoutMs: 5000,
+        privacy: 'standard',
+      });
+      await expect(provider.assessRaw('prompt')).rejects.toThrow();
       expect(hit).toBe(1);
     } finally {
       server.close();

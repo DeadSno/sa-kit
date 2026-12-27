@@ -1,4 +1,4 @@
-export const PROMPT_VERSION = '0.0.2';
+export const PROMPT_VERSION = '0.0.3';
 export const PROMPTS_VERSION = PROMPT_VERSION;
 
 export const SEMANTIC_RULES = [

@@ -1,9 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { type FileCache, semanticCacheKey } from '../cache/index.js';
 import { positionAtSourceIndex } from '../parser/index.js';
 import type { Diagnostic, SemanticFinding, Severity } from '../types/index.js';
-import { buildSemanticPrompt, PROMPTS_VERSION } from './prompts.js';
+import { buildSemanticPrompt, PROMPTS_VERSION, SEMANTIC_RULES } from './prompts.js';
 
 export {
   BATCH_FINDINGS_JSON_SCHEMA,
@@ -14,6 +15,9 @@ export {
   PROMPTS_VERSION,
   SEMANTIC_RULES,
 } from './prompts.js';
+
+/** P2-42: находки с неизвестным SA-SEM ID (вне каталога правил) отбрасываются в dropped. */
+const KNOWN_SEMANTIC_RULE_IDS = new Set<string>(SEMANTIC_RULES.map((r) => r.id));
 
 const FindingSchema = z.object({
   ruleId: z.string().regex(/^SA-SEM-\d{3}$/),
@@ -112,6 +116,10 @@ export function validateFindings(
       continue;
     }
     const f = parsed.data;
+    if (!KNOWN_SEMANTIC_RULE_IDS.has(f.ruleId)) {
+      dropped++;
+      continue;
+    }
     if (findQuoteOccurrences(sourceText, f.evidenceQuote).length === 0) {
       dropped++;
       continue;
@@ -322,21 +330,17 @@ async function readTextWithLimit(res: Response, maxBytes: number): Promise<strin
   return new TextDecoder('utf-8').decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
 }
 
-async function fetchJson(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number,
-  privacy: 'local-only' | 'standard',
-): Promise<unknown> {
+async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
   let lastError: Error | undefined;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      // local-only: не допускаем редиректы на внешний host (fetch по умолчанию идёт за 3xx).
+      // P2-42: редиректы не следуем ни в одном режиме privacy — fetch по умолчанию
+      // идёт за 3xx и мог унести заголовки с API-ключом на чужой хост.
       const res = await fetch(url, {
         ...init,
-        redirect: privacy === 'local-only' ? 'error' : 'follow',
+        redirect: 'error',
         signal: controller.signal,
       });
       const text = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
@@ -394,7 +398,6 @@ export function createOpenAiCompatibleProvider(opts: DirectOptions): SemanticPro
           }),
         },
         opts.timeoutMs,
-        opts.privacy,
       );
       const content = (body as { choices?: { message?: { content?: string } }[] }).choices?.[0]
         ?.message?.content;
@@ -430,7 +433,6 @@ export function createAnthropicProvider(opts: DirectOptions): SemanticProvider {
           }),
         },
         opts.timeoutMs,
-        opts.privacy,
       );
       const blocks = (body as { content?: { type?: string; text?: string }[] }).content ?? [];
       const text = blocks
@@ -483,6 +485,10 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
     assessRaw: (prompt: string) =>
       new Promise<unknown>((resolvePromise, rejectPromise) => {
         const child = spawn(opts.command, opts.args, { cwd: opts.cwd, shell: false });
+        // P2-42: декодируем потоково — chunk.toString('utf8') по частям ломал
+        // многобайтные символы (кириллица) на границах чанков.
+        const stdoutDecoder = new StringDecoder('utf8');
+        const stderrDecoder = new StringDecoder('utf8');
         let stdout = '';
         let stderrTail = '';
         let stdoutBytes = 0;
@@ -506,10 +512,10 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
             );
             return;
           }
-          stdout += chunk.toString('utf8');
+          stdout += stdoutDecoder.write(chunk);
         });
         child.stderr.on('data', (chunk: Buffer) => {
-          stderrTail += chunk.toString('utf8');
+          stderrTail += stderrDecoder.write(chunk);
           if (stderrTail.length > stderrLimit) stderrTail = stderrTail.slice(-stderrLimit);
         });
         child.on('error', (err) => {
@@ -519,6 +525,8 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          stdout += stdoutDecoder.end();
+          stderrTail += stderrDecoder.end();
           if (code !== 0) {
             fail(
               new Error(

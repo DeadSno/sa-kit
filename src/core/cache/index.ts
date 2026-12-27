@@ -103,6 +103,17 @@ export class FileCache {
     const path = join(this.opts.dir, `${key}.json`);
     if (!existsSync(path)) return null;
     try {
+      // P2-42: TTL проверяем при чтении, а не только в prune() при записи, —
+      // иначе просроченная запись без промежуточных set() отдавалась бы как свежая.
+      if (Date.now() - statSync(path).mtimeMs > CACHE_TTL_MS) {
+        try {
+          unlinkSync(path);
+        } catch {
+          // уже удалён
+        }
+        this.loadIndex().delete(key);
+        return null;
+      }
       const value = readFileSync(path, 'utf8');
       const index = this.loadIndex();
       index.set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });

@@ -52,6 +52,17 @@
 
 Проверено: 252 теста, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон из чистого каталога `npx -y --package sa-kit@0.0.3 sa-kit-mcp` → initialize + `tools/list` (12 инструментов); все 7 `href`/`src` сайта HTTP 200; `locale=en` + `dedupMaxDocs=1` → notice и stderr без кириллицы.
 
+### Проход 2026-12-27 (7): P2-42 (семантика, кэш, egress)
+
+- **P2-42a**: `validateFindings` отклоняет `ruleId` вне каталога `SEMANTIC_RULES` (SA-SEM-001…006) в `dropped` — например, `SA-SEM-999` больше не принимается.
+- **P2-42b**: `PROMPT_VERSION` повышен `0.0.2` → `0.0.3` (промпты менялись после 0.0.2), ключ семантического кэша инвалидируется корректно.
+- **P2-42c**: `FileCache.get` проверяет TTL при чтении (просроченная запись удаляется и возвращает `null`, а не только чистится в `prune()` при `set()`).
+- **P2-42d**: `fetchJson` никогда не следует редиректам (`redirect: 'error'` во всех режимах privacy) — заголовки с API-ключом не уходят за 3xx на чужой хост.
+- **P2-42e**: agent stdout/stderr декодируются потоково через `StringDecoder` с flush на закрытии — кириллица на границах чанков не искажается.
+- Регрессии unit в `tests/unit/semantic.test.ts`: неизвестный SA-SEM ID, TTL в `get`, 307 при `privacy=standard`, разрезанная по байтам кириллица агента.
+
+Проверено: 256 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
