@@ -70,6 +70,25 @@ function escapeDelimiters(text: string): string {
   return text.replaceAll('<<<', '<\u200B<<');
 }
 
+/** Промпт точечной AI-правки одной диагностики (F-15): ответ — только JSON replacement. */
+export function buildFixPrompt(input: {
+  ruleId: string;
+  message: string;
+  fragment: string;
+  line: string;
+  documentTitle?: string;
+}): string {
+  return [
+    'Ты исправляешь формулировку требования. Верни строго JSON: {"replacement": "..."} — только вариант замены фрагмента, без пояснений.',
+    'Замена должна быть одной строкой, измеримой и на том же языке, что фрагмент.',
+    '',
+    `Правило: ${input.ruleId}`,
+    `Диагностика: ${input.message}`,
+    `Строка документа: ${input.line}`,
+    `Фрагмент для замены: ${input.fragment}`,
+  ].join('\n');
+}
+
 export function buildSemanticBatchPrompt(
   docs: { id?: string | null; path: string; source: string }[],
 ): string {

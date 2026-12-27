@@ -6,7 +6,8 @@
  * отказ от загрузки битого SARIF при exit 2.
  * Использование: node scripts/action-physical-test.mjs
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -114,6 +115,81 @@ try {
       outBad.includes('sarif_valid=false'),
     `status=${bad.status} out=${outBad.trim().replaceAll('\n', ' ')} stderr=${bad.stderr.trim().split('\n').pop() ?? ''}`,
   );
+  // F-14: PR-комментарий — POST при отсутствии маркера, PATCH при существующем
+  const requests = [];
+  let storedComment = null;
+  const apiServer = createHttpServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c.toString('utf8')));
+    req.on('end', () => {
+      requests.push({ method: req.method, url: req.url, body });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.method === 'GET') res.end(JSON.stringify(storedComment ? [storedComment] : []));
+      else if (req.method === 'POST') {
+        storedComment = { id: 42, body: JSON.parse(body).body };
+        res.end(JSON.stringify(storedComment));
+      } else {
+        storedComment = { id: 42, body: JSON.parse(body).body };
+        res.end(JSON.stringify(storedComment));
+      }
+    });
+  });
+  await new Promise((resolvePromise) => apiServer.listen(0, '127.0.0.1', resolvePromise));
+  try {
+    const apiPort = apiServer.address().port;
+    const sarifPath = join(tmp, 'pr-test.sarif');
+    writeFileSync(
+      sarifPath,
+      JSON.stringify({
+        runs: [
+          {
+            results: [
+              {
+                ruleId: 'SA-STR-006',
+                level: 'warning',
+                message: { text: 'Слово-туман' },
+                locations: [
+                  { physicalLocation: { artifactLocation: { uri: 'spec/a.md' }, region: { startLine: 3 } } },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const runPrComment = () =>
+      new Promise((resolvePromise) => {
+        const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'pr-comment.mjs')], {
+          env: {
+            ...process.env,
+            GITHUB_TOKEN: 'test-token',
+            GITHUB_REPOSITORY: 'owner/repo',
+            PR_NUMBER: '7',
+            SARIF_FILE: sarifPath,
+            SA_KIT_GITHUB_API: `http://127.0.0.1:${apiPort}`,
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let out = '';
+        child.stdout.on('data', (c) => (out += c.toString('utf8')));
+        child.stderr.on('data', (c) => (out += c.toString('utf8')));
+        child.on('close', (code) => resolvePromise({ code, out }));
+      });
+    const first = await runPrComment();
+    const second = await runPrComment();
+    check(
+      'F-14: pr-comment создаёт комментарий, затем обновляет его (PATCH)',
+      first.code === 0 &&
+        second.code === 0 &&
+        requests.some((r) => r.method === 'POST') &&
+        requests.some((r) => r.method === 'PATCH') &&
+        String(storedComment?.body ?? '').includes('SA-STR-006'),
+      `requests=${requests.map((r) => r.method).join(',')}`,
+    );
+  } finally {
+    apiServer.close();
+  }
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

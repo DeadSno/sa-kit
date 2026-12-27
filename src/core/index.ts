@@ -1,6 +1,7 @@
 export * from './baseline/index.js';
 export * from './cache/index.js';
 export * from './config/index.js';
+export * from './exporter/index.js';
 export * from './fixer/index.js';
 export * from './generate/index.js';
 export * from './graph/index.js';

@@ -7,6 +7,7 @@ import { buildSemanticPrompt, PROMPTS_VERSION } from './prompts.js';
 
 export {
   BATCH_FINDINGS_JSON_SCHEMA,
+  buildFixPrompt,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
   FINDINGS_JSON_SCHEMA,

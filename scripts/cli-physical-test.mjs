@@ -317,6 +317,75 @@ try {
     `import=${importRun.status} lint=${importedLint.status} out=${importedLint.stdout.split('\n')[0] ?? ''}`,
   );
 
+  // F-15: --fix-ai показывает diff без записи; --fix-ai-apply применяет и пересчитывает отчёт
+  const aiProj = join(tmp, 'fixai-proj');
+  mkdirSync(join(aiProj, 'spec'), { recursive: true });
+  const aiDoc =
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n\nСистема должна быстро работать.\n';
+  writeFileSync(join(aiProj, 'spec', 'a.md'), aiDoc, 'utf8');
+  const aiAgent = join(aiProj, 'agent.mjs');
+  writeFileSync(
+    aiAgent,
+    [
+      'let input = "";',
+      "process.stdin.on('data', (c) => (input += c.toString('utf8')));",
+      "process.stdin.on('end', () => process.stdout.write(JSON.stringify({ replacement: 'медленно' })));",
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(aiProj, 'sa-kit.config.json'),
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      semantic: { mode: 'agent', command: process.execPath, args: [aiAgent], timeoutMs: 15000 },
+      cache: { enabled: false },
+    }),
+    'utf8',
+  );
+  const aiPlan = await runCli(['lint', 'spec/a.md', '--semantic', 'agent', '--fix-ai'], aiProj);
+  const aiPlanUnchanged = readFileSync(join(aiProj, 'spec', 'a.md'), 'utf8') === aiDoc;
+  const aiApply = await runCli(['lint', 'spec/a.md', '--semantic', 'agent', '--fix-ai-apply'], aiProj);
+  const aiAfter = readFileSync(join(aiProj, 'spec', 'a.md'), 'utf8');
+  check(
+    'F-15: --fix-ai показывает diff без записи, --fix-ai-apply применяет и отчёт без SA-STR-006',
+    aiPlan.stderr.includes('- быстро') &&
+      aiPlan.stderr.includes('+ медленно') &&
+      aiPlanUnchanged &&
+      aiAfter.includes('медленно') &&
+      !aiApply.stdout.includes('SA-STR-006'),
+    `plan=${aiPlan.status} apply=${aiApply.status}`,
+  );
+
+  // F-14/F-13: html/badge/csv форматы lint и export reqif/jira
+  const htmlRun = await runCli(['lint', 'spec/a.md', '--format', 'html'], proj);
+  const badgeRun = await runCli(['lint', 'spec/a.md', '--format', 'badge'], proj);
+  const csvRun = await runCli(['lint', 'spec/a.md', '--format', 'csv'], proj);
+  check(
+    'F-14/F-13: форматы html/badge/csv работают',
+    htmlRun.stdout.includes('<table>') &&
+      htmlRun.stdout.includes('SA-STR-011') &&
+      badgeRun.stdout.includes('<svg') &&
+      badgeRun.stdout.includes('sa-kit score') &&
+      csvRun.stdout.startsWith('path,line,column,severity,ruleId,message'),
+    `html=${htmlRun.status} badge=${badgeRun.status} csv=${csvRun.status}`,
+  );
+  const reqifRun = await runCli(['export', '--format', 'reqif'], graphProj);
+  const jiraRun = await runCli(['export', '--format', 'jira'], graphProj);
+  let jiraJson = null;
+  try {
+    jiraJson = JSON.parse(jiraRun.stdout);
+  } catch {
+    jiraJson = null;
+  }
+  check(
+    'F-13: export reqif/jira по корпусу',
+    reqifRun.status === 0 &&
+      reqifRun.stdout.includes('<SPEC-OBJECT IDENTIFIER="US-001">') &&
+      jiraJson?.issues?.length === 3,
+    `reqif=${reqifRun.status} jiraIssues=${jiraJson?.issues?.length}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

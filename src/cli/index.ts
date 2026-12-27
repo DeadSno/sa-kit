@@ -10,6 +10,7 @@ import {
   applySaKitPreset,
   applySemanticReplacements,
   assessDocument,
+  buildFixPrompt,
   buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
@@ -20,7 +21,9 @@ import {
   diagnosticsFromFindings,
   FileCache,
   formatGraph,
+  formatJira,
   formatReport,
+  formatReqif,
   type GraphFormat,
   generateTests,
   importOpenApi,
@@ -32,6 +35,7 @@ import {
   mergeDiagnostics,
   parseDocument,
   planFixes,
+  planQuickFixForDiagnostic,
   type ReportFormat,
   runStructural,
   type SaKitConfig,
@@ -93,8 +97,9 @@ function parseFailUnder(v: string): number {
 }
 
 function parseFormat(v: string): ReportFormat {
-  if (v === 'text' || v === 'json' || v === 'sarif') return v;
-  throw new Error(`Неизвестный формат "${v}": ожидается text|json|sarif`);
+  if (v === 'text' || v === 'json' || v === 'sarif' || v === 'html' || v === 'badge' || v === 'csv')
+    return v;
+  throw new Error(`Неизвестный формат "${v}": ожидается text|json|sarif|html|badge|csv`);
 }
 
 async function resolveSemanticProvider(
@@ -151,7 +156,7 @@ program
   .description('Проверить требования структурно (+ опционально семантически)')
   .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
   .option('--config <path>', 'путь к sa-kit.config.json')
-  .option('--format <format>', 'text|json|sarif', 'text')
+  .option('--format <format>', 'text|json|sarif|html|badge|csv', 'text')
   .option('--semantic <mode>', 'off|direct|agent (host доступен через MCP)', 'off')
   .option('--model <model>', 'модель для --semantic direct')
   .option('--base-url <url>', 'base URL OpenAI-совместимого провайдера')
@@ -178,6 +183,14 @@ program
     'применять replacement из семантических findings в файлы (нужен --semantic direct|agent)',
   )
   .option('--dry-run', 'для --fix-semantic: только показать план замен, не писать файлы')
+  .option(
+    '--fix-ai',
+    'показать AI-кандидатов правок диагностик (diff в stderr, без записи; нужен --semantic direct|agent)',
+  )
+  .option(
+    '--fix-ai-apply',
+    'применить AI-правки после показа diff (--fix-ai подразумевает --semantic)',
+  )
   .action(async (paths: string[], opts) => {
     try {
       const cwd = process.cwd();
@@ -217,6 +230,11 @@ program
       if (opts.fixSemantic && !provider) {
         throw new Error(
           '--fix-semantic требует --semantic direct|agent: без семантического провайдера замены применять не к чему',
+        );
+      }
+      if ((opts.fixAi || opts.fixAiApply) && !provider) {
+        throw new Error(
+          '--fix-ai требует --semantic direct|agent: без семантического провайдера кандидатов правок не получить',
         );
       }
       if (provider) {
@@ -322,6 +340,82 @@ program
               if (scoped.length > 0) {
                 report = mergeDiagnostics(report, fileReport.path, scoped, config);
               }
+            }
+          }
+        }
+        // F-15: AI-кандидаты правок по структурным диагностикам.
+        if (opts.fixAi || opts.fixAiApply) {
+          const semanticByPath = new Map<string, (typeof report.files)[number]['diagnostics']>();
+          for (const f of report.files) {
+            const sem = f.diagnostics.filter((d) => d.source === 'semantic');
+            if (sem.length > 0) semanticByPath.set(f.path, sem);
+          }
+          const workSource = new Map(inputs.map((i) => [i.path, i.source]));
+          const aiChanged = new Set<string>();
+          for (const fileReport of report.files) {
+            const realPath = fileReport.path.split('#')[0] ?? fileReport.path;
+            for (const diag of fileReport.diagnostics) {
+              if (diag.source !== 'structural' || diag.suggestion) continue;
+              const src = workSource.get(realPath);
+              if (src === undefined) continue;
+              const lines = src.split('\n');
+              const lineText = lines[diag.range.start.line - 1] ?? '';
+              if (diag.range.start.line !== diag.range.end.line) continue;
+              const fragment = lineText.slice(
+                diag.range.start.column - 1,
+                diag.range.end.column - 1,
+              );
+              if (!fragment.trim()) continue;
+              let raw: unknown;
+              try {
+                raw = await provider.assessRaw(
+                  buildFixPrompt({
+                    ruleId: diag.ruleId,
+                    message: diag.message,
+                    fragment,
+                    line: lineText,
+                    documentTitle: fileReport.id ?? undefined,
+                  }),
+                );
+              } catch (err) {
+                console.error(
+                  `sa-kit: --fix-ai: провайдер не ответил для ${fileReport.path}:${diag.range.start.line} ${diag.ruleId} (${err instanceof Error ? err.message : String(err)})`,
+                );
+                continue;
+              }
+              const replacement =
+                raw &&
+                typeof raw === 'object' &&
+                typeof (raw as { replacement?: unknown }).replacement === 'string'
+                  ? ((raw as { replacement: string }).replacement as string).trim()
+                  : '';
+              if (!replacement || replacement === fragment || replacement.includes('\n')) continue;
+              const plan = planQuickFixForDiagnostic({ path: realPath, source: src }, config, {
+                ...diag,
+                suggestion: replacement,
+              });
+              if (!plan) continue;
+              console.error(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
+              console.error(`- ${fragment}`);
+              console.error(`+ ${replacement}`);
+              if (opts.fixAiApply) {
+                workSource.set(realPath, plan.newSource);
+                aiChanged.add(realPath);
+              }
+            }
+          }
+          if (aiChanged.size > 0) {
+            for (const p of aiChanged) {
+              writeFileSync(resolve(cwd, p), workSource.get(p) ?? '', 'utf8');
+              console.error(`sa-kit: --fix-ai применил правки в ${p}`);
+            }
+            inputs = inputs.map((i) => ({
+              path: i.path,
+              source: workSource.get(i.path) ?? i.source,
+            }));
+            report = runStructural(inputs, config);
+            for (const [path, diags] of semanticByPath) {
+              report = mergeDiagnostics(report, path, diags, config);
             }
           }
         }
@@ -531,6 +625,45 @@ program
         console.log(`Создан ${join(outDir, doc.file)}`);
       }
       console.log(`import: сгенерировано документов: ${docs.length}`);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('export')
+  .description('Экспорт требований: reqif|jira (csv — через lint --format csv)')
+  .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--format <format>', 'reqif|jira', 'reqif')
+  .option('--output <file>', 'записать в файл вместо stdout')
+  .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
+  .action((paths: string[], opts) => {
+    try {
+      const format = opts.format as string;
+      if (format !== 'reqif' && format !== 'jira') {
+        fail(`Неизвестный формат "${format}": ожидается reqif|jira`);
+        return;
+      }
+      const cwd = process.cwd();
+      const config = loadConfig(cwd, opts.config as string | undefined).config;
+      if (opts.collections) config.collections.enabled = true;
+      const files = collectFiles(paths, config, cwd);
+      const docs = readInputs(files, cwd).flatMap((f) => {
+        const doc = parseDocument(f.path, f.source);
+        if (config.collections.enabled && !doc.frontmatter?.id) {
+          const parts = splitCollection(doc);
+          if (parts.length > 0) return parts;
+        }
+        return [doc];
+      });
+      const text = format === 'reqif' ? formatReqif(docs) : formatJira(docs);
+      if (opts.output) {
+        writeFileSync(resolve(cwd, opts.output as string), text, 'utf8');
+        console.error(`export: записан ${opts.output}`);
+      } else {
+        console.log(text);
+      }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

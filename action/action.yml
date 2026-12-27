@@ -38,6 +38,14 @@ inputs:
     description: Путь к локальному tarball пакета (приоритет над version; для тестов монорепозитория)
     required: false
     default: ''
+  baseline:
+    description: Путь к baseline-файлу нарушений (применить --baseline)
+    required: false
+    default: ''
+  comment-on-pr:
+    description: Публиковать/обновлять комментарий с итогом lint в PR (нужен format sarif)
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -56,6 +64,7 @@ runs:
         INPUT_PRESET: ${{ inputs.preset }}
         INPUT_COLLECTIONS: ${{ inputs.collections }}
         INPUT_TARBALL: ${{ inputs.tarball }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
       run: |
         # sa-kit умеет fast-glob сам: передаём паттерны как есть, без shell-экспансии
         # (пути с пробелами и вложенные **/*.md не ломаются).
@@ -70,6 +79,7 @@ runs:
         if [ -n "$INPUT_FAIL_UNDER" ]; then args+=(--fail-under "$INPUT_FAIL_UNDER"); fi
         if [ -n "$INPUT_PRESET" ]; then args+=(--preset "$INPUT_PRESET"); fi
         if [ "$INPUT_COLLECTIONS" = "true" ]; then args+=(--collections); fi
+        if [ -n "$INPUT_BASELINE" ]; then args+=(--baseline "$INPUT_BASELINE"); fi
         paths=()
         if [ -n "$INPUT_PATHS" ]; then
           while IFS= read -r line; do
@@ -104,6 +114,15 @@ runs:
       with:
         sarif_file: sa-kit.sarif
         category: sa-kit
+
+    - if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && steps.lint.outputs.sarif_valid == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GITHUB_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        SARIF_FILE: sa-kit.sarif
+      run: node "$GITHUB_ACTION_PATH/scripts/pr-comment.mjs"
 
     - if: steps.lint.outputs.exit_code != '0' && steps.lint.outputs.exit_code != ''
       shell: bash

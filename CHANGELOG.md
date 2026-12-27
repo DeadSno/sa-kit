@@ -5,6 +5,14 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F4 (F-13 частично, F-14 частично, F-15)
+
+- **F-15**: `lint --fix-ai` показывает diff AI-кандидатов правок структурных диагностик (провайдер `--semantic direct|agent`), `--fix-ai-apply` применяет принятые и пересчитывает отчёт.
+- **F-14**: форматы отчёта `html` (дашборд с метриками) и `badge` (SVG score); Action: вход `baseline`, PR-комментарий `comment-on-pr` через `scripts/pr-comment.mjs` (POST/PATCH по маркеру, физически проверено на локальном GitHub-API стабе).
+- **F-13**: CSV-диагностики (`lint --format csv`), `sa-kit export --format reqif|jira`.
+
+Проверено: 162+ теста, typecheck/lint/build, физические cli (fix-ai план/применение, форматы, export), action (pr-comment GET→POST→PATCH), остальные physical PASS.
+
 ### Проход F3 (F-06 частично, F-07 частично, F-18.2)
 
 - **F-06.1–6.3, 6.6**: новые правила SA-STR-021 (измеримость AC), SA-STR-022 (слабые модальности RFC-2119 в нормативных разделах), SA-STR-023 (статус-машина и supersedes-цепочки); автоматически в реестре и SARIF.

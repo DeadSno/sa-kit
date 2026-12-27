@@ -4,7 +4,7 @@ import { listRuleDefinitions } from '../rules/index.js';
 import { SEMANTIC_RULES } from '../semantic/index.js';
 import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
 
-export type ReportFormat = 'text' | 'json' | 'sarif';
+export type ReportFormat = 'text' | 'json' | 'sarif' | 'html' | 'badge' | 'csv';
 
 const ANSI: Record<Severity, string> = { error: '31', warn: '33', info: '36' };
 
@@ -147,12 +147,89 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
   };
 }
 
+function escapeHtml(s: string): string {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+export function formatHtml(report: Report): string {
+  const s = report.summary;
+  const metrics = s.metrics
+    ? `<tr><td>completeness</td><td>${s.metrics.completeness}</td></tr><tr><td>clarity</td><td>${s.metrics.clarity}</td></tr><tr><td>testability</td><td>${s.metrics.testability}</td></tr><tr><td>traceability</td><td>${s.metrics.traceability ?? 'n/a'}</td></tr><tr><td>consistency</td><td>${s.metrics.consistency}</td></tr>`
+    : '';
+  const files = report.files
+    .map((f) => {
+      const rows = f.diagnostics
+        .map(
+          (d) =>
+            `<tr><td>${d.range.start.line}:${d.range.start.column}</td><td>${escapeHtml(d.severity)}</td><td>${escapeHtml(d.ruleId)}</td><td>${escapeHtml(d.message)}</td></tr>`,
+        )
+        .join('\n');
+      return `<h2>${escapeHtml(f.path)}${f.id ? ` [${escapeHtml(f.id)}]` : ''} — score ${f.score}</h2><table><thead><tr><th>Поз.</th><th>Severity</th><th>Правило</th><th>Сообщение</th></tr></thead><tbody>${rows}</tbody></table>`;
+    })
+    .join('\n');
+  return `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>SA-Kit отчёт</title><style>body{font-family:system-ui,sans-serif;margin:2rem}table{border-collapse:collapse;margin-bottom:1.5rem}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}h2{font-size:1rem}</style></head>
+<body><h1>SA-Kit — отчёт</h1>
+<p>errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}</p>
+${metrics ? `<table>${metrics}</table>` : ''}
+${files}
+</body></html>`;
+}
+
+/** Компактный SVG-бейдж с процентом score (F-14.2). */
+export function formatBadge(report: Report): string {
+  const score = report.summary.score;
+  const color =
+    score >= 90 ? '#4c1' : score >= 70 ? '#dfb317' : score >= 50 ? '#fe7d37' : '#e05d44';
+  const label = 'sa-kit score';
+  const value = String(score);
+  const labelW = label.length * 6 + 10;
+  const valueW = value.length * 6 + 10;
+  const total = labelW + valueW;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="20" role="img" aria-label="${label}: ${value}"><rect width="${labelW}" height="20" fill="#555"/><rect x="${labelW}" width="${valueW}" height="20" fill="${color}"/><text x="${labelW / 2}" y="14" fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">${label}</text><text x="${labelW + valueW / 2}" y="14" fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">${value}</text></svg>`;
+}
+
+function csvCell(v: string | number): string {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+/** CSV-диагностики для spreadsheet-обработки (F-13.1). */
+export function formatCsv(report: Report): string {
+  const lines = ['path,line,column,severity,ruleId,message'];
+  for (const f of report.files) {
+    for (const d of f.diagnostics) {
+      lines.push(
+        [
+          csvCell(f.path),
+          d.range.start.line,
+          d.range.start.column,
+          d.severity,
+          d.ruleId,
+          csvCell(d.message),
+        ].join(','),
+      );
+    }
+  }
+  return lines.join('\n');
+}
+
 export function formatReport(report: Report, format: ReportFormat, config?: SaKitConfig): string {
   switch (format) {
     case 'json':
       return JSON.stringify(report, null, 2);
     case 'sarif':
       return JSON.stringify(formatSarif(report, config), null, 2);
+    case 'html':
+      return formatHtml(report);
+    case 'badge':
+      return formatBadge(report);
+    case 'csv':
+      return formatCsv(report);
     default:
       return formatText(report);
   }
