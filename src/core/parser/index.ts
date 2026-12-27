@@ -228,7 +228,24 @@ export function parseDocument(path: string, source: string): ParsedDocument {
   return doc;
 }
 
-function parseDocumentUncached(path: string, source: string): ParsedDocument {
+/**
+ * AsciiDoc → Markdown-подобный источник с сохранением строк (F-13):
+ * заголовки `==` → `##`, блоки листинга `----` остаются обычным текстом.
+ */
+export function adocToMarkdown(source: string): string {
+  return source
+    .split('\n')
+    .map((line) => {
+      const h = line.match(/^(={1,6})\s+(.*)$/);
+      if (h?.[1]) return `${'#'.repeat(h[1].length)} ${h[2] ?? ''}`;
+      return line;
+    })
+    .join('\n');
+}
+
+function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocument {
+  const path = filePath;
+  const source = filePath.toLowerCase().endsWith('.adoc') ? adocToMarkdown(rawSource) : rawSource;
   const tree = processor.parse(source) as Root;
   const { fm, error } = parseFrontmatter(tree);
   const headings: HeadingRef[] = [];

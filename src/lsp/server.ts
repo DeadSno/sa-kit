@@ -37,7 +37,6 @@ import {
   HEADING_ID_RE,
   hoverForPosition,
   ID_TOKEN_REGEX,
-  loadConfig,
   minimalTextEdit,
   parseDocument,
   planQuickFixForDiagnostic,
@@ -46,6 +45,7 @@ import {
   type SaKitConfig,
   tokenAtLine,
   traceRequirements,
+  workspaceFor,
 } from '../core/index.js';
 
 export interface LspInput {
@@ -175,7 +175,7 @@ export function createLspServer() {
     if (configCache?.key === cacheKey) return structuredClone(configCache.cfg);
     let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
     try {
-      cfg = loadConfig(rootPath).config;
+      cfg = workspaceFor(rootPath).getConfig();
     } catch (err) {
       connection.console.log(
         `SA-Kit LSP: конфиг не загрузился, дефолты (${err instanceof Error ? err.message : String(err)})`,

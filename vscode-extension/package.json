@@ -35,6 +35,10 @@
       {
         "command": "saKit.lintWorkspace",
         "title": "SA-Kit: Lint Workspace"
+      },
+      {
+        "command": "saKit.reviewWithHostModel",
+        "title": "SA-Kit: Review with Host Model"
       }
     ],
     "configuration": {

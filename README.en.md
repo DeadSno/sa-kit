@@ -1,0 +1,91 @@
+# SA-Kit
+
+**System Analysis as Code** — a Markdown requirements linter: it deterministically checks
+requirement structure (IDs, the user-story triad, acceptance criteria, vague words in RU+EN+DE+FR),
+and delegates semantics to your host LLM (Cursor / OpenCode / any MCP client) or an external
+provider (OpenAI-compatible APIs, Anthropic, local Ollama, CLI agents). It builds
+requirement → test traceability by ID.
+
+Prototype version: **0.0.2**. Node ≥ 22.12.
+
+## Quick start
+
+```bash
+npx sa-kit lint spec/**/*.md        # structural check, no network or keys
+npx sa-kit init --type user-story   # template into spec/user-story.md
+npx sa-kit trace .                  # requirement → tests by ID
+```
+
+Exit codes: `0` — clean, `1` — errors or score below threshold, `2` — config/IO/internal error.
+
+## MCP: semantics via the host model
+
+SA-Kit needs no API keys: the `sa_semantic_start` / `sa_semantic_submit` MCP tools give
+your Cursor/OpenCode model a prompt and a JSON schema, and the result is validated against
+the document text (anti-hallucination via `evidenceQuote`). Ready-made config snippets are in
+[`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+Structural checks (`sa_lint_structural`) run fully locally and offline; the default
+`privacy: "local-only"` forbids network calls from sa-kit itself.
+
+## What is checked
+
+Rules `SA-STR-001…024`: ID presence and format (`US-042`), duplicate IDs in the workspace,
+required frontmatter fields, the "role → goal → benefit" triad (RU, EN, DE, FR), vague words
+from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), negative scenarios,
+broken references to other requirements (including relation-type checks), TODO/TBD.
+Semantic rules `SA-SEM-*`: ambiguity, contradictions, unmeasurability, incompleteness —
+never `error` by default.
+
+Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Config: `sa-kit.config.json`
+(example — `sa-kit.config.example.json`), secrets only via the `SA_KIT_LLM_API_KEY` env var.
+Report language: set `locale: "en"` (or defaults) — text/csv/html reports translate rule
+messages; JSON/SARIF keep the original diagnostic messages.
+
+## Presets and collection documents
+
+Repositories with ZooTicket conventions (`FR-NN`, `US-NNN`, `UC-<domain>-NN`, requirements
+as collections in one file, metadata header tables) work out of the box:
+
+```bash
+npx sa-kit lint zooticket/docs/01-requirements --preset zooticket
+# or in sa-kit.config.json: { "presets": ["zooticket"] }
+```
+
+Collection mode (`collections.enabled` / `--collections`) splits a file into requirements
+by section headings `### FR-01 …`; the header-table adapter synthesizes frontmatter from
+the "Status/Priority" table and the ID in H1 when YAML frontmatter is absent.
+
+Baselines (`--baseline-update` / `--baseline`) pin current violations so only new ones fail;
+`--fix` adds frontmatter/criteria/negative-scenario skeletons. The GitHub Action with SARIF
+annotations is in [`action/`](action/README.md); the `speckit`/`openspec` presets and
+`init --target` target spec-driven pipelines (see [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+Live-corpus run numbers are in [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+
+Custom rules without code: declarative rule packs (`SA-CUS-NNN`) in config
+(`customRules`) or JSON files (`packs`, example — `spec/packs/example.json`):
+regex patterns over text and required headings, severity, and overrides via normal
+`rules` settings.
+
+## LSP
+
+`sa-kit-lsp` is a language server for any LSP client (Neovim, Helix, Zed, etc.):
+SA-STR-* diagnostics, QuickFixes, definition, hover cards, folding by section,
+references and ID rename across the corpus (including mentions in code and tests). Config
+is the project's `sa-kit.config.json`; preset/collection mode can be passed via
+`initializationOptions` (`preset`, `collections`; `failUnder` does not affect the LSP exit code).
+For VS Code there are two independent modes: the bundled `vscode-extension/` extension
+(runs in-process when `sa-kit.config.json` is present) and connecting `sa-kit-lsp` through
+an LSP client.
+
+## Development
+
+Maintainers and helpers in all areas are welcome — see [`MAINTAINERS.md`](MAINTAINERS.md).
+
+```bash
+pnpm install
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+node dist/cli/index.js lint spec/examples/good/auth-login.md
+```
+
+Russian README: [`README.md`](README.md).

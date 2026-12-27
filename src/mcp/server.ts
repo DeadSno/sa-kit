@@ -183,6 +183,19 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_sync_jira',
+    {
+      description:
+        'Синхронизация требований с Jira (push/pull/bidirectional) через REST API; креды — только из env',
+      inputSchema: z.object({
+        projectKey: z.string(),
+        syncMode: z.enum(['push', 'pull', 'bidirectional']).optional(),
+      }),
+    },
+    async (args) => runTool('sa_sync_jira', args, root),
+  );
+
+  server.registerTool(
     'sa_init_template',
     {
       description: 'Получить шаблон требования (читает, ничего не пишет)',

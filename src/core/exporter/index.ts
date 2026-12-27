@@ -1,6 +1,40 @@
 import { baseId, collectDeclaredIds } from '../ids/index.js';
 import type { ParsedDocument } from '../types/index.js';
 
+export interface ReqifItem {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  description: string;
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
+}
+
+/** Обратный разбор ReqIF, записанного formatReqif (round-trip F-13.3). */
+export function parseReqif(xml: string): ReqifItem[] {
+  const items: ReqifItem[] = [];
+  for (const m of xml.matchAll(/<SPEC-OBJECT IDENTIFIER="([^"]+)">([\s\S]*?)<\/SPEC-OBJECT>/g)) {
+    const values = [...(m[2] ?? '').matchAll(/<THE-VALUE>([\s\S]*?)<\/THE-VALUE>/g)].map((v) =>
+      decodeXml(v[1] ?? ''),
+    );
+    items.push({
+      id: decodeXml(m[1] ?? ''),
+      title: values[0] ?? '',
+      type: values[1] ?? '',
+      status: values[2] ?? '',
+      description: values[3] ?? '',
+    });
+  }
+  return items;
+}
+
 function escapeXml(s: string): string {
   return s
     .replaceAll('&', '&amp;')

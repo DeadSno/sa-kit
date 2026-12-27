@@ -12,6 +12,7 @@ import {
   createBaseline,
   diagnosticsFromFindings,
   FINDINGS_JSON_SCHEMA,
+  formatJira,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -295,6 +296,79 @@ export async function callTool(
         changed: result?.changed ?? false,
         appliedRules: result?.appliedRules ?? [],
       };
+    }
+    case 'sa_sync_jira': {
+      const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
+      const email = process.env.JIRA_EMAIL;
+      const apiToken = process.env.JIRA_API_TOKEN;
+      if (!baseUrl || !email || !apiToken) {
+        throw new Error('sa_sync_jira требует env JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN');
+      }
+      const projectKey = typeof args.projectKey === 'string' ? args.projectKey : '';
+      if (!projectKey) throw new Error('sa_sync_jira требует projectKey');
+      const mode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
+      const auth = Buffer.from(`${email}:${apiToken}`).toString('base64');
+      const jiraFetch = async (path: string, init: RequestInit = {}): Promise<unknown> => {
+        const res = await fetch(`${baseUrl}${path}`, {
+          ...init,
+          headers: {
+            authorization: `Basic ${auth}`,
+            accept: 'application/json',
+            'content-type': 'application/json',
+            ...(init.headers ?? {}),
+          },
+        });
+        const text = await res.text();
+        if (!res.ok)
+          throw new Error(
+            `Jira ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
+          );
+        return text ? (JSON.parse(text) as unknown) : null;
+      };
+      const result: Record<string, unknown> = { syncMode: mode, projectKey };
+      if (mode === 'pull' || mode === 'bidirectional') {
+        const data = (await jiraFetch(
+          `/rest/api/3/search?jql=${encodeURIComponent(`project = ${projectKey}`)}&maxResults=50`,
+        )) as { issues?: { key: string; fields?: Record<string, unknown> }[] };
+        const typeByJira: Record<string, string> = { Story: 'user-story', Task: 'use-case' };
+        result.documents = (data.issues ?? []).map((issue) => {
+          const fields = issue.fields ?? {};
+          const issueType = (fields.issuetype as { name?: string } | undefined)?.name ?? 'Task';
+          const status = (fields.status as { name?: string } | undefined)?.name ?? 'To Do';
+          const summary = typeof fields.summary === 'string' ? fields.summary : issue.key;
+          const description = typeof fields.description === 'string' ? fields.description : '';
+          return {
+            path: `${issue.key}.md`,
+            content: `---\nid: ${issue.key}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${description}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+            status,
+          };
+        });
+        result.pulled = (data.issues ?? []).length;
+      }
+      if (mode === 'push' || mode === 'bidirectional') {
+        const ctx = workspaceFor(root);
+        const docs = ctx.listInputs().map((i) => parseDocument(i.path, i.source));
+        const exported = JSON.parse(formatJira(docs)) as {
+          issues: { key: string; fields: Record<string, unknown> }[];
+        };
+        let created = 0;
+        for (const issue of exported.issues) {
+          await jiraFetch('/rest/api/3/issue', {
+            method: 'POST',
+            body: JSON.stringify({
+              fields: {
+                project: { key: projectKey },
+                summary: issue.fields.summary,
+                description: issue.fields.description,
+                issuetype: issue.fields.issuetype,
+              },
+            }),
+          });
+          created++;
+        }
+        result.pushed = created;
+      }
+      return result;
     }
     case 'sa_baseline': {
       const action = typeof args.action === 'string' ? args.action : 'apply';

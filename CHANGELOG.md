@@ -5,6 +5,16 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F8 (F-01 LSP, F-06.5, F-08, F-13 остаток, F-19.2 EN-README)
+
+- **F-06.5**: SA-STR-025 — детерминированный семантический dedup (Jaccard ≥0.85 по словам, одна диагностика на пару).
+- **F-01**: LSP переведён на `WorkspaceContext.getConfig()`; MCP↔core эквивалентность — интеграционными тестами.
+- **F-08**: команда `SA-Kit: Review with Host Model` в расширении через VS Code LM API; SA-SEM-* диагностики с evidenceQuote-диапазонами поверх структурных. Интеграционная проверка в живом VS Code осталась (F-08.3).
+- **F-13**: AsciiDoc на входе, ReqIF round-trip (`parseReqif`), MCP `sa_sync_jira` (push/pull/bidirectional, REST; проверено на локальном Jira-стабе). Остаток: YouTrack.
+- **F-19.2**: `README.en.md`; EN-перевод CLI-справки/ошибок — остаток.
+
+Проверено: 172 теста, typecheck/lint/build (включая расширение), физические cli/lsp/action/semantic/mcp-http PASS.
+
 ### Проход F7 (F-01 ядро, F-02.4, F-18.1/18.3, F-19.2 частично, P2-9.3 код)
 
 - **F-01**: `WorkspaceContext` в ядре (конфиг по mtime, входы корпуса, кэшированный индекс, `lintDocument` против полного корпуса); MCP переведён на него. Остаток: миграция CLI/LSP/расширения и 4-канальный тест эквивалентности.

@@ -4,7 +4,10 @@ import * as vscode from 'vscode';
 import {
   applySaKitPreset,
   buildRequirementIndex,
+  buildSemanticPrompt,
   DEFAULT_CONFIG,
+  diagnosticsFromFindings,
+  extractJson,
   findDeclarationLocations,
   HEADING_ID_RE,
   hoverForPosition,
@@ -16,6 +19,7 @@ import {
   runStructural,
   tokenAtLine,
   traceRequirements,
+  validateFindings,
   type Diagnostic,
   type SaKitConfig,
 } from '../../src/core/index.js';
@@ -550,6 +554,62 @@ export function activate(context: vscode.ExtensionContext): void {
       lintDocument(doc, true);
     }),
     vscode.commands.registerCommand('saKit.lintWorkspace', () => lintWorkspace()),
+    vscode.commands.registerCommand('saKit.reviewWithHostModel', async () => {
+      const doc = vscode.window.activeTextEditor?.document;
+      if (!doc || !isLintable(doc)) {
+        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+        return;
+      }
+      let models: readonly vscode.LanguageModelChat[] = [];
+      try {
+        models = await vscode.lm.selectChatModels({ vendor: 'copilot' });
+        if (models.length === 0) models = await vscode.lm.selectChatModels();
+      } catch {
+        models = [];
+      }
+      const model = models[0];
+      if (!model) {
+        void vscode.window.showWarningMessage(
+          'SA-Kit: языковая модель хоста недоступна (нужна регистрация провайдера, например Copilot)',
+        );
+        return;
+      }
+      const source = doc.getText();
+      const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+      const parsed = parseDocument(relPath, source);
+      const prompt = buildSemanticPrompt({
+        id: parsed.frontmatter?.id ?? null,
+        path: relPath,
+        source,
+      });
+      const messages = [vscode.LanguageModelChatMessage.User(prompt)];
+      const response = await model.sendRequest(messages, {}, new vscode.CancellationTokenSource().token);
+      let text = '';
+      for await (const chunk of response.text) {
+        text += chunk;
+      }
+      let raw: unknown;
+      try {
+        raw = extractJson(text);
+      } catch (err) {
+        void vscode.window.showErrorMessage(
+          `SA-Kit: не удалось разобрать ответ модели (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return;
+      }
+      const validated = validateFindings(raw, source);
+      const semanticDiags = diagnosticsFromFindings(validated.findings, source).map(toVsDiagnostic);
+      const structural = (collection.get(doc.uri) ?? []).filter(
+        (d) => !String(d.code ?? '').startsWith('SA-SEM-'),
+      );
+      collection.set(doc.uri, [...structural, ...semanticDiags]);
+      output.appendLine(
+        `${relPath}: host-model принял ${validated.findings.length}, отброшено ${validated.dropped}`,
+      );
+      void vscode.window.showInformationMessage(
+        `SA-Kit: семантика хоста — принято ${validated.findings.length}, отброшено цитат ${validated.dropped}`,
+      );
+    }),
     vscode.workspace.onDidOpenTextDocument((doc) => {
       if (isLintable(doc)) lintDocument(doc);
     }),

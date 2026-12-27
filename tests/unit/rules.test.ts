@@ -479,6 +479,49 @@ status: draft
   });
 });
 
+describe('F-06.5: SA-STR-025 семантические дубликаты', () => {
+  const dupDoc = (id: string): string => `---
+id: ${id}
+type: user-story
+title: Выбор слота
+status: draft
+---
+
+# Выбор слота
+
+Как пользователь, я хочу выбирать свободный временной слот онлайн, чтобы планировать день без очереди.
+
+## Критерии приёмки
+
+- AC1: Показываются только свободные слоты.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('почти идентичные требования дают одну диагностику на меньший ID', () => {
+    const report = runStructural(
+      [
+        { path: 'a.md', source: dupDoc('US-001') },
+        { path: 'b.md', source: dupDoc('US-002') },
+        {
+          path: 'c.md',
+          source: dupDoc('US-003').replace(
+            'выбирать свободный временной слот онлайн',
+            'сортировать отчёты по дате',
+          ),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const hits = report.files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').map(() => f.path),
+    );
+    expect(hits).toEqual(['a.md']);
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

@@ -370,6 +370,84 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-13.2: sa_sync_jira push/pull на локальном Jira-стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; body: string }[] = [];
+    const jira = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({ method: req.method, body });
+        res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+        if (req.url?.startsWith('/rest/api/3/search')) {
+          res.end(
+            JSON.stringify({
+              issues: [
+                {
+                  key: 'PROJ-7',
+                  fields: {
+                    summary: 'Импортированная задача',
+                    description: 'Описание из Jira',
+                    issuetype: { name: 'Story' },
+                    status: { name: 'To Do' },
+                  },
+                },
+              ],
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ key: 'PROJ-100' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => jira.listen(0, '127.0.0.1', r));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-jira-'));
+    const saved = { ...process.env };
+    try {
+      const port = (jira.address() as { port: number }).port;
+      process.env.JIRA_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.JIRA_EMAIL = 'agent@example.com';
+      process.env.JIRA_API_TOKEN = 'secret-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'push' },
+        root,
+      )) as {
+        pushed: number;
+      };
+      expect(pushed.pushed).toBe(1);
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'pull' },
+        root,
+      )) as {
+        pulled: number;
+        documents: { path: string; content: string }[];
+      };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('PROJ-7.md');
+      expect(pulled.documents[0]?.content).toContain('Импортированная задача');
+      expect(seen.some((s) => s.method === 'POST' && s.body.includes('PROJ'))).toBe(true);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      jira.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('неизвестный инструмент отклоняется', async () => {
     await expect(client.callTool({ name: 'sa_nope', arguments: {} })).rejects.toThrow();
   });

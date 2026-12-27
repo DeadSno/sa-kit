@@ -818,6 +818,52 @@ export const RULES: RuleDef[] = [
       ];
     },
   },
+  {
+    id: 'SA-STR-025',
+    title: 'Семантический дубликат требования в воркспейсе',
+    defaultSeverity: 'warn',
+    check: ({ doc, index }) => {
+      const ownId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
+      if (!ownId || index.size > 500) return [];
+      const wordsOf = (text: string): Set<string> =>
+        new Set(
+          text
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .filter((w) => w.length >= 3),
+        );
+      const ownWords = wordsOf(
+        `${doc.frontmatter?.title ?? ''} ${doc.segments.map((s) => s.text).join(' ')}`,
+      );
+      if (ownWords.size === 0) return [];
+      const seenDocs = new Set<ParsedDocument>();
+      for (const [otherId, docs] of index) {
+        if (otherId === ownId) continue;
+        for (const other of docs) {
+          if (other === doc || seenDocs.has(other)) continue;
+          seenDocs.add(other);
+          const otherWords = wordsOf(
+            `${other.frontmatter?.title ?? ''} ${other.segments.map((s) => s.text).join(' ')}`,
+          );
+          if (otherWords.size === 0) continue;
+          let inter = 0;
+          for (const w of ownWords) if (otherWords.has(w)) inter++;
+          const union = ownWords.size + otherWords.size - inter;
+          const similarity = union === 0 ? 0 : inter / union;
+          if (similarity >= 0.85 && ownId < otherId) {
+            return [
+              diag(
+                'SA-STR-025',
+                `Возможный дубликат требования ${otherId} (сходство ${(similarity * 100).toFixed(0)}%): сведите в одно или разведите формулировки`,
+                topRange(),
+              ),
+            ];
+          }
+        }
+      }
+      return [];
+    },
+  },
 ];
 
 export {
