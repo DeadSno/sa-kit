@@ -1,7 +1,6 @@
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import fg from 'fast-glob';
 import {
   type CodeAction,
   CodeActionKind,
@@ -159,27 +158,50 @@ export function createLspServer() {
   const scanned = new Map<string, string>();
 
   let configCache: { key: string; cfg: SaKitConfig } | undefined;
+  let lastConfigError = '';
+
+  /** Отпечаток всех зависимостей конфига (главный + extends/packs) — P2-19.4. */
+  function configDepsSignature(): string {
+    try {
+      const loaded = workspaceFor(rootPath);
+      const deps = loaded.getConfigDependencies();
+      return deps
+        .map((p) => {
+          try {
+            const st = statSync(p);
+            return `${p}:${st.mtimeMs}:${st.size}`;
+          } catch {
+            return `${p}:missing`;
+          }
+        })
+        .join('|');
+    } catch (err) {
+      // Ошибку конфига покажет buildConfig; отпечаток всё равно должен меняться при правке.
+      return `error:${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  function reportConfigError(message: string): void {
+    if (message === lastConfigError) return;
+    lastConfigError = message;
+    // P2-30.3: ошибка конфига видна пользователю, а не только в логе.
+    connection.console.error(`SA-Kit LSP: конфиг не загрузился, дефолты (${message})`);
+    void connection.window.showErrorMessage(
+      `SA-Kit LSP: конфиг не загрузился, использованы дефолты: ${message}`,
+    );
+  }
 
   function buildConfig(): SaKitConfig {
-    // P2-3.2: кэш по mtime конфиг-файла и initializationOptions (hover/codeAction не перечитывают диск).
+    // P2-3.2 + P2-19.4: кэш по отпечатку всех файлов конфига (extends/packs)
+    // и initializationOptions — правки родительских конфигов инвалидируют кэш.
     const found = findConfigFile(rootPath);
-    let mtimeMs = 0;
-    if (found) {
-      try {
-        mtimeMs = statSync(found).mtimeMs;
-      } catch {
-        mtimeMs = 0;
-      }
-    }
-    const cacheKey = `${found ?? 'default'}|${mtimeMs}|${JSON.stringify(initOptions)}`;
+    const cacheKey = `${found ?? 'default'}|${configDepsSignature()}|${JSON.stringify(initOptions)}`;
     if (configCache?.key === cacheKey) return structuredClone(configCache.cfg);
     let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
     try {
       cfg = workspaceFor(rootPath).getConfig();
     } catch (err) {
-      connection.console.log(
-        `SA-Kit LSP: конфиг не загрузился, дефолты (${err instanceof Error ? err.message : String(err)})`,
-      );
+      reportConfigError(err instanceof Error ? err.message : String(err));
     }
     const presets =
       initOptions.preset === undefined
@@ -212,27 +234,17 @@ export function createLspServer() {
 
   async function scanWorkspace(): Promise<void> {
     try {
-      const cfg = buildConfig();
-      const files = fg.sync('**/*.md', {
-        cwd: rootPath,
-        ignore: ['node_modules/**', '.git/**', 'dist/**', 'coverage/**', ...cfg.exclude],
-        onlyFiles: true,
-      });
+      buildConfig();
+      // F-01.2 / P2-18.1: входы — через единый WorkspaceContext по config.include,
+      // а не сканом всех **/*.md; пропущенные по размеру файлы озвучиваются.
+      const ctx = workspaceFor(rootPath);
+      const inputs = ctx.listInputs();
       scanned.clear();
-      const MAX_FILES = 5000;
-      if (files.length > MAX_FILES) {
+      for (const input of inputs) scanned.set(input.path, input.source);
+      if (ctx.lastSkippedLarge.length > 0) {
         connection.console.log(
-          `SA-Kit LSP: воркспейс обрезан до ${MAX_FILES} файлов из ${files.length} — индекс неполный`,
+          `SA-Kit LSP: пропущено файлов >512 КБ (${ctx.lastSkippedLarge.length}): ${ctx.lastSkippedLarge.map((f) => f.path).join(', ')}`,
         );
-      }
-      for (const rel of files.slice(0, MAX_FILES)) {
-        try {
-          const abs = join(rootPath, rel);
-          if (statSync(abs).size > 512_000) continue;
-          scanned.set(rel.replaceAll('\\', '/'), readFileSync(abs, 'utf8'));
-        } catch {
-          // недоступный файл пропускаем
-        }
       }
     } catch (err) {
       connection.console.log(`SA-Kit LSP: скан воркспейса не удался (${String(err)})`);
@@ -263,18 +275,42 @@ export function createLspServer() {
 
   let lastValidateSig: string | undefined;
   let hoverIndexCache: { key: string; index: ReturnType<typeof buildRequirementIndex> } | undefined;
+  let codeLensCache:
+    | { key: string; report: Awaited<ReturnType<typeof traceRequirements>> }
+    | undefined;
+  /** Кэш индекса/деклараций для symbol/completion по сигнатуре входов (P2-18.3). */
+  let navCache:
+    | {
+        key: string;
+        inputs: LspInput[];
+        index: ReturnType<typeof buildRequirementIndex>;
+        decls: Map<string, Location | undefined>;
+      }
+    | undefined;
+
+  function getNavCache(): NonNullable<typeof navCache> {
+    const inputs = allInputs();
+    const cfg = buildConfig();
+    const key = `${inputsSignature(inputs)}|${configSignature()}`;
+    if (navCache?.key !== key) {
+      navCache = {
+        key,
+        inputs,
+        index: buildRequirementIndex(inputs, cfg),
+        decls: new Map(),
+      };
+    }
+    return navCache;
+  }
+
+  function declarationOf(cache: NonNullable<typeof navCache>, id: string): Location | undefined {
+    if (!cache.decls.has(id)) cache.decls.set(id, findDeclarationLocations(cache.inputs, id)[0]);
+    return cache.decls.get(id);
+  }
 
   function configSignature(): string {
     const found = findConfigFile(rootPath);
-    let mtimeMs = 0;
-    if (found) {
-      try {
-        mtimeMs = statSync(found).mtimeMs;
-      } catch {
-        mtimeMs = 0;
-      }
-    }
-    return `${found ?? 'default'}|${mtimeMs}|${JSON.stringify(initOptions)}`;
+    return `${found ?? 'default'}|${configDepsSignature()}|${JSON.stringify(initOptions)}`;
   }
 
   function validateAll(): void {
@@ -331,6 +367,9 @@ export function createLspServer() {
   connection.onDidChangeWatchedFiles(async () => {
     lastValidateSig = undefined;
     hoverIndexCache = undefined;
+    // P2-18.2: правки кода/тестов (watched files) сбрасывают и кэш покрытия.
+    codeLensCache = undefined;
+    navCache = undefined;
     await scanWorkspace();
     validateAll();
   });
@@ -625,17 +664,17 @@ export function createLspServer() {
 
   connection.onWorkspaceSymbol((params): SymbolInformation[] | null => {
     const query = (params.query ?? '').toLowerCase();
-    const inputs = allInputs();
-    const index = buildRequirementIndex(inputs, buildConfig());
+    const cache = getNavCache();
     const out: SymbolInformation[] = [];
-    for (const info of index.values()) {
+    for (const info of cache.index.values()) {
       if (
         query &&
         !info.id.toLowerCase().includes(query) &&
         !(info.title ?? '').toLowerCase().includes(query)
       )
         continue;
-      const decl = findDeclarationLocations(inputs, info.id)[0];
+      // Декларации берутся из предвычисленного индекса/кэша, без полного скана на запрос.
+      const decl = declarationOf(cache, info.id);
       if (!decl) continue;
       out.push({
         name: info.id,
@@ -649,9 +688,8 @@ export function createLspServer() {
   });
 
   connection.onCompletion((): CompletionItem[] | null => {
-    const inputs = allInputs();
-    const index = buildRequirementIndex(inputs, buildConfig());
-    const items: CompletionItem[] = [...index.values()]
+    const cache = getNavCache();
+    const items: CompletionItem[] = [...cache.index.values()]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((info) => ({
         label: info.id,
@@ -661,9 +699,6 @@ export function createLspServer() {
     return items.length > 0 ? items : null;
   });
 
-  let codeLensCache:
-    | { key: string; report: Awaited<ReturnType<typeof traceRequirements>> }
-    | undefined;
   connection.onCodeLens(async (params): Promise<CodeLens[] | null> => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;

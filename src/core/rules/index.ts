@@ -11,6 +11,7 @@ import {
   TYPE_PREFIX,
 } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
+import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type {
   Diagnostic,
   HeadingRef,
@@ -970,6 +971,49 @@ export const RULES: RuleDef[] = [
     },
   },
   {
+    // F-21: EARS-шаблоны (WHEN/IF…THEN, WHILE, WHERE, ubiquitous). Включается
+    // только явной настройкой ears.enabled, чтобы не ломать существующие корпуса.
+    id: 'SA-STR-026',
+    title: 'EARS: нормативное предложение вне шаблона EARS (только при ears.enabled)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.ears?.enabled) return [];
+      const modalRe =
+        /(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|обязан[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const earsRe =
+        /^(?:когда|если|пока|там\s*,?\s*где|где|в\s+случае|при|when|while|if|where|whenever|as\s+soon\s+as)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,400}?(?<![A-Za-zА-Яа-яЁё])(систем[аыуе]?|system|сервис|service|приложение|application)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,120}?(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const ubiquitousRe =
+        /^(?:система|сервис|приложение|the\s+system|the\s+service|the\s+application)(?![A-Za-zА-Яа-яЁё])[\s\S]{0,80}?(?<![A-Za-zА-Яа-яЁё])(долж[а-я]*|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = segment.text;
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim();
+          const lead = raw.length - raw.trimStart().length;
+          if (trimmed && modalRe.test(trimmed)) {
+            const isEars = earsRe.test(trimmed) || ubiquitousRe.test(trimmed);
+            if (!isEars) {
+              out.push(
+                diag(
+                  'SA-STR-026',
+                  `Нормативное предложение вне шаблона EARS: используйте «Когда/Если … система должна …», «Пока …», «Там, где …» или безусловное «Система должна …»: «${trimmed.slice(0, 60)}»`,
+                  locateInSegment(segment, s.index + lead, trimmed.length),
+                ),
+              );
+            }
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      return out;
+    },
+  },
+  {
     id: 'SA-STR-024',
     title: 'AC без TC: требование не покрыто тестами (только с трассировкой)',
     defaultSeverity: 'warn',
@@ -1086,8 +1130,19 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
 }
 
 export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
-  const disabled = new Set(ctx.doc.frontmatter?.lint?.disable ?? []);
-  const out: Diagnostic[] = [];
+  const disableList = ctx.doc.frontmatter?.lint?.disable ?? [];
+  const knownIds = new Set<string>([
+    ...RULES.map((r) => r.id),
+    ...SEMANTIC_RULES.map((r) => r.id),
+    ...ctx.config.customRules.map((r) => r.id),
+  ]);
+  // Неизвестный ID в per-document lint.disable — ошибка файла, а не молчаливый
+  // игнор (P2-19.2): опечатка в disable иначе создаёт иллюзию отключённого правила.
+  const unknownDisable = disableList.filter((id) => !knownIds.has(id));
+  const disabled = new Set(disableList.filter((id) => knownIds.has(id)));
+  const out: Diagnostic[] = unknownDisable.map((id) =>
+    diag('SA-STR-013', `Неизвестный ID правила в lint.disable: ${id}`, topRange()),
+  );
   for (const rule of RULES) {
     if (disabled.has(rule.id)) continue;
     if (

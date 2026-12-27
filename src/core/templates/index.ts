@@ -1,4 +1,4 @@
-export const TARGET_TEMPLATE_TYPES = ['speckit', 'openspec', 'gost'] as const;
+export const TARGET_TEMPLATE_TYPES = ['speckit', 'openspec', 'gost', 'ears'] as const;
 export type TargetTemplateType = (typeof TARGET_TEMPLATE_TYPES)[number];
 
 export function isTargetTemplateType(v: string): v is TargetTemplateType {
@@ -55,6 +55,31 @@ As a [роль], I want [действие], so that [ценность].
 
 - **WHEN** [условие]
 - **THEN** [ожидаемый результат]
+`,
+  ears: `---
+id: FR-01
+type: prd
+title: Название требования
+status: draft
+---
+
+# FR-01 — Название требования (EARS)
+
+## Формулировка
+
+- Когда [событие или условие], система должна [наблюдаемое поведение].
+- Если [нежелательная ситуация], тогда система должна [реакция на ошибку].
+- Пока [длящееся состояние], система должна [поведение].
+- Там, где [область применимости], система должна [поведение].
+- Система должна [безусловное поведение].
+
+## Критерии приёмки
+
+- AC1: Когда пользователь выполняет действие, система отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Если введены недопустимые данные, тогда система показывает сообщение об ошибке.
 `,
   gost: `---
 id: FR-01

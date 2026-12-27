@@ -1,0 +1,23 @@
+{
+  "current_version": "1.0",
+  "versions": {
+    "1.0": {
+      "needs": {
+        "REQ-A": {
+          "id": "REQ-A",
+          "title": "Вход по паролю",
+          "description": "Система должна проверять пароль за 2 секунды.",
+          "type": "requirement",
+          "status": "approved"
+        },
+        "US-10": {
+          "id": "US-10",
+          "title": "Отчёт",
+          "description": "Как пользователь, я хочу видеть отчёт, чтобы планировать работу.",
+          "type": "story",
+          "links": ["REQ-A"]
+        }
+      }
+    }
+  }
+}

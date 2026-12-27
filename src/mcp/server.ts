@@ -203,7 +203,7 @@ export function createServer(deps: McpDeps = {}): McpServer {
       description: 'Получить шаблон требования (читает, ничего не пишет)',
       inputSchema: z.object({
         type: z.enum(['user-story', 'use-case', 'prd']).optional(),
-        target: z.enum(['speckit', 'openspec', 'gost']).optional(),
+        target: z.enum(['speckit', 'openspec', 'gost', 'ears']).optional(),
       }),
     },
     async (args) => runTool('sa_init_template', args, root),
@@ -261,12 +261,17 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
     const { startHttpServer } = await import('./http.js');
     const port = Number(process.env.SA_KIT_MCP_PORT ?? '3000');
     const host = process.env.SA_KIT_MCP_HOST ?? '127.0.0.1';
+    const allowedHosts = (process.env.SA_KIT_MCP_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean);
     let running: Awaited<ReturnType<typeof startHttpServer>>;
     try {
       running = await startHttpServer({
         port,
         host,
         token: process.env.SA_KIT_MCP_TOKEN,
+        allowedHosts,
       });
     } catch (err) {
       console.error(

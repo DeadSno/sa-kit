@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { listRuleDefinitions } from '../rules/index.js';
+import { SEMANTIC_RULES } from '../semantic/prompts.js';
 
 export const RuleSeverityOverride = z.enum(['error', 'warn', 'info', 'off']);
 export type RuleSeverityOverride = z.infer<typeof RuleSeverityOverride>;
@@ -9,7 +11,7 @@ export const SemanticMode = z.enum(['off', 'host', 'direct', 'agent']);
 export type SemanticMode = z.infer<typeof SemanticMode>;
 
 /** Декларативное кастомное правило (rule-пак): без кода, только regex/заголовок. */
-export const CustomRuleSchema = z.object({
+export const CustomRuleSchema = z.strictObject({
   id: z.string().regex(/^SA-CUS-\d{3}$/, 'ID кастомного правила: SA-CUS-NNN'),
   title: z.string().min(1),
   kind: z.enum(['pattern', 'required-heading']).default('pattern'),
@@ -20,7 +22,7 @@ export const CustomRuleSchema = z.object({
 });
 export type CustomRuleConfig = z.infer<typeof CustomRuleSchema>;
 
-export const PackFileSchema = z.object({
+export const PackFileSchema = z.strictObject({
   name: z.string().optional(),
   rules: z.array(CustomRuleSchema),
 });
@@ -68,9 +70,14 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
   }
 }
 
-export function loadPacksIntoConfig(config: SaKitConfig, baseDir: string): SaKitConfig {
+export function loadPacksIntoConfig(
+  config: SaKitConfig,
+  baseDir: string,
+  deps?: string[],
+): SaKitConfig {
   for (const rel of config.packs) {
     const abs = resolve(baseDir, rel);
+    deps?.push(abs);
     let raw: unknown;
     try {
       raw = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
@@ -140,13 +147,47 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function resolveExtends(raw: unknown, baseDir: string, seen: Set<string>): unknown {
-  if (!isPlainObject(raw) || !Array.isArray(raw.extends)) return raw;
+/**
+ * Перебазирование относительных путей родителя (P2-19.1): packs/include/exclude
+ * из extends-конфига должны резолвиться от каталога родителя, а не от корня.
+ * Результат — путь относительно каталога конфига-потомка (сохраняет относительную
+ * форму, когда родитель рядом, и корректен для вложенных каталогов).
+ */
+function rebaseConfigPaths(value: unknown, fromDir: string, baseDir: string): unknown {
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, unknown> = { ...value };
+  for (const key of ['packs', 'include', 'exclude'] as const) {
+    const arr = out[key];
+    if (!Array.isArray(arr)) continue;
+    out[key] = arr.map((entry) => {
+      if (typeof entry !== 'string') return entry;
+      const negated = entry.startsWith('!');
+      const body = negated ? entry.slice(1) : entry;
+      if (isAbsolute(body)) return entry;
+      const abs = resolve(fromDir, body);
+      const rel = relative(baseDir, abs).replaceAll('\\', '/') || '.';
+      return `${negated ? '!' : ''}${rel}`;
+    });
+  }
+  return out;
+}
+
+function resolveExtends(
+  raw: unknown,
+  baseDir: string,
+  stack: Set<string>,
+  deps?: string[],
+  rootDir?: string,
+): unknown {
+  if (!isPlainObject(raw)) return raw;
+  if (!Array.isArray(raw.extends)) {
+    // Файл без extends: свои пути всё равно перебазируем относительно корневого конфига.
+    return rebaseConfigPaths(raw, baseDir, rootDir ?? baseDir);
+  }
   let merged: unknown = {};
   for (const rel of raw.extends.filter((e): e is string => typeof e === 'string')) {
     const abs = resolve(baseDir, rel);
-    if (seen.has(abs)) throw new Error(`Цикл extends в конфиге: ${abs}`);
-    seen.add(abs);
+    if (stack.has(abs)) throw new Error(`Цикл extends в конфиге: ${abs}`);
     let parentRaw: unknown;
     try {
       parentRaw = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
@@ -155,14 +196,24 @@ function resolveExtends(raw: unknown, baseDir: string, seen: Set<string>): unkno
         `Не читается extends-конфиг ${abs}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const resolvedParent = resolveExtends(parentRaw, dirname(abs), seen);
+    // Стек пути, а не глобальное множество (P2-19.1): ромб A→B,C; B,C→D — не цикл,
+    // D законно посещается дважды по разным веткам.
+    if (deps && !deps.includes(abs)) deps.push(abs);
+    stack.add(abs);
+    let resolvedParent: unknown;
+    try {
+      resolvedParent = resolveExtends(parentRaw, dirname(abs), stack, deps, rootDir);
+    } finally {
+      stack.delete(abs);
+    }
     merged = mergeRawConfig(merged, resolvedParent);
   }
   const { extends: _ignored, ...rest } = raw;
-  return mergeRawConfig(merged, rest);
+  // Свои пути — один раз относительно каталога корневого конфига (P2-19.1).
+  return mergeRawConfig(merged, rebaseConfigPaths(rest, baseDir, rootDir ?? baseDir));
 }
 
-export const SaKitConfigSchema = z.object({
+export const SaKitConfigSchema = z.strictObject({
   include: z
     .array(z.string())
     .default(['spec/**/*.md', 'requirements/**/*.md', 'docs/requirements/**/*.md']),
@@ -170,7 +221,7 @@ export const SaKitConfigSchema = z.object({
     .array(z.string())
     .default(['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**']),
   dictionaries: z
-    .object({
+    .strictObject({
       languages: z.array(z.enum(['ru', 'en', 'de', 'fr'])).default(['ru', 'en']),
       extra: z.array(z.string()).default([]),
       allow: z.array(z.string()).default([]),
@@ -183,14 +234,14 @@ export const SaKitConfigSchema = z.object({
       stemmed: true,
     })),
   ids: z
-    .object({
+    .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),
       pathConvention: z.boolean().default(false),
     })
     .default(() => ({ patterns: {}, pathConvention: false })),
   rules: z.record(z.string(), RuleSeverityOverride).default({}),
   thresholds: z
-    .object({
+    .strictObject({
       failUnder: z.number().int().min(0).max(100).default(70),
       dedupMaxDocs: z.number().int().positive().default(500),
     })
@@ -201,8 +252,11 @@ export const SaKitConfigSchema = z.object({
     .array(z.string().min(1))
     .min(1)
     .default(['draft', 'in-review', 'approved', 'deprecated', 'superseded']),
+  // F-21: EARS-режим (правило SA-STR-026) включается только явно — существующие
+  // корпуса не ломаются; шаблон доступен через init --target ears.
+  ears: z.strictObject({ enabled: z.boolean().default(false) }).default(() => ({ enabled: false })),
   semantic: z
-    .object({
+    .strictObject({
       mode: SemanticMode.default('off'),
       provider: z.enum(['openai-compatible', 'anthropic']).default('openai-compatible'),
       baseUrl: z.string().optional(),
@@ -211,6 +265,10 @@ export const SaKitConfigSchema = z.object({
       command: z.string().optional(),
       args: z.array(z.string()).default([]),
       timeoutMs: z.number().int().positive().default(60000),
+      // P2-14.1: ограниченный параллелизм семантических файлов и общий бюджет.
+      concurrency: z.number().int().positive().max(32).default(1),
+      budgetMs: z.number().int().positive().optional(),
+      maxCalls: z.number().int().positive().optional(),
     })
     .default(() => ({
       mode: 'off' as const,
@@ -218,16 +276,17 @@ export const SaKitConfigSchema = z.object({
       apiKeyEnv: 'SA_KIT_LLM_API_KEY',
       args: [],
       timeoutMs: 60000,
+      concurrency: 1,
     })),
   privacy: z.enum(['local-only', 'standard']).default('local-only'),
   cache: z
-    .object({
+    .strictObject({
       enabled: z.boolean().default(true),
       dir: z.string().default('.sa-kit/cache'),
     })
     .default(() => ({ enabled: true, dir: '.sa-kit/cache' })),
   collections: z
-    .object({ enabled: z.boolean().default(false) })
+    .strictObject({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
   customRules: z.array(CustomRuleSchema).default([]),
@@ -329,6 +388,30 @@ export function findConfigFile(startDir: string): string | null {
   }
 }
 
+/**
+ * P1-31: токены ID в тексте, графе, трейсере и навигации ищутся встроенным
+ * ID_TOKEN_REGEX (US|UC|FR|NFR|TC). Кастомный префикс в ids.patterns создавал бы
+ * молча невидимые ссылки/покрытие, поэтому такие паттерны — ошибка конфига.
+ */
+export function assertBuiltinIdPattern(type: string, raw: string, sourcePath: string): void {
+  let body = raw;
+  if (body.startsWith('^')) body = body.slice(1);
+  if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
+  let re: RegExp;
+  try {
+    re = new RegExp(`^(?:${body})$`);
+  } catch {
+    return; // некорректную регулярку поймает проверка компиляции выше
+  }
+  const probes = ['REQ-001', 'ABC-01', 'CUSTOM-1', 'X-001', 'ZZ-123', '123', 'REQ_1'];
+  const foreign = probes.find((p) => re.test(p));
+  if (foreign) {
+    throw new Error(
+      `Invalid config ${sourcePath}: ids.patterns["${type}"] допускает кастомный префикс (например, ${foreign}); поддерживаются только встроенные префиксы US|UC|FR|NFR|TC — иначе ссылки, граф, трейсер и навигация не увидят такие ID`,
+    );
+  }
+}
+
 export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
   const result = SaKitConfigSchema.safeParse(raw);
   if (!result.success) {
@@ -338,6 +421,8 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
     throw new Error(`Invalid config ${sourcePath}:\n${issues}`);
   }
   for (const [type, pattern] of Object.entries(result.data.ids.patterns)) {
+    // P2-19.3: тот же ReDoS-гард, что и для кастомных правил, а не только компиляция.
+    assertSafePattern(pattern, `ids.patterns["${type}"]`, sourcePath);
     try {
       new RegExp(pattern);
     } catch (err) {
@@ -345,6 +430,19 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
         `Invalid config ${sourcePath}: ids.patterns["${type}"] — некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
       );
     }
+    assertBuiltinIdPattern(type, pattern, sourcePath);
+  }
+  // Неизвестные ID правил в rules-override — ошибка конфига (P2-19.2).
+  const knownRuleIds = new Set([
+    ...listRuleDefinitions().map((r) => r.id),
+    ...SEMANTIC_RULES.map((r) => r.id),
+    ...result.data.customRules.map((r) => r.id),
+  ]);
+  const unknownRules = Object.keys(result.data.rules).filter((id) => !knownRuleIds.has(id));
+  if (unknownRules.length > 0) {
+    throw new Error(
+      `Invalid config ${sourcePath}:\n  rules: неизвестные ID правил: ${unknownRules.join(', ')}`,
+    );
   }
   return result.data;
 }
@@ -352,13 +450,24 @@ export function parseConfig(raw: unknown, sourcePath: string): SaKitConfig {
 export function loadConfig(
   cwd: string,
   explicitPath?: string,
-): { config: SaKitConfig; path: string | null; detectedPresets: SaKitPreset[] } {
+): {
+  config: SaKitConfig;
+  path: string | null;
+  detectedPresets: SaKitPreset[];
+  /** Все прочитанные файлы конфига (главный + extends + паки) для инвалидации кэшей (P2-19.4). */
+  dependencies: string[];
+} {
   const path = explicitPath ?? findConfigFile(cwd);
   if (!path) {
     const detectedPresets = detectPresets(cwd);
     const base = structuredClone(DEFAULT_CONFIG);
     base.presets = [...detectedPresets];
-    return { config: applyEnvOverrides(withPresets(base)), path: null, detectedPresets };
+    return {
+      config: applyEnvOverrides(withPresets(base)),
+      path: null,
+      detectedPresets,
+      dependencies: [],
+    };
   }
   let raw: unknown;
   try {
@@ -368,24 +477,57 @@ export function loadConfig(
       `Cannot read config ${path}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  const parsed = parseConfig(resolveExtends(raw, dirname(path), new Set([resolve(path)])), path);
+  const dependencies: string[] = [resolve(path)];
+  const parsed = parseConfig(
+    resolveExtends(raw, dirname(path), new Set([resolve(path)]), dependencies, dirname(path)),
+    path,
+  );
   validateCustomRules(parsed.customRules, path);
-  const withPacks = loadPacksIntoConfig(parsed, dirname(path));
+  const withPacks = loadPacksIntoConfig(parsed, dirname(path), dependencies);
+  // ID правил из паков тоже допустимы в rules-override (P2-19.2).
+  const allRuleIds = new Set([
+    ...listRuleDefinitions().map((r) => r.id),
+    ...SEMANTIC_RULES.map((r) => r.id),
+    ...withPacks.customRules.map((r) => r.id),
+  ]);
+  const unknownAfterPacks = Object.keys(withPacks.rules).filter((id) => !allRuleIds.has(id));
+  if (unknownAfterPacks.length > 0) {
+    throw new Error(
+      `Invalid config ${path}:\n  rules: неизвестные ID правил: ${unknownAfterPacks.join(', ')}`,
+    );
+  }
   const detectedPresets = parsed.presets.length === 0 ? detectPresets(dirname(path)) : [];
   if (detectedPresets.length > 0) withPacks.presets = [...detectedPresets];
-  return { config: applyEnvOverrides(withPresets(withPacks)), path, detectedPresets };
+  return {
+    config: applyEnvOverrides(withPresets(withPacks)),
+    path,
+    detectedPresets,
+    dependencies,
+  };
 }
 
 export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {
   const next: SaKitConfig = structuredClone(config);
   const mode = process.env.SA_KIT_SEMANTIC_MODE;
-  if (mode && SemanticMode.safeParse(mode).success) {
+  if (mode) {
+    // Некорректный env-режим — явная ошибка, а не молчаливый откат к off (P2-27).
+    if (!SemanticMode.safeParse(mode).success) {
+      throw new Error(
+        `Некорректный SA_KIT_SEMANTIC_MODE="${mode}": ожидается один из off, host, direct, agent`,
+      );
+    }
     next.semantic.mode = mode as SemanticMode;
   }
   if (process.env.SA_KIT_LLM_MODEL) next.semantic.model = process.env.SA_KIT_LLM_MODEL;
   if (process.env.SA_KIT_LLM_BASE_URL) next.semantic.baseUrl = process.env.SA_KIT_LLM_BASE_URL;
-  if (process.env.SA_KIT_PRIVACY === 'local-only' || process.env.SA_KIT_PRIVACY === 'standard') {
-    next.privacy = process.env.SA_KIT_PRIVACY;
+  const privacy = process.env.SA_KIT_PRIVACY;
+  if (privacy) {
+    if (privacy !== 'local-only' && privacy !== 'standard') {
+      throw new Error(
+        `Некорректный SA_KIT_PRIVACY="${privacy}": ожидается local-only или standard`,
+      );
+    }
+    next.privacy = privacy;
   }
   return next;
 }

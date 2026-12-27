@@ -6,6 +6,7 @@ export * from './fixer/index.js';
 export * from './generate/index.js';
 export * from './graph/index.js';
 export * from './ids/index.js';
+export * from './importer/index.js';
 export * from './incremental/index.js';
 export * from './navigation/index.js';
 export * from './openapi/index.js';

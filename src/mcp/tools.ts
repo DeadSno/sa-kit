@@ -1,17 +1,10 @@
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import fg from 'fast-glob';
 import {
   applyBaseline,
+  atomicWriteTextFileSync,
   BATCH_FINDINGS_JSON_SCHEMA,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
@@ -128,22 +121,6 @@ function assertDocHash(source: string, expected: unknown, path: string): void {
     throw new Error(
       `docHash не совпадает для ${path}: документ изменился после plan/semantic_start, повторите операцию`,
     );
-  }
-}
-
-/** Атомарная запись файла через временный файл и rename (P1-23). */
-function atomicWriteFileSync(abs: string, source: string): void {
-  const tmp = `${abs}.tmp-${process.pid}-${Date.now()}`;
-  try {
-    writeFileSync(tmp, source, 'utf8');
-    renameSync(tmp, abs);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // временный файл уже отсутствует
-    }
-    throw err;
   }
 }
 
@@ -371,7 +348,7 @@ export async function callTool(
       const onlyRule = typeof args.onlyRule === 'string' ? args.onlyRule : undefined;
       const workspace = workspaceInputs(root, doc);
       const [result] = planFixes([doc], config, { onlyRule, workspaceInputs: workspace });
-      if (result?.changed) atomicWriteFileSync(abs, result.source);
+      if (result?.changed) atomicWriteTextFileSync(abs, result.source);
       return {
         path: doc.path,
         changed: result?.changed ?? false,
@@ -619,7 +596,7 @@ export async function callTool(
       const target = typeof args.target === 'string' ? args.target : undefined;
       if (target !== undefined) {
         if (!isTargetTemplateType(target)) {
-          throw new Error(`Неизвестный target "${target}": ожидается speckit|openspec|gost`);
+          throw new Error(`Неизвестный target "${target}": ожидается speckit|openspec|gost|ears`);
         }
         return { target, template: TARGET_TEMPLATES[target] };
       }

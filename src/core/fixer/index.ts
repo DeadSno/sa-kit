@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { SaKitConfig } from '../config/index.js';
 import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
@@ -5,6 +8,25 @@ import { parseDocument, splitCollection } from '../parser/index.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
+
+/**
+ * Атомарная запись текста: tmp-файл в том же каталоге + rename (P2-33).
+ * При ошибке временный файл убирается, исходный не усекается.
+ */
+export function atomicWriteTextFileSync(path: string, content: string): void {
+  const tmp = join(dirname(path), `.tmp-${process.pid}-${randomUUID()}`);
+  try {
+    writeFileSync(tmp, content, 'utf8');
+    renameSync(tmp, path);
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // временный файл уже отсутствует
+    }
+    throw err;
+  }
+}
 
 export interface FixResult {
   path: string;

@@ -1,0 +1,7 @@
+active: true
+derived: false
+header: Журнал входов
+uid: REQ-002
+type: requirement
+text: |
+  Журнал входов должен храниться 30 дней.

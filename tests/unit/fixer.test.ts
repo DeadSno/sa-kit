@@ -1,5 +1,9 @@
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   applySemanticReplacements,
+  atomicWriteTextFileSync,
   minimalTextEdit,
   planFixes,
   planQuickFixForDiagnostic,
@@ -20,6 +24,20 @@ type: user-story
 
 Как пользователь, я хочу входить, чтобы видеть заказы.
 `;
+
+describe('atomicWriteTextFileSync (P2-33)', () => {
+  it('перезаписывает атомарно и не оставляет tmp при успехе и ошибке', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-atomic-'));
+    const target = join(dir, 'a.md');
+    writeFileSync(target, 'старое содержимое', 'utf8');
+    atomicWriteTextFileSync(target, 'новое содержимое');
+    expect(readFileSync(target, 'utf8')).toBe('новое содержимое');
+    expect(readdirSync(dir)).toEqual(['a.md']);
+    expect(() => atomicWriteTextFileSync(join(dir, 'нет-такого', 'b.md'), 'x')).toThrow();
+    expect(readdirSync(dir)).toEqual(['a.md']);
+    expect(readFileSync(target, 'utf8')).toBe('новое содержимое');
+  });
+});
 
 describe('minimalTextEdit (F-07.5)', () => {
   const apply = (oldText: string, e: ReturnType<typeof minimalTextEdit>): string => {

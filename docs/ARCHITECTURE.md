@@ -4,7 +4,8 @@
 
 Линтер требований: детерминированная структурная проверка (без LLM) + семантика через
 порт `SemanticProvider` (хост-модель по MCP / прямой API / CLI-агент) + трассировка по ID.
-Один пакет: `src/core` (чистая логика, без IO-форматов), `src/cli`, `src/mcp` — тонкие адаптеры.
+Один пакет: `src/core` (чистая логика, без IO-форматов), `src/cli`, `src/mcp`, `src/lsp` — тонкие
+адаптеры; расширение VS Code (`vscode-extension/`) использует ядро in-process.
 
 ## Решения
 
@@ -27,21 +28,37 @@ ID правил не переиспользуются.
 
 ## Модули core
 
-`parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы и сплит коллекций по `### FR-01`) · `ids` (паттерны, индекс с heading-ID, ссылки) · `rules` (встроенные + декларативные кастомные из конфига/паков)
-(реестр + словари `src/core/rules/dictionaries.ts`) · `validator` (structural runner, scoring) ·
-`semantic` (порт + openai-compatible/anthropic fetch-адаптеры + agent-cli сабпроцесс + кэш) ·
-`tracer` · `reporter` (text/json/sarif) · `config` · `prompts` (версионированные промпт-паки).
+`parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы, сплит коллекций по `### FR-01`,
+AsciiDoc-заголовки) · `ids` (паттерны только со встроенными префиксами US|UC|FR|NFR|TC, индекс с
+heading-ID, ссылки) · `rules` (правила SA-STR-001…025: встроенные + декларативные кастомные
+`SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr в `src/core/rules/dictionaries.ts`) ·
+`validator` (structural runner, `runStructural`, метрики качества, `rebuildReport`/`mergeDiagnostics`) ·
+`semantic` (порт `SemanticProvider`: openai-compatible/anthropic fetch-адаптеры, agent-cli
+сабпроцесс, кэш, egress-контур `assertEgressAllowed`/`fetchJsonGuarded`, промпты
+`src/core/semantic/prompts.ts`, `reviewWithHostModel`) · `fixer` (planFixes, quick-fix, атомарная
+запись, semantic replacements) · `baseline` · `incremental` · `cache` (FileCache TTL/LRU) ·
+`tracer` (код + JUnit XML: CDATA, message, сущности, лимит) · `navigation` (индекс, definition,
+references, hover, rename, document links) · `reporter` (text/json/sarif/html/badge/csv, локаль
+ru|en) · `config` (Zod strict-схема, extends с перебазированием путей, паки, env-оверрайды) ·
+`workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с озвучиванием, кэш конфига по
+зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira) ·
+`openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json) · `templates` (+пресеты
+zooticket/speckit/openspec/gost) · `types`.
 
 ## MCP
 
-Фабрика `createServer(deps)` без side effects при импорте; отдельный bin `sa-kit-mcp`.
-Инструменты: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`,
-`sa_semantic_start_batch`, `sa_semantic_submit_batch`, `sa_list_rules`,
-`sa_trace_requirements`, `sa_init_template`. Prompts: `review-requirement`.
-Resources: `sa-kit://rules`, `sa-kit://templates/{type}`, `sa-kit://config/schema`.
-Read-only, пути ограничены корнем воркспейса, логи только в stderr.
-Транспорт — официальный SDK v2 (`@modelcontextprotocol/server`, `src/mcp/server.ts`):
-регистрация tools/prompts/resources с Zod-схемами; чистая логика — в `src/mcp/tools.ts`.
+Фабрика `createServer(deps)` без side effects при импорте; отдельный bin `sa-kit-mcp` (stdio по
+умолчанию, `--http` — Streamable HTTP с токеном и Host-allowlist). Инструменты:
+`sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`,
+`sa_semantic_submit_batch`, `sa_list_rules`, `sa_trace_requirements` (читающие);
+`sa_plan_fixes` (читает, возвращает план), `sa_apply_fix` (пишет файл — атомарно, с проверкой
+`docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ: Jira/YouTrack
+push/pull/bidirectional через egress-контур), `sa_init_template` (читает шаблоны).
+Prompts: `review-requirement`. Resources: `sa-kit://rules`, `sa-kit://templates/{type}`,
+`sa-kit://config/schema`. Пути инструментов ограничены корнем воркспейса (confinement + symlink),
+логи только в stderr. Транспорт — официальный SDK v2 (`@modelcontextprotocol/server`,
+`src/mcp/server.ts`): регистрация tools/prompts/resources с Zod-схемами; чистая логика — в
+`src/mcp/tools.ts`.
 
 ## Приватность
 

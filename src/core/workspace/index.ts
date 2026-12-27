@@ -13,7 +13,7 @@ export interface WorkspaceDocInput {
   source: string;
 }
 
-const MAX_DOC_BYTES = 512_000;
+export const MAX_DOC_BYTES = 512_000;
 
 function realRootOf(root: string): string {
   try {
@@ -29,9 +29,19 @@ function realRootOf(root: string): string {
  */
 export class WorkspaceContext {
   readonly rootDir: string;
-  private configCache: { path: string; mtimeMs: number; config: SaKitConfig } | undefined;
+  private configCache:
+    | {
+        path: string;
+        mainStat: string;
+        signature: string;
+        dependencies: string[];
+        config: SaKitConfig;
+      }
+    | undefined;
   private indexCache: { signature: string; index: WorkspaceIndex } | undefined;
   private statCache = new Map<string, { mtimeMs: number; size: number }>();
+  /** Файлы, пропущенные последним вызовом listInputs из-за лимита размера (P2-18.5). */
+  lastSkippedLarge: { path: string; size: number }[] = [];
 
   constructor(
     rootDir: string,
@@ -40,21 +50,56 @@ export class WorkspaceContext {
     this.rootDir = realRootOf(rootDir);
   }
 
+  /** Список файлов, от которых зависит конфиг (главный + extends + паки) — P2-19.4. */
+  getConfigDependencies(): string[] {
+    if (this.configCache?.dependencies) return [...this.configCache.dependencies];
+    this.getConfig();
+    return [...(this.configCache?.dependencies ?? [])];
+  }
+
+  /** Отпечаток всех файлов конфига (extends/packs): mtime+size каждого (P2-19.4). */
+  private configDepsSignature(deps: string[]): string {
+    return deps
+      .map((p) => {
+        try {
+          const st = statSync(p);
+          return `${p}:${st.mtimeMs}:${st.size}`;
+        } catch {
+          return `${p}:missing`;
+        }
+      })
+      .join('|');
+  }
+
   getConfig(): SaKitConfig {
     const found = this.explicitConfigPath ?? findConfigFile(this.rootDir);
     if (!found) return loadConfig(this.rootDir, this.explicitConfigPath).config;
-    let mtimeMs = 0;
+    // Быстрая проверка главного файла без чтения остальных; при любом изменении
+    // перечитываем и сверяем все зависимости (extends/packs) — P2-19.4.
+    let mainStat = 'missing';
     try {
-      mtimeMs = statSync(found).mtimeMs;
+      const st = statSync(found);
+      mainStat = `${st.mtimeMs}:${st.size}`;
     } catch {
-      mtimeMs = 0;
+      mainStat = 'missing';
     }
-    if (this.configCache?.path === found && this.configCache.mtimeMs === mtimeMs) {
-      return structuredClone(this.configCache.config);
+    const cached = this.configCache;
+    if (cached?.path === found && cached.mainStat === mainStat) {
+      // Главный файл не менялся; но зависимости могли — сверяем и их.
+      if (this.configDepsSignature(cached.dependencies) === cached.signature) {
+        return structuredClone(cached.config);
+      }
     }
-    const loaded = loadConfig(this.rootDir, this.explicitConfigPath).config;
-    this.configCache = { path: found, mtimeMs, config: structuredClone(loaded) };
-    return loaded;
+    const loaded = loadConfig(this.rootDir, this.explicitConfigPath);
+    const signature = this.configDepsSignature(loaded.dependencies);
+    this.configCache = {
+      path: found,
+      mainStat,
+      signature,
+      dependencies: loaded.dependencies,
+      config: structuredClone(loaded.config),
+    };
+    return loaded.config;
   }
 
   /**
@@ -111,17 +156,24 @@ export class WorkspaceContext {
     const norm = (p: string): string => p.replaceAll('\\', '/');
     const byRel = new Map<string, InputFile>();
     const stats = new Map<string, { mtimeMs: number; size: number }>();
+    const skipped: { path: string; size: number }[] = [];
     for (const abs of paths) {
       try {
         const st = statSync(abs);
-        if (!st.isFile() || st.size > MAX_DOC_BYTES) continue;
+        if (!st.isFile()) continue;
         const rel = norm(relative(this.rootDir, abs));
+        if (st.size > MAX_DOC_BYTES) {
+          // P2-18.5: кап размера един для CLI/MCP/LSP/расширения и озвучивается.
+          skipped.push({ path: rel, size: st.size });
+          continue;
+        }
         stats.set(rel, { mtimeMs: st.mtimeMs, size: st.size });
         byRel.set(rel, { path: rel, source: readFileSync(abs, 'utf8') });
       } catch {
         // недоступный файл пропускаем
       }
     }
+    this.lastSkippedLarge = skipped;
     this.statCache = stats;
     for (const doc of replacements) {
       const key = norm(doc.path);

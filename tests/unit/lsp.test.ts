@@ -1,4 +1,7 @@
-import { DEFAULT_CONFIG } from '../../src/core/index.js';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEFAULT_CONFIG, WorkspaceContext } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
   computeDiagnosticsByPath,
@@ -6,6 +9,7 @@ import {
   findDeclarationLocations,
   safeCodeActions,
 } from '../../src/lsp/server.js';
+import { callTool } from '../../src/mcp/tools.js';
 
 describe('computeFoldingRanges', () => {
   it('диапазоны по заголовкам не выходят за секции', () => {
@@ -99,5 +103,63 @@ describe('computeDiagnosticsByPath (LSP grouping)', () => {
       structuredClone(DEFAULT_CONFIG),
     );
     expect((byPath.get('a.md') ?? []).map((d) => d.ruleId)).toContain('SA-STR-001');
+  });
+});
+
+describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера для каналов', () => {
+  const doc = (id: string): string =>
+    `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+
+  it('LSP/контекст берут config.include, большой файл пропускается и озвучивается, открытый файл вне include видит дубликат', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-ctx-'));
+    try {
+      mkdirSync(join(root, 'spec'), { recursive: true });
+      mkdirSync(join(root, 'docs'), { recursive: true });
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['spec/**/*.md'] }),
+        'utf8',
+      );
+      writeFileSync(join(root, 'spec', 'a.md'), doc('US-001'), 'utf8');
+      writeFileSync(join(root, 'spec', 'b.md'), doc('US-002'), 'utf8');
+      // Большой файл с тем же ID, что b.md — пропускается с озвучиванием
+      writeFileSync(
+        join(root, 'spec', 'big.md'),
+        `${doc('US-002')}\n${'x'.repeat(520_000)}`,
+        'utf8',
+      );
+      // Файл вне include с дублирующимся ID
+      writeFileSync(join(root, 'docs', 'dup.md'), doc('US-001'), 'utf8');
+
+      const ctx = new WorkspaceContext(root);
+      const inputs = ctx
+        .listInputs()
+        .map((i) => ({ uri: `file:///${i.path}`, path: i.path, source: i.source }));
+      expect(inputs.map((i) => i.path).sort()).toEqual(['spec/a.md', 'spec/b.md']);
+      expect(ctx.lastSkippedLarge.map((f) => f.path)).toEqual(['spec/big.md']);
+      const byPath = computeDiagnosticsByPath(inputs, ctx.getConfig());
+      expect((byPath.get('spec/b.md') ?? []).map((d) => d.ruleId)).not.toContain('SA-STR-003');
+
+      // MCP по path-режиму: тот же набор входов (include + кап) — тоже без ложного дубликата с big.md
+      const mcpReport = (await callTool('sa_lint_structural', { path: 'spec/b.md' }, root)) as {
+        files: { path: string; diagnostics: { ruleId: string }[] }[];
+      };
+      expect(mcpReport.files.map((f) => f.path).sort()).toEqual(['spec/b.md']);
+      expect(mcpReport.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
+        'SA-STR-003',
+      );
+      // Открытый документ вне include (как открытый в LSP/редакторе) линтуется против корпуса
+      // и видит дубликат с US-001 из include.
+      const outsideReport = (await callTool(
+        'sa_lint_structural',
+        { path: 'docs/dup.md' },
+        root,
+      )) as { files: { path: string; diagnostics: { ruleId: string }[] }[] };
+      expect(
+        outsideReport.files.find((f) => f.path === 'docs/dup.md')?.diagnostics.map((d) => d.ruleId),
+      ).toContain('SA-STR-003');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,4 @@
+settings:
+  digits: 3
+  item_format: yml
+  prefix: REQ

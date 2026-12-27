@@ -1,5 +1,5 @@
 import type { SaKitConfig } from '../config/index.js';
-import { buildWorkspaceIndex } from '../ids/index.js';
+import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
 import { isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
@@ -107,6 +107,8 @@ export interface RunStructuralOptions {
   rootDir?: string;
   /** ID требований, покрытых тестами (для SA-STR-024). */
   traceRequirementIds?: Iterable<string>;
+  /** Предпостроенный индекс воркспейса (частичный пересчёт инкремента, P2-20.3). */
+  indexOverride?: WorkspaceIndex;
 }
 
 export function runStructural(
@@ -129,7 +131,7 @@ export function runStructural(
     }
     docs.push(doc);
   }
-  const index = buildWorkspaceIndex(docs);
+  const index = opts.indexOverride ?? buildWorkspaceIndex(docs);
   const traceCoveredIds = opts.traceRequirementIds
     ? new Set([...opts.traceRequirementIds].map((i) => i.split('.')[0] ?? i))
     : undefined;

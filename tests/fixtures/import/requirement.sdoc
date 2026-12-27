@@ -1,0 +1,12 @@
+[DOCUMENT]
+TITLE: Минимальный StrictDoc
+
+[REQUIREMENT]
+UID: SD-77
+TITLE: Проверка пароля
+STATEMENT: |
+  Система должна проверять пароль за 2 секунды.
+RATIONALE: |
+  Безопасность учётной записи.
+FREEFORM_TEXT: |
+  Дополнительный контекст.

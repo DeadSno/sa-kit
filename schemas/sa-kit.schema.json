@@ -166,13 +166,30 @@
         "minLength": 1
       }
     },
+    "ears": {
+      "default": {
+        "enabled": false
+      },
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
     "semantic": {
       "default": {
         "mode": "off",
         "provider": "openai-compatible",
         "apiKeyEnv": "SA_KIT_LLM_API_KEY",
         "args": [],
-        "timeoutMs": 60000
+        "timeoutMs": 60000,
+        "concurrency": 1
       },
       "type": "object",
       "properties": {
@@ -219,6 +236,22 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "concurrency": {
+          "default": 1,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 32
+        },
+        "budgetMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxCalls": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -226,7 +259,8 @@
         "provider",
         "apiKeyEnv",
         "args",
-        "timeoutMs"
+        "timeoutMs",
+        "concurrency"
       ],
       "additionalProperties": false
     },
@@ -383,6 +417,7 @@
     "rules",
     "thresholds",
     "statuses",
+    "ears",
     "semantic",
     "privacy",
     "cache",

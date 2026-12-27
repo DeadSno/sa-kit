@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { z } from 'zod';
 import { type FileCache, semanticCacheKey } from '../cache/index.js';
 import { positionAtSourceIndex } from '../parser/index.js';
@@ -279,11 +279,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
-function retryDelayMs(retryAfter: string | null, attempt: number): number {
-  if (retryAfter !== null) {
-    const seconds = Number(retryAfter);
+/** P2-14.3: пустой/пробельный Retry-After — как отсутствие заголовка (backoff по умолчанию). */
+export function retryDelayMs(retryAfter: string | null, attempt: number): number {
+  if (retryAfter !== null && retryAfter.trim() !== '') {
+    const trimmed = retryAfter.trim();
+    const seconds = Number(trimmed);
     if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 10_000);
-    const date = Date.parse(retryAfter);
+    const date = Date.parse(trimmed);
     if (!Number.isNaN(date)) return Math.min(Math.max(0, date - Date.now()), 10_000);
   }
   return Math.min(500 * 2 ** attempt, 4000);
@@ -441,18 +443,43 @@ export interface AgentOptions {
   args: string[];
   timeoutMs: number;
   cwd?: string;
+  /** Сколько байт хвоста stderr хранить для сообщения об ошибке (P2-14.4). */
+  stderrLimitBytes?: number;
+}
+
+const AGENT_STDERR_LIMIT = 16_000;
+
+/** Убийство процесса агента и всего его дерева (P2-14.4): на Windows — taskkill /T /F. */
+function killProcessTree(child: {
+  pid?: number;
+  kill: (signal?: NodeJS.Signals) => boolean;
+}): void {
+  if (process.platform === 'win32' && typeof child.pid === 'number') {
+    try {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {
+      // taskkill недоступен — пробуем обычный kill ниже
+    }
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    // процесс уже завершился
+  }
 }
 
 /** CLI-агент (opencode run, claude -p и т.п.): промпт в stdin, JSON в stdout. */
 export function createAgentProvider(opts: AgentOptions): SemanticProvider {
+  const stderrLimit = opts.stderrLimitBytes ?? AGENT_STDERR_LIMIT;
   return {
-    name: `agent:${opts.command}`,
-    model: opts.command,
+    // Ключ кэша включает аргументы команды (P2-14.4): смена --agent-arg не отдаёт чужие находки.
+    name: `agent:${opts.command} ${opts.args.join(' ')}`.trim(),
+    model: `${opts.command} ${opts.args.join(' ')}`.trim(),
     assessRaw: (prompt: string) =>
       new Promise<unknown>((resolvePromise, rejectPromise) => {
         const child = spawn(opts.command, opts.args, { cwd: opts.cwd, shell: false });
         let stdout = '';
-        let stderr = '';
+        let stderrTail = '';
         let stdoutBytes = 0;
         let settled = false;
         const fail = (err: Error): void => {
@@ -462,13 +489,13 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
           rejectPromise(err);
         };
         const timer = setTimeout(() => {
-          child.kill('SIGKILL');
+          killProcessTree(child);
           fail(new Error(`Agent ${opts.command} превысил timeout ${opts.timeoutMs}ms`));
         }, opts.timeoutMs);
         child.stdout.on('data', (chunk: Buffer) => {
           stdoutBytes += chunk.byteLength;
           if (stdoutBytes > MAX_RESPONSE_BYTES) {
-            child.kill('SIGKILL');
+            killProcessTree(child);
             fail(
               new Error(`Agent ${opts.command}: stdout превысил лимит ${MAX_RESPONSE_BYTES} байт`),
             );
@@ -476,7 +503,10 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
           }
           stdout += chunk.toString('utf8');
         });
-        child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderrTail += chunk.toString('utf8');
+          if (stderrTail.length > stderrLimit) stderrTail = stderrTail.slice(-stderrLimit);
+        });
         child.on('error', (err) => {
           fail(err);
         });
@@ -487,7 +517,7 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
           if (code !== 0) {
             fail(
               new Error(
-                `Agent ${opts.command} завершился с кодом ${code}: ${stderr.slice(0, 500)}`,
+                `Agent ${opts.command} завершился с кодом ${code}: ${stderrTail.slice(-500)}`,
               ),
             );
             return;

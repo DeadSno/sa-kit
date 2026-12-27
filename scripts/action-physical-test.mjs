@@ -154,8 +154,17 @@ try {
     req.on('end', () => {
       requests.push({ method: req.method, url: req.url, body });
       res.writeHead(200, { 'content-type': 'application/json' });
-      if (req.method === 'GET') res.end(JSON.stringify(storedComment ? [storedComment] : []));
-      else if (req.method === 'POST') {
+      if (req.method === 'GET') {
+        // P2-16.2: первая страница забита чужими комментариями, маркер — на второй
+        const page = Number(new URL(req.url ?? '/', 'http://stub').searchParams.get('page') ?? '1');
+        if (page === 1) {
+          res.end(
+            JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, body: `filler ${i}` }))),
+          );
+        } else {
+          res.end(JSON.stringify(storedComment ? [storedComment] : []));
+        }
+      } else if (req.method === 'POST') {
         storedComment = { id: 42, body: JSON.parse(body).body };
         res.end(JSON.stringify(storedComment));
       } else {
@@ -217,6 +226,67 @@ try {
         String(storedComment?.body ?? '').includes('SA-STR-006'),
       `requests=${requests.map((r) => r.method).join(',')}`,
     );
+    check(
+      'P2-16.2: маркер ищется по страницам (page=2), а не только на первой сотне',
+      requests.some((r) => r.method === 'GET' && String(r.url).includes('page=2')),
+      `gets=${requests.filter((r) => r.method === 'GET').map((r) => r.url).join(',')}`,
+    );
+
+    // P2-16.1/16.3: враждебное сообщение и uri не внедряют markdown; runPrCommentEnv — с env
+    const hostileSarif = join(tmp, 'hostile.sarif');
+    writeFileSync(
+      hostileSarif,
+      JSON.stringify({
+        runs: [
+          {
+            results: [
+              {
+                ruleId: 'SA-STR-006',
+                level: 'warning',
+                message: {
+                  text: 'туман `код` [клик](https://evil.example)\n# Внедрённый заголовок',
+                },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'spec/`evil`.md' },
+                      region: { startLine: 1 },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const hostileRun = await new Promise((resolvePromise) => {
+      const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'pr-comment.mjs')], {
+        env: {
+          ...process.env,
+          GITHUB_TOKEN: 'test-token',
+          GITHUB_REPOSITORY: 'owner/repo',
+          PR_NUMBER: '7',
+          SARIF_FILE: hostileSarif,
+          SA_KIT_GITHUB_API: `http://127.0.0.1:${apiPort}`,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (c) => (out += c.toString('utf8')));
+      child.stderr.on('data', (c) => (out += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ code, out }));
+    });
+    const hostileBody = String(storedComment?.body ?? '');
+    check(
+      'P2-16.1: markdown-инъекции в сообщении/uri нейтрализованы',
+      hostileRun.code === 0 &&
+        !hostileBody.includes('`код`') &&
+        hostileBody.includes('\\[клик\\]') &&
+        !hostileBody.split('\n').some((l) => l.startsWith('# Внедрённый')),
+      `code=${hostileRun.code} body=${hostileBody.split('\n').slice(0, 6).join(' | ')}`,
+    );
   } finally {
     apiServer.close();
   }
@@ -228,6 +298,13 @@ try {
     req.on('data', (c) => (body += c.toString('utf8')));
     req.on('end', () => {
       slackBody = body;
+      if (String(req.url).includes('/slow')) {
+        setTimeout(() => {
+          res.writeHead(200, { 'content-type': 'text/plain' });
+          res.end('ok');
+        }, 1500);
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('ok');
     });
@@ -268,6 +345,28 @@ try {
       'F-14: slack-notify отправляет JSON с итогом в webhook',
       slackRun.status === 0 && slackBody.includes('нарушений 2') && slackBody.includes('error: 1'),
       `status=${slackRun.status} body=${slackBody.slice(0, 120)}`,
+    );
+
+    // P2-16.3: медленный webhook упирается в timeout, а не висит до таймаута джоба
+    const slowRun = await new Promise((resolvePromise) => {
+      const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'slack-notify.mjs')], {
+        env: {
+          ...process.env,
+          SLACK_WEBHOOK_URL: `http://127.0.0.1:${slackPort}/slow`,
+          SARIF_FILE: sarifPath2,
+          SA_KIT_SCRIPT_TIMEOUT_MS: '200',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (c) => (out += c.toString('utf8')));
+      child.stderr.on('data', (c) => (out += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ status: code, out }));
+    });
+    check(
+      'P2-16.3: slack-notify уважает timeout (AbortController)',
+      slowRun.status === 1 && slowRun.out.includes('timeout'),
+      `status=${slowRun.status} out=${slowRun.out.slice(0, 160)}`,
     );
   } finally {
     slackServer.close();

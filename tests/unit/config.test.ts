@@ -9,6 +9,7 @@ import {
   loadConfig,
   parseConfig,
 } from '../../src/core/config/index.js';
+import * as core from '../../src/core/index.js';
 
 describe('config', () => {
   it('дефолты: failUnder 70, privacy local-only, semantic off', () => {
@@ -20,6 +21,30 @@ describe('config', () => {
 
   it('невалидный конфиг бросает с именем поля', () => {
     expect(() => parseConfig({ thresholds: { failUnder: 500 } }, 'x.json')).toThrow(/failUnder/);
+  });
+
+  it('P2-27: некорректные SA_KIT_SEMANTIC_MODE / SA_KIT_PRIVACY — явная ошибка', () => {
+    const prevMode = process.env.SA_KIT_SEMANTIC_MODE;
+    const prevPrivacy = process.env.SA_KIT_PRIVACY;
+    try {
+      process.env.SA_KIT_SEMANTIC_MODE = 'directt';
+      delete process.env.SA_KIT_PRIVACY;
+      expect(() => applyEnvOverrides(structuredClone(DEFAULT_CONFIG))).toThrow(
+        /SA_KIT_SEMANTIC_MODE="directt"/,
+      );
+      delete process.env.SA_KIT_SEMANTIC_MODE;
+      process.env.SA_KIT_PRIVACY = 'private';
+      expect(() => applyEnvOverrides(structuredClone(DEFAULT_CONFIG))).toThrow(
+        /SA_KIT_PRIVACY="private"/,
+      );
+      process.env.SA_KIT_PRIVACY = 'local-only';
+      expect(applyEnvOverrides(structuredClone(DEFAULT_CONFIG)).privacy).toBe('local-only');
+    } finally {
+      if (prevMode === undefined) delete process.env.SA_KIT_SEMANTIC_MODE;
+      else process.env.SA_KIT_SEMANTIC_MODE = prevMode;
+      if (prevPrivacy === undefined) delete process.env.SA_KIT_PRIVACY;
+      else process.env.SA_KIT_PRIVACY = prevPrivacy;
+    }
   });
 
   it('P1-5: битая регулярка в ids.patterns — ошибка конфига, а не fallback', () => {
@@ -92,7 +117,154 @@ describe('config', () => {
     expect(cfg.semantic.mode).toBe('direct');
     expect(cfg.semantic.timeoutMs).toBe(60000);
   });
+
+  it('P2-19.1: ромбовидный extends не цикл; packs родителя резолвятся от его каталога', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-diamond-'));
+    mkdirSync(join(root, 'shared'), { recursive: true });
+    mkdirSync(join(root, 'base'), { recursive: true });
+    writeFileSync(
+      join(root, 'shared', 'd.json'),
+      JSON.stringify({ thresholds: { failUnder: 40 }, include: ['d/**/*.md'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'base', 'b.json'),
+      JSON.stringify({ extends: ['../shared/d.json'], include: ['b/**/*.md'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'base', 'c.json'),
+      JSON.stringify({ extends: ['../shared/d.json'], include: ['c/**/*.md'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'base', 'pack.json'),
+      JSON.stringify({
+        rules: [
+          {
+            id: 'SA-CUS-001',
+            title: 'T',
+            kind: 'pattern',
+            pattern: 'ZZZ',
+            message: 'm',
+            severity: 'warn',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'base', 'p.json'),
+      JSON.stringify({ extends: ['./d.json'], packs: ['./pack.json'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./base/b.json', './base/c.json'], include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const loaded = loadConfig(root);
+    expect(loaded.config.thresholds.failUnder).toBe(40);
+    expect(loaded.config.include).toEqual(
+      expect.arrayContaining(['base/b/**/*.md', 'base/c/**/*.md', 'spec/**/*.md']),
+    );
+    // packs родителя перебазированы и реально загружаются, даже если родитель во вложенном каталоге
+    writeFileSync(
+      join(root, 'base', 'd.json'),
+      JSON.stringify({ packs: ['./pack.json'], thresholds: { failUnder: 44 } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'base', 'parent.json'),
+      JSON.stringify({ extends: ['./d.json'] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./base/parent.json'] }),
+      'utf8',
+    );
+    const withPacks = loadConfig(root);
+    expect(withPacks.config.customRules.map((r) => r.id)).toContain('SA-CUS-001');
+    expect(withPacks.dependencies.some((d) => d.endsWith('pack.json'))).toBe(true);
+  });
+
+  it('P2-19.2: строгая схема, неизвестный ID правила и lint.disable — ошибка с путём', () => {
+    expect(() => parseConfig({ threshold: { failUnder: 70 } }, 'x.json')).toThrow(/threshold/);
+    expect(() => parseConfig({ rules: { 'SA-STR-999': 'off' } }, 'x.json')).toThrow(/SA-STR-999/);
+    const config = structuredClone(DEFAULT_CONFIG);
+    const { runStructural } = require_core();
+    const report = runStructural(
+      [
+        {
+          path: 'a.md',
+          source:
+            '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nlint:\n  disable: [SA-STR-999]\n---\n\n# T\n\nТекст.\n',
+        },
+      ],
+      config,
+    );
+    const diag = report.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-013');
+    expect(diag?.message).toContain('SA-STR-999');
+  });
+
+  it('P2-19.3: небезопасный паттерн ids.patterns отклоняется как ReDoS', () => {
+    expect(() => parseConfig({ ids: { patterns: { prd: '^(a+)+$' } } }, 'x.json')).toThrow(
+      /небезопасный паттерн/,
+    );
+  });
+
+  it('P1-31: кастомный префикс в ids.patterns — ошибка конфига, встроенные проходят', () => {
+    expect(() => parseConfig({ ids: { patterns: { prd: '^REQ-\\d{3}$' } } }, 'x.json')).toThrow(
+      /встроенные префиксы/,
+    );
+    expect(() => parseConfig({ ids: { patterns: { prd: '\\d{3}' } } }, 'x.json')).toThrow(
+      /кастомный префикс/,
+    );
+    expect(
+      parseConfig(
+        {
+          ids: {
+            patterns: {
+              'user-story': '^US-\\d{3}$',
+              prd: '^FR-\\d{2}$',
+              'use-case': '^UC(?:-[A-Z]{2,4})?-\\d{2}$',
+            },
+          },
+        },
+        'x.json',
+      ).ids.patterns.prd,
+    ).toBe('^FR-\\d{2}$');
+  });
+
+  it('P2-19.4: изменение extends-файла инвалидирует кэш конфига в WorkspaceContext', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-cfgcache-'));
+    writeFileSync(
+      join(root, 'base.json'),
+      JSON.stringify({ thresholds: { failUnder: 50 } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./base.json'] }),
+      'utf8',
+    );
+    const { WorkspaceContext } = require_core();
+    const ctx = new WorkspaceContext(root);
+    expect(ctx.getConfig().thresholds.failUnder).toBe(50);
+    writeFileSync(
+      join(root, 'base.json'),
+      JSON.stringify({ thresholds: { failUnder: 61 } }),
+      'utf8',
+    );
+    expect(ctx.getConfig().thresholds.failUnder).toBe(61);
+  });
 });
+
+function require_core(): typeof import('../../src/core/index.js') {
+  // Динамический импорт недоступен в синхронном it — тянем статически ниже.
+  return core;
+}
 
 describe('auto-detect presets + schema', () => {
   it('detectPresets распознаёт .specify, openspec/ и zooticket-раскладку', () => {

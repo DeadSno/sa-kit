@@ -24,9 +24,15 @@ export const TYPE_PREFIX: Record<string, string> = {
 
 export const KNOWN_TYPES = Object.keys(TYPE_PREFIX);
 
+/** Кэш скомпилированных паттернов ID по типу и источнику (P2-19.3). */
+const PATTERN_CACHE = new Map<string, RegExp>();
+
 export function patternForType(type: string | undefined, custom: Record<string, string>): RegExp {
-  if (type && custom[type]) {
-    const raw = custom[type];
+  const raw = type ? custom[type] : undefined;
+  const key = `${type ?? ''}\0${raw ?? ''}`;
+  const cached = PATTERN_CACHE.get(key);
+  if (cached) return cached;
+  if (type && raw) {
     try {
       new RegExp(raw);
     } catch (err) {
@@ -39,11 +45,18 @@ export function patternForType(type: string | undefined, custom: Record<string, 
     let body = raw;
     if (body.startsWith('^')) body = body.slice(1);
     if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
-    return new RegExp(`^(?:${body})$`);
+    const re = new RegExp(`^(?:${body})$`);
+    PATTERN_CACHE.set(key, re);
+    return re;
   }
-  if (type === 'use-case') return /^UC(?:-[A-Z]{2,4})?-\d{2,6}$/;
-  const prefix = (type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)';
-  return new RegExp(`^${prefix}(?:-[A-Z]{2,4})?-\\d{2,6}$`);
+  const re =
+    type === 'use-case'
+      ? /^UC(?:-[A-Z]{2,4})?-\d{2,6}$/
+      : new RegExp(
+          `^${(type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)'}(?:-[A-Z]{2,4})?-\\d{2,6}$`,
+        );
+  PATTERN_CACHE.set(key, re);
+  return re;
 }
 
 export function baseId(id: string): string {

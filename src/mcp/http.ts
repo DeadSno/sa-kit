@@ -2,8 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import {
+  hostHeaderValidation,
   localhostHostValidation,
   localhostOriginValidation,
+  originValidation,
   toNodeHandler,
 } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -15,7 +17,11 @@ export interface HttpServerOptions {
   host?: string;
   token?: string;
   rootDir?: string;
+  /** Дополнительные доверенные Host-имена (без портов) поверх loopback (P2-29). */
+  allowedHosts?: string[];
 }
+
+const LOOPBACK_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]'];
 
 export interface RunningHttpServer {
   server: Server;
@@ -46,8 +52,17 @@ export async function startHttpServer(opts: HttpServerOptions): Promise<RunningH
   }
   const handler = createMcpHandler(() => createMcpServer({ rootDir: opts.rootDir }));
   const nodeHandler = toNodeHandler(handler);
-  const validateHost = localhostHostValidation();
-  const validateOrigin = localhostOriginValidation();
+  // С токеном удалённый доступ возможен только для явно доверенных Host-имен
+  // (P2-29): loopback всегда разрешён, остальные — из allowedHosts.
+  const extraHosts = (opts.allowedHosts ?? []).map((h) => h.trim()).filter(Boolean);
+  const validateHost =
+    extraHosts.length > 0
+      ? hostHeaderValidation([...LOOPBACK_HOSTNAMES, ...extraHosts])
+      : localhostHostValidation();
+  const validateOrigin =
+    extraHosts.length > 0
+      ? originValidation([...LOOPBACK_HOSTNAMES, ...extraHosts])
+      : localhostOriginValidation();
 
   const server = createServer((req, res) => {
     if (opts.token) {

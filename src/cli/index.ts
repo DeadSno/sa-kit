@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
@@ -9,6 +10,7 @@ import {
   applySaKitPreset,
   applySemanticReplacements,
   assessDocument,
+  atomicWriteTextFileSync,
   buildFixPrompt,
   buildRequirementGraph,
   buildWorkspaceIndex,
@@ -17,6 +19,7 @@ import {
   createAnthropicProvider,
   createBaseline,
   createOpenAiCompatibleProvider,
+  detectImportFormat,
   diagnosticsFromFindings,
   FileCache,
   findConfigFile,
@@ -26,12 +29,17 @@ import {
   formatReqif,
   type GraphFormat,
   generateTests,
+  type ImportFile,
   type IncrementalState,
+  importDoorstop,
   importOpenApi,
+  importSphinxNeeds,
+  importStrictDoc,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
   loadBaseline,
+  MAX_DOC_BYTES,
   mergeDiagnostics,
   parseDocument,
   planFixes,
@@ -54,6 +62,24 @@ import {
 function fail(message: string): void {
   console.error(`sa-kit: ${message}`);
   process.exitCode = 2;
+}
+
+function readYamlTree(dir: string, base = dir): ImportFile[] {
+  const out: ImportFile[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      out.push(...readYamlTree(abs, base));
+    } else if (/\.ya?ml$/i.test(entry.name)) {
+      if (entry.name === 'doorstop.yml' || entry.name === '.doorstop.yml') continue;
+      out.push({
+        path: abs.slice(base.length + 1).replaceAll('\\', '/'),
+        content: readFileSync(abs, 'utf8'),
+      });
+    }
+  }
+  return out;
 }
 
 function collectFiles(
@@ -100,10 +126,26 @@ function collectDocs(
 }
 
 function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
-  return paths.map((p) => ({
-    path: relative(cwd, p) || p,
-    source: readFileSync(p, 'utf8'),
-  }));
+  const out: { path: string; source: string }[] = [];
+  for (const p of paths) {
+    // Единый для всех каналов кап размера (P2-18.5): большие файлы пропускаем с озвучиванием.
+    try {
+      const st = statSync(p);
+      if (st.size > MAX_DOC_BYTES) {
+        console.error(
+          `sa-kit: предупреждение: файл превышает лимит ${MAX_DOC_BYTES} байт и пропущен: ${relative(cwd, p) || p}`,
+        );
+        continue;
+      }
+    } catch {
+      // stat не удался — readFileSync ниже даст понятную ошибку
+    }
+    out.push({
+      path: relative(cwd, p) || p,
+      source: readFileSync(p, 'utf8'),
+    });
+  }
+  return out;
 }
 
 function parseFailUnder(v: string): number {
@@ -111,6 +153,66 @@ function parseFailUnder(v: string): number {
   if (!Number.isInteger(n) || n < 0 || n > 100)
     throw new Error('--fail-under должен быть целым числом 0..100');
   return n;
+}
+
+function parsePositiveInt(flag: string): (v: string) => number {
+  return (v: string): number => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1) throw new Error(`${flag} должен быть целым числом >= 1`);
+    return n;
+  };
+}
+
+/** Общий бюджет семантического контура (P2-14.1): время и/или число вызовов провайдера. */
+interface SemanticBudget {
+  deadline?: number;
+  maxCalls?: number;
+  calls: number;
+  exhausted?: string;
+}
+
+class SemanticBudgetExceeded extends Error {}
+
+function budgetedProvider(provider: SemanticProvider, budget: SemanticBudget): SemanticProvider {
+  const check = (): void => {
+    if (budget.exhausted) throw new SemanticBudgetExceeded(budget.exhausted);
+    if (budget.deadline !== undefined && Date.now() >= budget.deadline) {
+      budget.exhausted = 'исчерпан бюджет времени';
+      throw new SemanticBudgetExceeded(budget.exhausted);
+    }
+    if (budget.maxCalls !== undefined && budget.calls >= budget.maxCalls) {
+      budget.exhausted = 'исчерпан бюджет вызовов';
+      throw new SemanticBudgetExceeded(budget.exhausted);
+    }
+  };
+  return {
+    name: provider.name,
+    model: provider.model,
+    async assessRaw(prompt: string): Promise<unknown> {
+      check();
+      budget.calls++;
+      return provider.assessRaw(prompt);
+    },
+  };
+}
+
+/** Ограниченный параллелизм с сохранением порядка результатов (P2-14.1). */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index] as T, index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 function parseFormat(v: string): ReportFormat {
@@ -182,6 +284,21 @@ program
   .option('--base-url <url>', 'base URL OpenAI-совместимого провайдера')
   .option('--agent-command <cmd>', 'команда CLI-агента для --semantic agent')
   .option(
+    '--semantic-concurrency <n>',
+    'параллельных семантических запросов (без флага — semantic.concurrency из конфига)',
+    parsePositiveInt('--semantic-concurrency'),
+  )
+  .option(
+    '--semantic-budget <ms>',
+    'суммарный бюджет времени семантики, мс',
+    parsePositiveInt('--semantic-budget'),
+  )
+  .option(
+    '--semantic-max-calls <n>',
+    'суммарный бюджет вызовов провайдера семантики',
+    parsePositiveInt('--semantic-max-calls'),
+  )
+  .option(
     '--agent-arg <arg>',
     'аргумент CLI-агента (повторяемая; без флага — semantic.args из конфига)',
     (v: string, prev: string[] | undefined) => [...(prev ?? []), v],
@@ -241,7 +358,7 @@ program
         let changed = 0;
         inputs = fixes.map((f) => {
           if (f.changed) {
-            writeFileSync(resolve(cwd, f.path), f.source, 'utf8');
+            atomicWriteTextFileSync(resolve(cwd, f.path), f.source);
             changed++;
           }
           return { path: f.path, source: f.source };
@@ -261,39 +378,81 @@ program
           .filter((r) => r.refs.length > 0)
           .map((r) => r.id);
       }
-      let report = runStructural(inputs, config, { traceRequirementIds });
-      if (report.notice) console.error(`sa-kit: предупреждение: ${report.notice}`);
       const statePath = opts.incrementalState as string | undefined;
-      if (statePath) {
-        const stateFile = resolve(cwd, statePath);
+      const configFingerprint = createHash('sha256').update(JSON.stringify(config)).digest('hex');
+      const stateFile = statePath ? resolve(cwd, statePath) : undefined;
+      let state: IncrementalState = { hashes: new Map() };
+      let previousReport: ReturnType<typeof runStructural> | undefined;
+      if (stateFile) {
         // Вспомогательный IO не должен терять отчёт (P2-24.2): битый state —
         // пустой с предупреждением, незаписываемый каталог — warn в stderr.
-        let state: IncrementalState = { hashes: new Map() };
         try {
           if (existsSync(stateFile)) {
             const saved = JSON.parse(readFileSync(stateFile, 'utf8')) as {
               hashes?: [string, string][];
+              configHash?: string;
+              report?: ReturnType<typeof runStructural>;
             };
-            state = { hashes: new Map(saved.hashes ?? []) };
+            if (saved.configHash && saved.configHash !== configFingerprint) {
+              // P2-20.2: смена конфига делает прошлые диагностики stale — сбрасываем.
+              console.error(
+                'sa-kit: incremental-state: конфиг изменился — состояние сброшено, полный пересчёт',
+              );
+            } else {
+              state = { hashes: new Map(saved.hashes ?? []) };
+              if (saved.report && Array.isArray(saved.report.files)) {
+                previousReport = saved.report;
+              }
+            }
           }
         } catch (err) {
           console.error(
             `sa-kit: предупреждение: не удалось прочитать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)} — состояние считается пустым`,
           );
           state = { hashes: new Map() };
+          previousReport = undefined;
         }
-        const inc = runIncremental(inputs, config, state, report);
+      }
+      let report: ReturnType<typeof runStructural>;
+      if (stateFile && previousReport) {
+        // P2-20.3: инкрементальный путь без предварительного полного прогона —
+        // пересчитываются только изменённые/затронутые файлы с полным индексом.
+        const inc = runIncremental(inputs, config, state, previousReport);
+        report = inc.report;
+        console.error(
+          `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
+        );
+      } else {
+        report = runStructural(inputs, config, { traceRequirementIds });
+        if (stateFile) {
+          // Первый прогон: заполняем hashes без повторного полного пересчёта.
+          state.hashes = new Map(
+            inputs.map((f) => [f.path, createHash('sha256').update(f.source).digest('hex')]),
+          );
+          console.error(`sa-kit: incremental changed=${inputs.length} affected=0 unchanged=0`);
+        }
+      }
+      if (report.notice) console.error(`sa-kit: предупреждение: ${report.notice}`);
+      if (stateFile) {
         try {
-          writeFileSync(stateFile, JSON.stringify({ hashes: [...state.hashes] }, null, 2), 'utf8');
+          writeFileSync(
+            stateFile,
+            JSON.stringify(
+              {
+                hashes: [...state.hashes],
+                configHash: configFingerprint,
+                report,
+              },
+              null,
+              2,
+            ),
+            'utf8',
+          );
         } catch (err) {
           console.error(
             `sa-kit: предупреждение: не удалось записать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
-        console.error(
-          `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
-        );
-        report = inc.report;
       }
 
       // Без явного флага режим берётся из конфига (P1-34, включая env
@@ -316,10 +475,26 @@ program
           '--fix-ai требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера кандидатов правок не получить',
         );
       }
+      let pendingNotice: string | undefined;
       if (provider) {
         if (opts.dryRun && !opts.fixSemantic) {
           console.error('sa-kit: --dry-run без --fix-semantic игнорируется');
         }
+        const concurrency =
+          (opts.semanticConcurrency as number | undefined) ?? config.semantic.concurrency;
+        const budgetMs = (opts.semanticBudget as number | undefined) ?? config.semantic.budgetMs;
+        const maxCalls = (opts.semanticMaxCalls as number | undefined) ?? config.semantic.maxCalls;
+        const budget: SemanticBudget = {
+          ...(budgetMs !== undefined ? { deadline: Date.now() + budgetMs } : {}),
+          ...(maxCalls !== undefined ? { maxCalls } : {}),
+          calls: 0,
+        };
+        const effectiveProvider = budgetedProvider(provider, budget);
+        const reportBudgetExhausted = (skipped: number): void => {
+          const reason = budget.exhausted ?? 'бюджет исчерпан';
+          const message = `бюджет семантики: ${reason} (вызовов: ${budget.calls}); пропущено без семантики: ${skipped}`;
+          pendingNotice = pendingNotice ? `${pendingNotice}; ${message}` : message;
+        };
         const cache = new FileCache({
           enabled: config.cache.enabled && opts.cache !== false,
           dir: resolve(cwd, config.cache.dir),
@@ -337,19 +512,48 @@ program
         }
         const changedPaths = new Set<string>();
         const semanticDiagsByPath = new Map<string, ReturnType<typeof diagnosticsFromFindings>>();
-        for (const [realPath, fileReports] of groups) {
-          const input = byPath.get(realPath);
-          if (!input) {
-            console.error(
-              `sa-kit: --semantic: входной файл не найден для отчёта ${realPath} (${fileReports.length} документ(ов) пропущено)`,
-            );
+        const groupEntries = [...groups.entries()].filter(([realPath, fileReports]) => {
+          if (byPath.has(realPath)) return true;
+          console.error(
+            `sa-kit: --semantic: входной файл не найден для отчёта ${realPath} (${fileReports.length} документ(ов) пропущено)`,
+          );
+          return false;
+        });
+        // P2-14.1: ограниченный параллелизм; результаты раскладываются в исходном
+        // порядке групп, чтобы порядок слияния диагностик не зависел от гонки.
+        const groupOutcomes = await mapWithConcurrency(
+          groupEntries,
+          concurrency,
+          async ([realPath, fileReports]) => {
+            const input = byPath.get(realPath) as { path: string; source: string };
+            try {
+              const result = await assessDocument(
+                effectiveProvider,
+                { id: fileReports[0]?.id ?? null, path: realPath, source: input.source },
+                { cache },
+              );
+              return { realPath, fileReports, input, result, budgetSkipped: false as const };
+            } catch (err) {
+              if (err instanceof SemanticBudgetExceeded) {
+                return {
+                  realPath,
+                  fileReports,
+                  input,
+                  reason: err.message,
+                  budgetSkipped: true as const,
+                };
+              }
+              throw err;
+            }
+          },
+        );
+        let budgetSkippedGroups = 0;
+        for (const outcome of groupOutcomes) {
+          if (outcome.budgetSkipped) {
+            budgetSkippedGroups++;
             continue;
           }
-          const result = await assessDocument(
-            provider,
-            { id: fileReports[0]?.id ?? null, path: realPath, source: input.source },
-            { cache },
-          );
+          const { realPath, fileReports, input, result } = outcome;
           if (opts.fixSemantic && result.findings.some((f) => f.replacement)) {
             const newSource = applySemanticReplacements(input.source, result.findings);
             if (newSource !== input.source) {
@@ -362,7 +566,7 @@ program
                   }
                 }
               } else {
-                writeFileSync(resolve(cwd, realPath), newSource, 'utf8');
+                atomicWriteTextFileSync(resolve(cwd, realPath), newSource);
                 changedPaths.add(realPath);
                 console.error(`sa-kit: --fix-semantic обновил ${realPath}`);
               }
@@ -389,6 +593,7 @@ program
             }
           }
         }
+        if (budgetSkippedGroups > 0) reportBudgetExhausted(budgetSkippedGroups);
         // P2-13.3: после --fix-semantic перечитываем изменённые файлы и пересчитываем
         // структурный отчёт, чтобы не показывать stale-диагностики.
         if (changedPaths.size > 0) {
@@ -431,6 +636,16 @@ program
           }
           const workSource = new Map(inputs.map((i) => [i.path, i.source]));
           const aiChanged = new Set<string>();
+          // P2-14.2: кандидаты на файл собираются и опрашиваются ограниченным
+          // пулом (concurrency) под тем же бюджетом; применение — в исходном порядке.
+          interface AiCandidate {
+            fileReport: (typeof report.files)[number];
+            realPath: string;
+            diag: (typeof report.files)[number]['diagnostics'][number];
+            fragment: string;
+            lineText: string;
+          }
+          const candidates: AiCandidate[] = [];
           for (const fileReport of report.files) {
             const realPath = fileReport.path.split('#')[0] ?? fileReport.path;
             for (const diag of fileReport.diagnostics) {
@@ -438,54 +653,71 @@ program
               const src = workSource.get(realPath);
               if (src === undefined) continue;
               const lines = src.split('\n');
-              const lineText = lines[diag.range.start.line - 1] ?? '';
               if (diag.range.start.line !== diag.range.end.line) continue;
+              const lineText = lines[diag.range.start.line - 1] ?? '';
               const fragment = lineText.slice(
                 diag.range.start.column - 1,
                 diag.range.end.column - 1,
               );
               if (!fragment.trim()) continue;
-              let raw: unknown;
-              try {
-                raw = await provider.assessRaw(
-                  buildFixPrompt({
-                    ruleId: diag.ruleId,
-                    message: diag.message,
-                    fragment,
-                    line: lineText,
-                    documentTitle: fileReport.id ?? undefined,
-                  }),
-                );
-              } catch (err) {
-                console.error(
-                  `sa-kit: --fix-ai: провайдер не ответил для ${fileReport.path}:${diag.range.start.line} ${diag.ruleId} (${err instanceof Error ? err.message : String(err)})`,
-                );
-                continue;
-              }
+              candidates.push({ fileReport, realPath, diag, fragment, lineText });
+            }
+          }
+          let fixAiBudgetSkipped = 0;
+          const aiOutcomes = await mapWithConcurrency(candidates, concurrency, async (c) => {
+            try {
+              const raw = await effectiveProvider.assessRaw(
+                buildFixPrompt({
+                  ruleId: c.diag.ruleId,
+                  message: c.diag.message,
+                  fragment: c.fragment,
+                  line: c.lineText,
+                  documentTitle: c.fileReport.id ?? undefined,
+                }),
+              );
               const replacement =
                 raw &&
                 typeof raw === 'object' &&
                 typeof (raw as { replacement?: unknown }).replacement === 'string'
                   ? ((raw as { replacement: string }).replacement as string).trim()
                   : '';
-              if (!replacement || replacement === fragment || replacement.includes('\n')) continue;
-              const plan = planQuickFixForDiagnostic({ path: realPath, source: src }, config, {
-                ...diag,
-                suggestion: replacement,
-              });
-              if (!plan) continue;
-              console.error(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
-              console.error(`- ${fragment}`);
-              console.error(`+ ${replacement}`);
-              if (opts.fixAiApply) {
-                workSource.set(realPath, plan.newSource);
-                aiChanged.add(realPath);
+              return { candidate: c, replacement, budgetSkipped: false as const };
+            } catch (err) {
+              if (err instanceof SemanticBudgetExceeded) {
+                return { candidate: c, replacement: '', budgetSkipped: true as const };
               }
+              console.error(
+                `sa-kit: --fix-ai: провайдер не ответил для ${c.fileReport.path}:${c.diag.range.start.line} ${c.diag.ruleId} (${err instanceof Error ? err.message : String(err)})`,
+              );
+              return { candidate: c, replacement: '', budgetSkipped: false as const };
+            }
+          });
+          for (const outcome of aiOutcomes) {
+            if (outcome.budgetSkipped) {
+              fixAiBudgetSkipped++;
+              continue;
+            }
+            const { fileReport, realPath, diag, fragment } = outcome.candidate;
+            const replacement = outcome.replacement;
+            if (!replacement || replacement === fragment || replacement.includes('\n')) continue;
+            const src = workSource.get(realPath) ?? '';
+            const plan = planQuickFixForDiagnostic({ path: realPath, source: src }, config, {
+              ...diag,
+              suggestion: replacement,
+            });
+            if (!plan) continue;
+            console.error(`--- ${fileReport.path}:${diag.range.start.line} ${diag.ruleId}`);
+            console.error(`- ${fragment}`);
+            console.error(`+ ${replacement}`);
+            if (opts.fixAiApply) {
+              workSource.set(realPath, plan.newSource);
+              aiChanged.add(realPath);
             }
           }
+          if (fixAiBudgetSkipped > 0) reportBudgetExhausted(fixAiBudgetSkipped);
           if (aiChanged.size > 0) {
             for (const p of aiChanged) {
-              writeFileSync(resolve(cwd, p), workSource.get(p) ?? '', 'utf8');
+              atomicWriteTextFileSync(resolve(cwd, p), workSource.get(p) ?? '');
               console.error(`sa-kit: --fix-ai применил правки в ${p}`);
             }
             inputs = inputs.map((i) => ({
@@ -498,6 +730,13 @@ program
             }
           }
         }
+      }
+      if (pendingNotice) {
+        console.error(`sa-kit: предупреждение: ${pendingNotice}`);
+        report = {
+          ...report,
+          notice: report.notice ? `${report.notice}; ${pendingNotice}` : pendingNotice,
+        };
       }
       const baselineArg = (opts.baselineUpdate ?? opts.baseline) as boolean | string | undefined;
       if (baselineArg !== undefined) {
@@ -726,21 +965,67 @@ program
 
 program
   .command('import')
-  .description('Импортировать OpenAPI в документы прецедентов (use-case)')
-  .argument('<file>', 'path к openapi.yaml|openapi.json')
+  .description(
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs (формат определяется по --format или расширению)',
+  )
+  .argument('<file>', 'path к файлу/каталогу источника')
+  .option(
+    '--format <format>',
+    'openapi|doorstop|strictdoc|sphinx-needs (по умолчанию — автоопределение)',
+  )
   .option('--output <dir>', 'каталог вывода', 'spec')
   .option('--force', 'перезаписывать существующие импортированные документы')
   .action((file: string, opts) => {
     try {
       const abs = resolve(process.cwd(), file);
-      let spec: unknown;
-      try {
-        spec = parseYaml(readFileSync(abs, 'utf8')) as unknown;
-      } catch (err) {
-        fail(`Не читается OpenAPI ${file}: ${err instanceof Error ? err.message : String(err)}`);
+      let format = (opts.format as string | undefined)?.toLowerCase();
+      if (
+        format !== undefined &&
+        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs'].includes(format)
+      ) {
+        fail(`Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs`);
         return;
       }
-      const docs = importOpenApi(spec);
+      if (format === undefined) {
+        const isDir = existsSync(abs) && statSync(abs).isDirectory();
+        format = detectImportFormat(file, isDir);
+      }
+      let docs: ReturnType<typeof importOpenApi>;
+      if (format === 'doorstop') {
+        const dir = existsSync(abs) && statSync(abs).isDirectory() ? abs : dirname(abs);
+        docs = importDoorstop(readYamlTree(dir));
+      } else if (format === 'strictdoc') {
+        let source: string;
+        try {
+          source = readFileSync(abs, 'utf8');
+        } catch (err) {
+          fail(
+            `Не читается StrictDoc ${file}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        docs = importStrictDoc(source);
+      } else if (format === 'sphinx-needs') {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
+        } catch (err) {
+          fail(
+            `Не читается needs.json ${file}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        docs = importSphinxNeeds(parsed);
+      } else {
+        let spec: unknown;
+        try {
+          spec = parseYaml(readFileSync(abs, 'utf8')) as unknown;
+        } catch (err) {
+          fail(`Не читается OpenAPI ${file}: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+        docs = importOpenApi(spec);
+      }
       const outDir = resolve(process.cwd(), opts.output as string);
       mkdirSync(outDir, { recursive: true });
       let written = 0;
@@ -809,12 +1094,12 @@ program
   .option('--dir <dir>', 'каталог назначения (по умолчанию spec, для --target — по фреймворку)')
   .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
   .option('--force', 'перезаписать существующий файл')
-  .option('--target <target>', 'speckit|openspec|gost: шаблон под фреймворк/стиль')
+  .option('--target <target>', 'speckit|openspec|gost|ears: шаблон под фреймворк/стиль')
   .action((opts) => {
     try {
       const targetKind = opts.target as string | undefined;
       if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
-        fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost`);
+        fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost|ears`);
         return;
       }
       const type = opts.type as string;
@@ -827,13 +1112,19 @@ program
           ? 'specs/example-feature'
           : targetKind === 'openspec'
             ? 'openspec/specs/example-capability'
-            : 'spec/gost'
+            : targetKind === 'ears'
+              ? 'spec/ears'
+              : 'spec/gost'
         : 'spec';
       const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? defaultDir);
       mkdirSync(dir, { recursive: true });
       const fileName =
         (opts.name as string | undefined) ??
-        (targetKind ? (targetKind === 'gost' ? 'requirement.md' : 'spec.md') : `${type}.md`);
+        (targetKind
+          ? targetKind === 'gost' || targetKind === 'ears'
+            ? 'requirement.md'
+            : 'spec.md'
+          : `${type}.md`);
       const target = join(dir, fileName);
       if (existsSync(target) && !opts.force) {
         fail(`Файл уже существует: ${target} (используйте --force)`);

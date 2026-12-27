@@ -4,8 +4,14 @@
   "dictionaries": { "languages": ["ru", "en"], "extra": [], "allow": [] },
   "ids": { "patterns": {}, "pathConvention": false },
   "rules": { "SA-STR-006": "warn" },
-  "thresholds": { "failUnder": 70 },
-  "semantic": { "mode": "off", "provider": "openai-compatible", "timeoutMs": 60000 },
+  "thresholds": { "failUnder": 70, "dedupMaxDocs": 500 },
+  "statuses": ["draft", "in-review", "approved", "deprecated", "superseded"],
+  "semantic": {
+    "mode": "off",
+    "provider": "openai-compatible",
+    "timeoutMs": 60000,
+    "concurrency": 1
+  },
   "privacy": "local-only",
   "cache": { "enabled": true, "dir": ".sa-kit/cache" },
   "collections": { "enabled": false },

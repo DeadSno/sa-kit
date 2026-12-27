@@ -1,0 +1,9 @@
+active: true
+derived: false
+header: Проверка пароля
+uid: REQ-001
+type: requirement
+links:
+  - REQ-002
+text: |
+  Система должна проверять пароль пользователя за 2 секунды.

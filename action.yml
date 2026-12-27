@@ -23,7 +23,7 @@ inputs:
     required: false
     default: ''
   preset:
-    description: Пресет конвенций (zooticket|speckit|openspec)
+    description: Пресет конвенций (zooticket|speckit|openspec|gost)
     required: false
     default: ''
   collections:

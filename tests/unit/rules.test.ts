@@ -882,6 +882,47 @@ describe('P2-20.1: метрики не теряются на baseline-пути',
   });
 });
 
+describe('F-21: SA-STR-026 EARS (по явной настройке)', () => {
+  const doc = (body: string): string => `---
+id: US-950
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('по умолчанию выключено; при ears.enabled EARS-шаблоны чистые, вне шаблона — warn', () => {
+    const source = doc(
+      'Когда пользователь вводит пароль, система должна проверить его. The system shall log the event. Пользователь должен выполнить вход.',
+    );
+    const off = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(off.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-026');
+
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.ears = { enabled: true };
+    const on = runStructural([{ path: 'a.md', source }], config);
+    const diags = on.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-026') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('Пользователь должен выполнить вход');
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

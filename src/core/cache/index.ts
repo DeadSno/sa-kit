@@ -114,12 +114,18 @@ export class FileCache {
 
   set(key: string, value: string): void {
     if (!this.opts.enabled) return;
-    mkdirSync(this.opts.dir, { recursive: true });
-    const path = join(this.opts.dir, `${key}.json`);
-    const tmp = join(this.opts.dir, `.tmp-${process.pid}-${randomUUID()}`);
-    writeFileSync(tmp, value, 'utf8');
-    renameSync(tmp, path);
-    this.loadIndex().set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });
-    this.prune();
+    // Кэш — вспомогательный IO (P2-31): недоступный каталог/диск не должны
+    // ронять семантический прогон, просто работаем без кэша.
+    try {
+      mkdirSync(this.opts.dir, { recursive: true });
+      const path = join(this.opts.dir, `${key}.json`);
+      const tmp = join(this.opts.dir, `.tmp-${process.pid}-${randomUUID()}`);
+      writeFileSync(tmp, value, 'utf8');
+      renameSync(tmp, path);
+      this.loadIndex().set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });
+      this.prune();
+    } catch {
+      // запись кэша не удалась — продолжаем без кэширования
+    }
   }
 }

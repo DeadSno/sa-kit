@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -378,6 +379,55 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       expect(loopback.port).toBeGreaterThan(0);
     } finally {
       await loopback.close();
+    }
+  });
+
+  it('P2-29: allowedHosts пропускает доверенный Host с токеном и отклоняет чужой', async () => {
+    const running = await startHttpServer({
+      port: 0,
+      host: '0.0.0.0',
+      token: 'secret',
+      allowedHosts: ['192.0.2.10'],
+    });
+    try {
+      const probe = (hostHeader: string): Promise<number> =>
+        new Promise((resolve) => {
+          const req = request(
+            {
+              hostname: '127.0.0.1',
+              port: running.port,
+              path: '/mcp',
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                accept: 'application/json, text/event-stream',
+                authorization: 'Bearer secret',
+                host: hostHeader,
+              },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve(res.statusCode ?? 0));
+            },
+          );
+          req.on('error', () => resolve(0));
+          req.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'initialize',
+              params: {
+                protocolVersion: '2025-03-26',
+                capabilities: {},
+                clientInfo: { name: 't', version: '0' },
+              },
+            }),
+          );
+        });
+      expect(await probe(`192.0.2.10:${running.port}`)).toBe(200);
+      expect(await probe('example.com')).toBe(403);
+    } finally {
+      await running.close();
     }
   });
 

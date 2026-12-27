@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import {
   applySaKitPreset,
+  baseId,
   buildRequirementIndex,
   DEFAULT_CONFIG,
   findDeclarationLocations,
   HEADING_ID_RE,
   hoverForPosition,
+  ID_TOKEN_REGEX,
   minimalTextEdit,
   parseDocument,
   planFixes,
@@ -36,16 +38,22 @@ let coverageCache:
   | undefined;
 const lastScores = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-let lintWorkspaceCache: { at: number; path: string; inputs: { path: string; source: string }[] } | undefined;
+const shownConfigErrors = new Set<string>();
 
 function buildConfig(folderPath: string, settingsUri: vscode.Uri): SaKitConfig {
   let cfg: SaKitConfig = structuredClone(DEFAULT_CONFIG);
   try {
     cfg = workspaceFor(folderPath).getConfig();
   } catch (err) {
-    output.appendLine(
-      `sa-kit: не загрузился конфиг, использованы дефолты (${err instanceof Error ? err.message : String(err)})`,
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    output.appendLine(`sa-kit: не загрузился конфиг, использованы дефолты (${message})`);
+    // P2-30.3: ошибка конфига видна пользователю (однократно на текст ошибки).
+    if (!shownConfigErrors.has(message)) {
+      shownConfigErrors.add(message);
+      void vscode.window.showWarningMessage(
+        `SA-Kit: конфиг не загрузился, использованы дефолты: ${message}`,
+      );
+    }
   }
   const vs = vscode.workspace.getConfiguration('saKit', settingsUri);
   const preset = vs.get<string>('preset', '');
@@ -78,10 +86,10 @@ function toVsDiagnostic(d: Diagnostic): vscode.Diagnostic {
   const vd = new vscode.Diagnostic(range, d.message, severity);
   vd.source = 'sa-kit';
   vd.code = d.ruleId;
+  // P2-30.1: suggestion пробрасывается, чтобы quick-fix «применить замену» работал как в LSP.
+  if (d.suggestion) (vd as vscode.Diagnostic & { data?: { suggestion?: string } }).data = { suggestion: d.suggestion };
   return vd;
 }
-
-const EXCLUDE_GLOB = '**/{node_modules,.git,dist,coverage,.sa-kit}/**';
 
 /** Расширение активно только в проектах с sa-kit.config.json или при явном saKit.enabled=true. */
 function isLintable(doc: vscode.TextDocument): boolean {
@@ -114,43 +122,8 @@ async function workspaceInputsForLint(
   doc: vscode.TextDocument,
   folderPath: string,
 ): Promise<{ path: string; source: string }[]> {
-  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
-  if (
-    lintWorkspaceCache &&
-    Date.now() - lintWorkspaceCache.at < 3000 &&
-    lintWorkspaceCache.path === folderPath
-  ) {
-    const inputs = [...lintWorkspaceCache.inputs];
-    const idx = inputs.findIndex((i) => i.path === relPath);
-    const cur = { path: relPath, source: doc.getText() };
-    if (idx >= 0) inputs[idx] = cur;
-    else inputs.push(cur);
-    return inputs;
-  }
-  const uris = await vscode.workspace.findFiles(
-    '**/*.md',
-    EXCLUDE_GLOB,
-    500,
-  );
-  const inputs: { path: string; source: string }[] = [];
-  for (const uri of uris) {
-    try {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      if (bytes.byteLength > 512_000) continue;
-      inputs.push({
-        path: vscode.workspace.asRelativePath(uri, false),
-        source: new TextDecoder('utf-8').decode(bytes),
-      });
-    } catch {
-      // пропускаем недоступные файлы
-    }
-  }
-  const idx = inputs.findIndex((i) => i.path === relPath);
-  const cur = { path: relPath, source: doc.getText() };
-  if (idx >= 0) inputs[idx] = cur;
-  else inputs.push(cur);
-  lintWorkspaceCache = { at: Date.now(), path: folderPath, inputs: [...inputs] };
-  return inputs;
+  const collected = await collectWorkspaceInputs(doc, folderPath);
+  return collected.map((i) => ({ path: i.path, source: i.source }));
 }
 
 async function lintDocument(doc: vscode.TextDocument, notify = false): Promise<void> {
@@ -158,7 +131,7 @@ async function lintDocument(doc: vscode.TextDocument, notify = false): Promise<v
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const folderPath = folder?.uri.fsPath ?? '';
   const cfg = buildConfig(folderPath, doc.uri);
-  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  const relPath = normRelPath(vscode.workspace.asRelativePath(doc.uri, false));
   const inputs = await workspaceInputsForLint(doc, folderPath);
   const report = runStructural(inputs, cfg);
   const ownFiles = report.files.filter((file) => {
@@ -193,16 +166,6 @@ async function lintWorkspace(): Promise<void> {
     void vscode.window.showErrorMessage('SA-Kit: рабочая папка не открыта');
     return;
   }
-  const uris = await vscode.workspace.findFiles('**/*.md', EXCLUDE_GLOB);
-  const byFolder = new Map<string, vscode.Uri[]>();
-  for (const uri of uris) {
-    const folder = vscode.workspace.getWorkspaceFolder(uri);
-    if (!folder) continue;
-    const key = folder.uri.fsPath;
-    const list = byFolder.get(key) ?? [];
-    list.push(uri);
-    byFolder.set(key, list);
-  }
 
   collection.clear();
   lastScores.clear();
@@ -210,36 +173,50 @@ async function lintWorkspace(): Promise<void> {
   let errors = 0;
   let warnings = 0;
 
-  for (const [folderPath, folderUris] of byFolder) {
-    const first = folderUris[0];
-    if (!first) continue;
-    const cfg = buildConfig(folderPath, first);
+  for (const folder of folders) {
+    const folderPath = folder.uri.fsPath;
+    const cfg = buildConfig(folderPath, folder.uri);
     const inputs: { path: string; source: string }[] = [];
     const uriByPath = new Map<string, vscode.Uri>();
-    for (const uri of folderUris) {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      const rel = vscode.workspace.asRelativePath(uri, false);
-      inputs.push({ path: rel, source: new TextDecoder('utf-8').decode(bytes) });
-      uriByPath.set(rel, uri);
+    // F-01.2 / P2-18.4: входы по config.include через WorkspaceContext, с капом и озвучиванием.
+    try {
+      const ctx = workspaceFor(folderPath);
+      const list = ctx.listInputs();
+      for (const item of list) {
+        inputs.push({ path: item.path, source: item.source });
+        uriByPath.set(item.path, vscode.Uri.file(join(folderPath, item.path)));
+      }
+      if (ctx.lastSkippedLarge.length > 0) {
+        const msg = `SA-Kit: пропущено файлов >512 КБ (${ctx.lastSkippedLarge.length}): ${ctx.lastSkippedLarge.map((f) => f.path).join(', ')}`;
+        if (!announcedSkips.has(msg)) {
+          announcedSkips.add(msg);
+          output.appendLine(msg);
+        }
+      }
+    } catch (err) {
+      output.appendLine(
+        `sa-kit: не удалось собрать входы ${folderPath} (${err instanceof Error ? err.message : String(err)})`,
+      );
+      continue;
     }
     const report = runStructural(inputs, cfg);
     filesCount += report.files.length;
     errors += report.summary.errors;
     warnings += report.summary.warnings;
 
-    const diagsByUri = new Map<string, vscode.Diagnostic[]>();
+    const diagsByPath = new Map<string, vscode.Diagnostic[]>();
     for (const file of report.files) {
       const base = file.path.split('#')[0] ?? file.path;
       const uri = uriByPath.get(base);
       if (!uri) continue;
-      const list = diagsByUri.get(uri.toString()) ?? [];
+      const list = diagsByPath.get(base) ?? [];
       for (const d of file.diagnostics) list.push(toVsDiagnostic(d));
-      diagsByUri.set(uri.toString(), list);
+      diagsByPath.set(base, list);
       const prev = lastScores.get(uri.toString());
       lastScores.set(uri.toString(), prev === undefined ? file.score : Math.min(prev, file.score));
     }
-    for (const [key, diagnostics] of diagsByUri) {
-      const uri = folderUris.find((u) => u.toString() === key);
+    for (const [base, diagnostics] of diagsByPath) {
+      const uri = uriByPath.get(base);
       if (uri) collection.set(uri, diagnostics);
     }
   }
@@ -261,7 +238,7 @@ async function provideQuickFixes(
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
   const source = doc.getText();
-  const relPath = vscode.workspace.asRelativePath(doc.uri, false);
+  const relPath = normRelPath(vscode.workspace.asRelativePath(doc.uri, false));
   const workspaceInputs = (await collectWorkspaceInputs(doc)).map((i) => ({
     path: i.path,
     source: i.source,
@@ -283,6 +260,9 @@ async function provideQuickFixes(
         : vd.severity === vscode.DiagnosticSeverity.Warning
           ? 'warn'
           : 'info';
+    // P2-30.1: возвращаем suggestion из data диагностики (семантические замены).
+    const suggestion = (vd as vscode.Diagnostic & { data?: { suggestion?: unknown } }).data
+      ?.suggestion;
     const coreDiag: Diagnostic = {
       ruleId,
       severity,
@@ -292,6 +272,7 @@ async function provideQuickFixes(
         end: { line: vd.range.end.line + 1, column: vd.range.end.character + 1 },
       },
       source: 'structural',
+      ...(typeof suggestion === 'string' ? { suggestion } : {}),
     };
     const plan = planQuickFixForDiagnostic({ path: relPath, source }, cfg, coreDiag, {
       workspaceInputs,
@@ -314,35 +295,56 @@ async function provideQuickFixes(
 
 type CollectedInput = { path: string; uri: vscode.Uri; source: string };
 
-let workspaceCache: { at: number; inputs: CollectedInput[] } | undefined;
+let workspaceCache:
+  | { at: number; folderPath: string; inputs: CollectedInput[] }
+  | undefined;
+const announcedSkips = new Set<string>();
 
-async function collectWorkspaceInputs(current: vscode.TextDocument): Promise<CollectedInput[]> {
+function normRelPath(p: string): string {
+  return p.replaceAll('\\', '/');
+}
+
+/** F-01.2 / P2-18.1: входы из WorkspaceContext по config.include (кэш 3с на папку). */
+async function collectWorkspaceInputs(
+  current: vscode.TextDocument,
+  folderPathArg?: string,
+): Promise<CollectedInput[]> {
+  const folder = vscode.workspace.getWorkspaceFolder(current.uri);
+  const folderPath = folderPathArg ?? folder?.uri.fsPath ?? '';
   let inputs: CollectedInput[];
-  if (workspaceCache && Date.now() - workspaceCache.at < 3000) {
+  if (
+    workspaceCache &&
+    Date.now() - workspaceCache.at < 3000 &&
+    workspaceCache.folderPath === folderPath
+  ) {
     inputs = [...workspaceCache.inputs];
   } else {
-    const uris = await vscode.workspace.findFiles(
-      '**/*.md',
-      '**/{node_modules,.git,dist,coverage}/**',
-      500,
-    );
     inputs = [];
-    for (const uri of uris) {
-      try {
-        const bytes = await vscode.workspace.fs.readFile(uri);
-        if (bytes.byteLength > 512_000) continue;
+    try {
+      const ctx = workspaceFor(folderPath || process.cwd());
+      const list = ctx.listInputs();
+      for (const item of list) {
         inputs.push({
-          path: vscode.workspace.asRelativePath(uri, false),
-          uri,
-          source: new TextDecoder('utf-8').decode(bytes),
+          path: item.path,
+          uri: vscode.Uri.file(join(folderPath, item.path)),
+          source: item.source,
         });
-      } catch {
-        // пропускаем недоступные файлы
       }
+      if (ctx.lastSkippedLarge.length > 0) {
+        const msg = `SA-Kit: пропущено файлов >512 КБ (${ctx.lastSkippedLarge.length}): ${ctx.lastSkippedLarge.map((f) => f.path).join(', ')}`;
+        if (!announcedSkips.has(msg)) {
+          announcedSkips.add(msg);
+          output.appendLine(msg);
+        }
+      }
+    } catch (err) {
+      output.appendLine(
+        `sa-kit: не удалось собрать входы воркспейса (${err instanceof Error ? err.message : String(err)})`,
+      );
     }
-    workspaceCache = { at: Date.now(), inputs: [...inputs] };
+    workspaceCache = { at: Date.now(), folderPath, inputs: [...inputs] };
   }
-  const rel = vscode.workspace.asRelativePath(current.uri, false);
+  const rel = normRelPath(vscode.workspace.asRelativePath(current.uri, false));
   const cur = { path: rel, uri: current.uri, source: current.getText() };
   const idx = inputs.findIndex((i) => i.path === rel);
   if (idx >= 0) inputs[idx] = cur;
@@ -370,6 +372,54 @@ async function provideDefinition(
   );
 }
 
+async function provideReferences(
+  doc: vscode.TextDocument,
+  position: vscode.Position,
+  context: vscode.ReferenceContext,
+): Promise<vscode.Location[] | null> {
+  if (!isLintable(doc)) return null;
+  const found = tokenAtLine(doc.lineAt(position.line).text, position.character);
+  if (!found) return null;
+  const inputs = await collectWorkspaceInputs(doc);
+  const targetBase = baseId(found.token);
+  const declKeys =
+    context.includeDeclaration === false
+      ? new Set(
+          findDeclarationLocations(inputs, found.token).map(
+            (d) => `${d.path}:${d.line}:${d.character}`,
+          ),
+        )
+      : undefined;
+  const locations: vscode.Location[] = [];
+  for (const input of inputs) {
+    const lines = input.source.split('\n');
+    lines.forEach((line, lineIdx) => {
+      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      for (const m of line.matchAll(re)) {
+        if (baseId(m[0]) !== targetBase || m.index === undefined) continue;
+        if (declKeys?.has(`${input.path}:${lineIdx}:${m.index}`)) continue;
+        locations.push(
+          new vscode.Location(
+            input.uri,
+            new vscode.Range(lineIdx, m.index, lineIdx, m.index + m[0].length),
+          ),
+        );
+      }
+    });
+  }
+  return locations.length > 0 ? locations : null;
+}
+
+/** Хэш содержимого входов для ключей кэша покрытия (P2-18.2). */
+function inputsContentHash(inputs: { path: string; source: string }[]): string {
+  let h = 5381;
+  for (const input of inputs) {
+    const s = `${input.path}\0${input.source}`;
+    for (let i = 0; i < s.length; i++) h = ((h * 33) ^ (s.charCodeAt(i) ?? 0)) >>> 0;
+  }
+  return `${inputs.length}:${h.toString(36)}`;
+}
+
 async function provideHover(
   doc: vscode.TextDocument,
   position: vscode.Position,
@@ -378,7 +428,7 @@ async function provideHover(
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
   const inputs = await collectWorkspaceInputs(doc);
-  const rel = vscode.workspace.asRelativePath(doc.uri, false);
+  const rel = normRelPath(vscode.workspace.asRelativePath(doc.uri, false));
   const found = hoverForPosition(inputs, cfg, rel, {
     line: position.line,
     character: position.character,
@@ -531,7 +581,7 @@ async function extractSelectedToRequirement(): Promise<void> {
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const cfg = buildConfig(folder?.uri.fsPath ?? '', doc.uri);
   const inputs = await collectWorkspaceInputs(doc);
-  const probePath = vscode.workspace.asRelativePath(doc.uri, false);
+  const probePath = normRelPath(vscode.workspace.asRelativePath(doc.uri, false));
   const [generated] = planFixes([{ path: probePath, source: '' }], cfg, {
     onlyRule: 'SA-STR-001',
     workspaceInputs: inputs,
@@ -614,10 +664,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const cfg = buildConfig(folderPath, doc.uri);
         const inputs = await collectWorkspaceInputs(doc);
         const index = buildRequirementIndex(inputs, cfg);
-        const coverageKey =
-          folderPath +
-          '|' +
-          inputs.map((i) => `${i.path}:${i.source.length}`).join('|');
+        const coverageKey = `${folderPath}|${inputsContentHash(inputs)}`;
         if (coverageCache?.key !== coverageKey) {
           const report = await traceRequirements({
             rootDir: folderPath,
@@ -665,6 +712,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerDefinitionProvider(
       { language: LANGUAGE_ID, scheme: 'file' },
       { provideDefinition },
+    ),
+    vscode.languages.registerReferenceProvider(
+      { language: LANGUAGE_ID, scheme: 'file' },
+      { provideReferences },
     ),
     vscode.languages.registerHoverProvider({ language: LANGUAGE_ID, scheme: 'file' }, { provideHover }),
     vscode.languages.registerRenameProvider(
@@ -744,16 +795,15 @@ export function activate(context: vscode.ExtensionContext): void {
       if (isLintable(doc)) lintDocument(doc);
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (isLintable(doc)) {
-        lintWorkspaceCache = undefined;
-        void lintDocument(doc);
-      }
+      workspaceCache = undefined;
+      coverageCache = undefined;
+      if (isLintable(doc)) void lintDocument(doc);
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (isLintable(e.document)) scheduleLint(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      lintWorkspaceCache = undefined;
+      workspaceCache = undefined;
       collection.delete(doc.uri);
       lastScores.delete(doc.uri.toString());
       const key = doc.uri.toString();
@@ -766,6 +816,21 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       updateStatusBar(editor?.document, undefined);
     }),
+  );
+
+  // P2-18.2: правки кода/тестов (watched files) сбрасывают кэши покрытия и входов.
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    '**/*.{md,ts,tsx,js,jsx,mjs,cjs,py,feature,rs,kt,kts,php,java,cs,go}',
+  );
+  const resetCaches = (): void => {
+    coverageCache = undefined;
+    workspaceCache = undefined;
+  };
+  context.subscriptions.push(
+    watcher,
+    watcher.onDidChange(resetCaches),
+    watcher.onDidCreate(resetCaches),
+    watcher.onDidDelete(resetCaches),
   );
 
   for (const doc of vscode.workspace.textDocuments) {

@@ -88,8 +88,14 @@ export function runIncremental(
   const affectedSet = new Set(affectedPaths);
   const unchangedFiles = unchangedCandidates.filter((p) => !affectedSet.has(p));
   const recheckPaths = new Set([...changedDocByPath.keys(), ...affectedPaths]);
+  const recheckRoots = new Set([...recheckPaths].map((p) => p.split('#')[0] ?? p));
   const workspaceIndex = buildWorkspaceIndex(docs);
-  const rechecked = runStructural(files, config);
+  // P2-20.3: настоящий частичный пересчёт — правила гоняются только по
+  // изменённым и затронутым файлам, но с полным индексом воркспейса.
+  const subsetInputs = files.filter((f) => recheckRoots.has(f.path));
+  const rechecked = runStructural(subsetInputs, config, {
+    indexOverride: workspaceIndex,
+  });
   const mergedFiles = docs.map((doc) => {
     if (!recheckPaths.has(doc.path)) {
       const old = prevFiles.get(doc.path);
@@ -105,8 +111,7 @@ export function runIncremental(
     );
   });
   // Пересобираем summary из смешанных отчётов: метрики пересчитываем по merged
-  // файлам, а не теряем (P2-20.1); notice берём из свежего полного прогона.
-  void workspaceIndex;
+  // файлам, а не теряем (P2-20.1); notice берём из свежего пересчёта.
   return {
     changedFiles,
     affectedFiles: affectedPaths,
