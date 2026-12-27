@@ -449,7 +449,9 @@ program
       if (stateFile && previousReport) {
         // P2-20.3: инкрементальный путь без предварительного полного прогона —
         // пересчитываются только изменённые/затронутые файлы с полным индексом.
-        const inc = runIncremental(inputs, config, state, previousReport);
+        const inc = runIncremental(inputs, config, state, previousReport, {
+          traceRequirementIds,
+        });
         report = inc.report;
         cliErr(
           `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
@@ -465,27 +467,10 @@ program
         }
       }
       if (report.notice) cliErr(`sa-kit: предупреждение: ${report.notice}`);
-      if (stateFile) {
-        try {
-          writeFileSync(
-            stateFile,
-            JSON.stringify(
-              {
-                hashes: [...state.hashes],
-                configHash: configFingerprint,
-                report,
-              },
-              null,
-              2,
-            ),
-            'utf8',
-          );
-        } catch (err) {
-          cliErr(
-            `sa-kit: предупреждение: не удалось записать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
+      // P1-40.3: state пишется после семантики/baseline (ниже) и атомарно; в файл
+      // кладём структурный снимок этого прогона (report позже пересоздаётся
+      // merge/baseline в новые объекты, снимок не мутируется).
+      const stateReportSnapshot = report;
 
       // Без явного флага режим берётся из конфига (P1-34, включая env
       // SA_KIT_SEMANTIC_MODE, который applyEnvOverrides пишет в ту же настройку);
@@ -789,6 +774,28 @@ program
         } catch (err) {
           cliErr(
             `sa-kit: предупреждение: baseline ${bpPath}: ${err instanceof Error ? err.message : String(err)} — отчёт продолжается без baseline`,
+          );
+        }
+      }
+      // P1-40.3: запись incremental-state после семантики и baseline, атомарно
+      // (tmp+rename): обрыв/ошибка на последующих шагах не оставит битый state.
+      if (stateFile) {
+        try {
+          atomicWriteTextFileSync(
+            stateFile,
+            `${JSON.stringify(
+              {
+                hashes: [...state.hashes],
+                configHash: configFingerprint,
+                report: stateReportSnapshot,
+              },
+              null,
+              2,
+            )}\n`,
+          );
+        } catch (err) {
+          cliErr(
+            `sa-kit: предупреждение: не удалось записать incremental-state ${statePath}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }

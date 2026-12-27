@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { SaKitConfig } from '../config/index.js';
-import { baseId, buildWorkspaceIndex, extractReferences } from '../ids/index.js';
+import {
+  baseId,
+  buildWorkspaceIndex,
+  collectDeclaredIds,
+  extractReferences,
+} from '../ids/index.js';
 import { parseDocument, splitCollection } from '../parser/index.js';
+import { dedupWordsOf } from '../rules/index.js';
 import type { ParsedDocument, Report } from '../types/index.js';
 import { computeQualityMetrics, type InputFile, runStructural } from '../validator/index.js';
 
@@ -31,6 +37,11 @@ function docsOf(files: InputFile[], config: SaKitConfig): ParsedDocument[] {
   });
 }
 
+export interface RunIncrementalOptions {
+  /** Покрытые тестами ID из tracer (для SA-STR-024 на частичном пересчёте, P1-40.2). */
+  traceRequirementIds?: Iterable<string>;
+}
+
 /**
  * Инкрементальный прогон (F-02.2): перепроверяются только изменённые файлы и
  * файлы, ссылающиеся на ID из изменённых; неизменённые диагностики берутся из previous.
@@ -40,6 +51,7 @@ export function runIncremental(
   config: SaKitConfig,
   state: IncrementalState,
   previous?: Report,
+  opts: RunIncrementalOptions = {},
 ): IncrementalReport {
   const changedFiles: string[] = [];
   const unchangedCandidates: string[] = [];
@@ -51,15 +63,19 @@ export function runIncremental(
       state.hashes.set(f.path, h);
     }
   }
-  for (const p of [...state.hashes.keys()]) {
-    if (!files.some((f) => f.path === p)) state.hashes.delete(p);
-  }
+  // P1-40.1: удалённые файлы — тоже изменения состава воркспейса: фиксируем их в
+  // changedFiles и не даём раннему возврату вернуть previous с фантомным файлом.
+  const currentPaths = new Set(files.map((f) => f.path));
+  const deletedFiles = [...state.hashes.keys()].filter((p) => !currentPaths.has(p));
+  for (const p of deletedFiles) state.hashes.delete(p);
+  changedFiles.push(...deletedFiles);
   if (!previous || changedFiles.length === 0) {
     return {
       changedFiles,
       affectedFiles: [],
       unchangedFiles: unchangedCandidates,
-      report: previous ?? runStructural(files, config),
+      report:
+        previous ?? runStructural(files, config, { traceRequirementIds: opts.traceRequirementIds }),
     };
   }
   const docs = docsOf(files, config);
@@ -68,21 +84,74 @@ export function runIncremental(
       .filter((d) => changedFiles.includes(d.path.split('#')[0] ?? d.path))
       .map((d) => [d.path, d] as const),
   );
+  const prevFiles = new Map(previous.files.map((f) => [f.path, f]));
+  const prevIdsByRoot = new Map<string, Set<string>>();
+  for (const f of previous.files) {
+    if (!f.id) continue;
+    const root = f.path.split('#')[0] ?? f.path;
+    const set = prevIdsByRoot.get(root) ?? new Set<string>();
+    set.add(baseId(f.id));
+    prevIdsByRoot.set(root, set);
+  }
   const changedIds = new Set<string>();
   for (const doc of changedDocByPath.values()) {
-    const fmId = doc.frontmatter?.id;
-    if (fmId) changedIds.add(baseId(fmId));
-    for (const h of doc.headings) {
-      const m = h.text.match(/^(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/);
-      if (m?.[0]) changedIds.add(baseId(m[0]));
-    }
+    for (const id of collectDeclaredIds(doc)) changedIds.add(baseId(id));
     for (const ref of extractReferences(doc)) changedIds.add(baseId(ref.id));
   }
-
-  const prevFiles = new Map(previous.files.map((f) => [f.path, f]));
+  // P1-40.2: прежние ID изменённых/удалённых файлов тоже участвуют в затронутости —
+  // иначе смена ID в одном файле не пересчитает ссылающихся и владельцев прежнего ID.
+  for (const root of changedFiles) {
+    for (const id of prevIdsByRoot.get(root) ?? []) changedIds.add(id);
+  }
+  // Supersedes-граф текущего корпуса (id → целевой id) для транзитивных цепочек SA-STR-023.
+  const supersedesById = new Map<string, string>();
+  for (const doc of docs) {
+    const target = doc.frontmatter?.supersedes;
+    if (!target) continue;
+    for (const id of collectDeclaredIds(doc)) {
+      supersedesById.set(baseId(id), baseId(String(target)));
+    }
+  }
+  const chainReachesChanged = (doc: ParsedDocument): boolean => {
+    let cur = doc.frontmatter?.supersedes ? baseId(String(doc.frontmatter.supersedes)) : undefined;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      if (changedIds.has(cur)) return true;
+      seen.add(cur);
+      cur = supersedesById.get(cur);
+    }
+    return false;
+  };
+  const changedDocs = [...changedDocByPath.values()];
+  const declaredCount = new Set(docs.flatMap((d) => collectDeclaredIds(d).map((id) => baseId(id))))
+    .size;
+  const dedupEnabled = declaredCount <= config.thresholds.dedupMaxDocs;
+  const similarToChanged = (doc: ParsedDocument): boolean => {
+    if (!dedupEnabled || changedDocs.length === 0) return false;
+    const own = dedupWordsOf(doc);
+    if (own.size === 0) return false;
+    return changedDocs.some((cd) => {
+      const other = dedupWordsOf(cd);
+      if (other.size === 0) return false;
+      let inter = 0;
+      for (const w of own) if (other.has(w)) inter++;
+      const union = own.size + other.size - inter;
+      return union > 0 && inter / union >= 0.85;
+    });
+  };
   const affectedDocs = docs.filter((doc) => {
     if (changedDocByPath.has(doc.path)) return false;
-    return extractReferences(doc).some((r) => changedIds.has(baseId(r.id)));
+    // Владелец прежнего/текущего ID дубля (SA-STR-003) и другие ссылающиеся (SA-STR-010).
+    if (collectDeclaredIds(doc).some((id) => changedIds.has(baseId(id)))) return true;
+    if (extractReferences(doc).some((r) => changedIds.has(baseId(r.id)))) return true;
+    if (chainReachesChanged(doc)) return true;
+    if (similarToChanged(doc)) return true;
+    // Удаление могло снять SA-STR-025 с парного документа, чей прежний отчёт на него ссылался.
+    if (deletedFiles.length > 0) {
+      const prevFile = prevFiles.get(doc.path);
+      if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-025')) return true;
+    }
+    return false;
   });
   const affectedPaths = [...new Set(affectedDocs.map((d) => d.path))];
   const affectedSet = new Set(affectedPaths);
@@ -95,6 +164,8 @@ export function runIncremental(
   const subsetInputs = files.filter((f) => recheckRoots.has(f.path));
   const rechecked = runStructural(subsetInputs, config, {
     indexOverride: workspaceIndex,
+    // P1-40.2: без этого частичный пересчёт терял SA-STR-024 после правки файла.
+    traceRequirementIds: opts.traceRequirementIds,
   });
   const mergedFiles = docs.map((doc) => {
     if (!recheckPaths.has(doc.path)) {

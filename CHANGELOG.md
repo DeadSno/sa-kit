@@ -14,6 +14,14 @@
 
 Проверено: 245 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогоны собранного `dist`: LSP `spec/a.md` → diagnostics `[]` (раньше SA-STR-003), MCP `a.md`/`./a.md`/`sub/../a.md` → exit 0/score 100, junction `link/new.md` → ошибка confinement за ~11 мс (раньше зависание >30 с).
 
+### Проход 2026-12-27 (2): P1-40 (инкрементальный прогон)
+
+- **P1-40.1**: удалённые файлы учитываются как изменения (`runIncremental`: `deletedFiles` попадают в `changedFiles`, removed из hashes и merged-отчёта; ранний возврат `previous` при удалении больше не возвращает фантомный файл).
+- **P1-40.2**: `traceRequirementIds` проброшены в инкрементальный путь (ядро `RunIncrementalOptions` + CLI) — SA-STR-024 не пропадает после правки при `--with-trace`; affected-множество расширено на владельцев прежних/текущих ID (SA-STR-003), ссылающихся (010), транзитивные supersedes-цепочки (023) и Jaccard-похожие документы (025, через экспортированный `dedupWordsOf`); удаление пересчитывает документы с прежними SA-STR-025.
+- **P1-40.3**: incremental-state пишется после семантики и baseline атомарно (`atomicWriteTextFileSync`, tmp+rename) со структурным снимком прогона; регрессии unit (`tests/unit/incremental.test.ts`): удаление, `--with-trace`, новый дубль ID.
+
+Проверено: 248 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогоны собранного CLI: удаление `b.md` → changed=1, в отчёте только `a.md`; новый дубль → SA-STR-003 в обоих файлах; правка с `--with-trace` → SA-STR-024 сохранён (run2/run3).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -160,7 +160,7 @@ const DEDUP_SKELETON_PHRASES = [
  */
 const DEDUP_WORDS_CACHE = new WeakMap<ParsedDocument, Set<string>>();
 
-function dedupWordsOf(doc: ParsedDocument): Set<string> {
+export function dedupWordsOf(doc: ParsedDocument): Set<string> {
   const cached = DEDUP_WORDS_CACHE.get(doc);
   if (cached) return cached;
   let text = triadScopeText(doc);
