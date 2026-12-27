@@ -36,6 +36,29 @@ export const RU_VAGUE_WORDS: string[] = [
   'юзер-френдли',
 ];
 
+export const DE_VAGUE_WORDS: string[] = [
+  'schnell',
+  'einfach',
+  'benutzerfreundlich',
+  'modern',
+  'angemessen',
+  'in der Regel',
+  'grundsätzlich',
+  'vollständig',
+];
+
+export const FR_VAGUE_WORDS: string[] = [
+  'rapide',
+  'facile',
+  'convivial',
+  'conviviale',
+  'moderne',
+  'approprié',
+  'en général',
+  'généralement',
+  'entièrement',
+];
+
 export const EN_VAGUE_WORDS: string[] = [
   'fast',
   'quickly',

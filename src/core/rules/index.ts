@@ -12,7 +12,13 @@ import {
 } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import type { Diagnostic, ParsedDocument, Severity, SourceRange } from '../types/index.js';
-import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from './dictionaries.js';
+import {
+  DE_VAGUE_WORDS,
+  EN_VAGUE_WORDS,
+  FR_VAGUE_WORDS,
+  RU_STEM_BY_WORD,
+  RU_VAGUE_WORDS,
+} from './dictionaries.js';
 
 export interface RuleContext {
   doc: ParsedDocument;
@@ -20,6 +26,8 @@ export interface RuleContext {
   index: WorkspaceIndex;
   /** Корень воркспейса для ограничения проверок локальных ссылок (MCP content-режим). */
   rootDir?: string;
+  /** Покрытые тестами ID из tracer (F-06.4); undefined — проверка отключена. */
+  traceCoveredIds?: Set<string>;
 }
 
 export interface RuleDef {
@@ -113,10 +121,13 @@ function cachedRegExp(source: string, flags: string): RegExp {
 }
 
 const ROLE_GOAL_RE = new RegExp(
-  `${BOUNDARY_BEFORE}(как|as)${BOUNDARY_AFTER}\\s+[^.]{0,120}?${BOUNDARY_BEFORE}(хочу|want)${BOUNDARY_AFTER}`,
+  `${BOUNDARY_BEFORE}(как|as|als|en tant qu[\\w']*)${BOUNDARY_AFTER}(?:,\\s*|\\s+)[^.]{0,120}?${BOUNDARY_BEFORE}(хочу|want|möchte|je veux|veux)${BOUNDARY_AFTER}`,
   'iu',
 );
-const BENEFIT_RE = new RegExp(`${BOUNDARY_BEFORE}(чтобы|so that)${BOUNDARY_AFTER}`, 'iu');
+const BENEFIT_RE = new RegExp(
+  `${BOUNDARY_BEFORE}(чтобы|so that|damit|afin que|afin de|pour que)${BOUNDARY_AFTER}`,
+  'iu',
+);
 
 export const RULES: RuleDef[] = [
   {
@@ -261,6 +272,12 @@ export const RULES: RuleDef[] = [
       }
       if (config.dictionaries.languages.includes('en')) {
         for (const w of EN_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      if (config.dictionaries.languages.includes('de')) {
+        for (const w of DE_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      if (config.dictionaries.languages.includes('fr')) {
+        for (const w of FR_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
       }
       for (const w of config.dictionaries.extra) pushTerm(w.toLowerCase(), escapeRegExp(w));
       const compiledTerms = terms.map((term) => ({
@@ -628,7 +645,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const phrases =
-        'должно быть обеспечено|должна быть обеспечена|должны быть обеспечены|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке|will be provided|will be stored|shall be ensured|must be ensured|is performed|are stored';
+        'должно быть обеспечено|должна быть обеспечена|должны быть обеспечены|будет осуществляться|осуществляется посредством|осуществляется путём|производится путём|в установленном порядке|will be provided|will be stored|shall be ensured|must be ensured|is performed|are stored|wird bereitgestellt|wird gespeichert|muss gewährleistet werden|sera fourni|sera stocké|doit être assuré';
       const out: Diagnostic[] = [];
       const re = new RegExp(`${BOUNDARY_BEFORE}(${phrases})${BOUNDARY_AFTER}`, 'giu');
       for (const segment of doc.segments) {
@@ -776,9 +793,40 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    id: 'SA-STR-024',
+    title: 'AC без TC: требование не покрыто тестами (только с трассировкой)',
+    defaultSeverity: 'warn',
+    check: ({ doc, traceCoveredIds }) => {
+      if (!traceCoveredIds) return [];
+      const id = doc.frontmatter?.id;
+      if (!id) return [];
+      const heading = doc.headings.find((h) =>
+        /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
+      );
+      if (!heading) return [];
+      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
+      const items = section.split('\n').filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
+      if (items.length === 0) return [];
+      if (traceCoveredIds.has(baseId(id))) return [];
+      return [
+        diag(
+          'SA-STR-024',
+          `AC без TC: требование ${id} не покрыто тестами (sa-kit trace)`,
+          heading.range,
+        ),
+      ];
+    },
+  },
 ];
 
-export { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from './dictionaries.js';
+export {
+  DE_VAGUE_WORDS,
+  EN_VAGUE_WORDS,
+  FR_VAGUE_WORDS,
+  RU_STEM_BY_WORD,
+  RU_VAGUE_WORDS,
+} from './dictionaries.js';
 
 export function listRuleDefinitions(): { id: string; title: string; defaultSeverity: Severity }[] {
   return RULES.map((r) => ({ id: r.id, title: r.title, defaultSeverity: r.defaultSeverity }));

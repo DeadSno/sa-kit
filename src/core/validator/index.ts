@@ -104,6 +104,8 @@ export interface InputFile {
 export interface RunStructuralOptions {
   /** Корень воркспейса для/confinement проверок ссылок. */
   rootDir?: string;
+  /** ID требований, покрытых тестами (для SA-STR-024). */
+  traceRequirementIds?: Iterable<string>;
 }
 
 export function runStructural(
@@ -124,9 +126,12 @@ export function runStructural(
     docs.push(doc);
   }
   const index = buildWorkspaceIndex(docs);
+  const traceCoveredIds = opts.traceRequirementIds
+    ? new Set([...opts.traceRequirementIds].map((i) => i.split('.')[0] ?? i))
+    : undefined;
   const fileReports: FileReport[] = docs.map((doc) => {
     const diagnostics = sortDiagnostics(
-      runStructuralRules({ doc, config, index, rootDir: opts.rootDir }),
+      runStructuralRules({ doc, config, index, rootDir: opts.rootDir, traceCoveredIds }),
     );
     return {
       path: doc.path,

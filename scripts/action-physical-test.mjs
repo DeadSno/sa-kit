@@ -190,6 +190,58 @@ try {
   } finally {
     apiServer.close();
   }
+
+  // F-14: slack-notify отправляет итог в webhook локального стаба
+  let slackBody = '';
+  const slackServer = createHttpServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c.toString('utf8')));
+    req.on('end', () => {
+      slackBody = body;
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok');
+    });
+  });
+  await new Promise((resolvePromise) => slackServer.listen(0, '127.0.0.1', resolvePromise));
+  try {
+    const slackPort = slackServer.address().port;
+    const sarifPath2 = join(tmp, 'slack-test.sarif');
+    writeFileSync(
+      sarifPath2,
+      JSON.stringify({
+        runs: [
+          {
+            results: [
+              { ruleId: 'SA-STR-001', level: 'error', message: { text: 'Нет id' }, locations: [] },
+              { ruleId: 'SA-STR-006', level: 'warning', message: { text: 'Туман' }, locations: [] },
+            ],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const slackRun = await new Promise((resolvePromise) => {
+      const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'slack-notify.mjs')], {
+        env: {
+          ...process.env,
+          SLACK_WEBHOOK_URL: `http://127.0.0.1:${slackPort}/hook`,
+          SARIF_FILE: sarifPath2,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (c) => (out += c.toString('utf8')));
+      child.stderr.on('data', (c) => (out += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ status: code, stdout: out, stderr: out }));
+    });
+    check(
+      'F-14: slack-notify отправляет JSON с итогом в webhook',
+      slackRun.status === 0 && slackBody.includes('нарушений 2') && slackBody.includes('error: 1'),
+      `status=${slackRun.status} body=${slackBody.slice(0, 120)}`,
+    );
+  } finally {
+    slackServer.close();
+  }
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

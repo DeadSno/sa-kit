@@ -3,15 +3,19 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import {
   applySaKitPreset,
+  buildRequirementIndex,
   DEFAULT_CONFIG,
   findDeclarationLocations,
+  HEADING_ID_RE,
   hoverForPosition,
   loadConfig,
   minimalTextEdit,
+  parseDocument,
   planQuickFixForDiagnostic,
   planRename,
   runStructural,
   tokenAtLine,
+  traceRequirements,
   type Diagnostic,
   type SaKitConfig,
 } from '../../src/core/index.js';
@@ -22,6 +26,12 @@ let collection: vscode.DiagnosticCollection;
 let output: vscode.OutputChannel;
 let statusBar: vscode.StatusBarItem;
 const codeLensEmitter = new vscode.EventEmitter<void>();
+let coverageCache:
+  | {
+      key: string;
+      report: Awaited<ReturnType<typeof traceRequirements>>;
+    }
+  | undefined;
 const lastScores = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let lintWorkspaceCache: { at: number; path: string; inputs: { path: string; source: string }[] } | undefined;
@@ -456,15 +466,58 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const lensProvider: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: codeLensEmitter.event,
-    provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
+    async provideCodeLenses(doc: vscode.TextDocument): Promise<vscode.CodeLens[]> {
+      if (!isLintable(doc)) return [];
+      const lenses: vscode.CodeLens[] = [];
       const score = lastScores.get(doc.uri.toString());
-      if (score === undefined) return [];
-      return [
-        new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
-          command: 'saKit.lintFile',
-          title: `SA-Kit: score ${score}`,
-        }),
-      ];
+      if (score !== undefined) {
+        lenses.push(
+          new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
+            command: 'saKit.lintFile',
+            title: `SA-Kit: score ${score}`,
+          }),
+        );
+      }
+      try {
+        const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+        const folderPath = folder?.uri.fsPath ?? '';
+        const cfg = buildConfig(folderPath, doc.uri);
+        const inputs = await collectWorkspaceInputs(doc);
+        const index = buildRequirementIndex(inputs, cfg);
+        const coverageKey =
+          folderPath +
+          '|' +
+          inputs.map((i) => `${i.path}:${i.source.length}`).join('|');
+        if (coverageCache?.key !== coverageKey) {
+          const report = await traceRequirements({
+            rootDir: folderPath,
+            requirementIds: [...index.keys()],
+            exclude: cfg.exclude,
+          });
+          coverageCache = { key: coverageKey, report };
+        }
+        const byId = new Map(
+          coverageCache.report.requirements.map(
+            (r) => [r.id, new Set(r.refs.map((x) => x.testName ?? x.file)).size] as const,
+          ),
+        );
+        const parsed = parseDocument(vscode.workspace.asRelativePath(doc.uri, false), doc.getText());
+        for (const heading of parsed.headings) {
+          const m = heading.text.match(HEADING_ID_RE);
+          if (!m?.[0]) continue;
+          const id = m[0].split('.')[0] ?? m[0];
+          if (!index.has(id)) continue;
+          lenses.push(
+            new vscode.CodeLens(new vscode.Range(heading.line - 1, 0, heading.line - 1, 0), {
+              command: 'saKit.lintFile',
+              title: `Покрыто тестами: ${byId.get(id) ?? 0}`,
+            }),
+          );
+        }
+      } catch {
+        // CodeLens покрытия — best-effort, не падаем в редакторе
+      }
+      return lenses;
     },
   };
 

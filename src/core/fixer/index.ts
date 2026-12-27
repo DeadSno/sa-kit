@@ -263,9 +263,12 @@ export function planFixes(
     const text = doc.segments.map((s) => s.text).join(' ');
     const isUserStory = doc.frontmatter?.type === 'user-story';
     const hasTriad =
-      /(?<![A-Za-zА-Яа-яЁё0-9])(как|as)(?![A-Za-zА-Яа-яЁё0-9])\s+[^.]{0,120}?(?<![A-Za-zА-Яа-яЁё0-9])(хочу|want)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
+      /(?<![A-Za-zА-Яа-яЁё0-9])(как|as|als|en tant qu[\w']*)(?![A-Za-zА-Яа-яЁё0-9])(?:,\s*|\s+)[^.]{0,120}?(?<![A-Za-zА-Яа-яЁё0-9])(хочу|want|möchte|je veux|veux)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
         text,
-      ) && /(?<![A-Za-zА-Яа-яЁё0-9])(чтобы|so that)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(text);
+      ) &&
+      /(?<![A-Za-zА-Яа-яЁё0-9])(чтобы|so that|damit|afin que|afin de|pour que)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
+        text,
+      );
     if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');

@@ -5,6 +5,15 @@
 
 ## [Unreleased] — 2026-12-26
 
+### Проход F6 (F-06.4, F-07.2 ext, F-14 остаток, F-19.1)
+
+- **F-06.4**: SA-STR-024 «AC без TC» при `lint --with-trace` (покрытие из tracer прокидывается в `runStructural`).
+- **F-07.2**: CodeLens «Покрыто тестами: N» в расширении VS Code (кэш trace по сигнатуре входов).
+- **F-14**: `--history` JSONL с трендом score в stderr; Action `post-to-slack` через `scripts/slack-notify.mjs` (физически проверено на локальном webhook-стабе). F-14 закрыта полностью.
+- **F-19.1**: словари de/fr, триады de/fr (Als…möchte…damit, En tant qu'…je veux…afin de), пассивные конструкции de/fr; языки `de`/`fr` в схеме конфига.
+
+Проверено: 166 тестов, typecheck/lint/build (включая расширение), физические cli (trace/history), action (slack), lsp/semantic/mcp-http PASS.
+
 ### Проход F5 (F-02.2, F-02.3, F-17)
 
 - **F-02.2/02.3**: `runIncremental` + `IncrementalState` и CLI `lint --incremental-state`:

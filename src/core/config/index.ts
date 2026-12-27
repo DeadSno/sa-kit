@@ -171,7 +171,7 @@ export const SaKitConfigSchema = z.object({
     .default(['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**']),
   dictionaries: z
     .object({
-      languages: z.array(z.enum(['ru', 'en'])).default(['ru', 'en']),
+      languages: z.array(z.enum(['ru', 'en', 'de', 'fr'])).default(['ru', 'en']),
       extra: z.array(z.string()).default([]),
       allow: z.array(z.string()).default([]),
       stemmed: z.boolean().default(true),
@@ -246,7 +246,7 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
       ...next.ids.patterns,
     };
     const langs = new Set<string>([...next.dictionaries.languages, 'ru', 'en']);
-    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    next.dictionaries.languages = [...langs] as ('ru' | 'en' | 'de' | 'fr')[];
     return next;
   }
   if (preset === 'speckit') {
@@ -262,7 +262,7 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
       ...next.rules,
     };
     const langs = new Set<string>([...next.dictionaries.languages, 'en']);
-    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    next.dictionaries.languages = [...langs] as ('ru' | 'en' | 'de' | 'fr')[];
     return next;
   }
   if (preset === 'openspec') {
@@ -277,7 +277,7 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
       ...next.rules,
     };
     const langs = new Set<string>([...next.dictionaries.languages, 'en']);
-    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    next.dictionaries.languages = [...langs] as ('ru' | 'en' | 'de' | 'fr')[];
     return next;
   }
   if (preset === 'gost') {
@@ -286,7 +286,7 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
     next.ids.patterns = { prd: '^FR-\\d{2,3}$', ...next.ids.patterns };
     next.rules = { 'SA-STR-005': 'off', ...next.rules };
     const langs = new Set<string>([...next.dictionaries.languages, 'ru']);
-    next.dictionaries.languages = [...langs] as ('ru' | 'en')[];
+    next.dictionaries.languages = [...langs] as ('ru' | 'en' | 'de' | 'fr')[];
     return next;
   }
   throw new Error(`Неизвестный пресет "${preset}": ожидается ${SA_KIT_PRESETS.join(', ')}`);

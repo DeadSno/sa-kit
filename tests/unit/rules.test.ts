@@ -440,6 +440,106 @@ ${body}
   });
 });
 
+describe('F-06.4: SA-STR-024 AC без TC', () => {
+  const docFor = (id: string): string => `---
+id: ${id}
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Проверяемо.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('без traceRequirementIds правило выключено; с ними — только непокрытое требование', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const files = [
+      { path: 'a.md', source: docFor('US-001') },
+      { path: 'b.md', source: docFor('US-002') },
+    ];
+    const off = runStructural(files, config);
+    expect(off.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
+      'SA-STR-024',
+    );
+    const on = runStructural(files, config, { traceRequirementIds: ['US-001'] });
+    const hits = on.files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-024').map(() => f.path),
+    );
+    expect(hits).toEqual(['b.md']);
+  });
+});
+
+describe('F-19.1: DE/FR словари и триада', () => {
+  const mkConfig = (lang: 'de' | 'fr') => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.dictionaries.languages = [lang];
+    return cfg;
+  };
+  const story = (body: string): string => `---
+id: US-900
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Проверяемо.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('DE: триада Als…möchte…damit и слово-туман schnell', () => {
+    const report = runStructural(
+      [
+        {
+          path: 'de.md',
+          source: story(
+            'Als Nutzer möchte ich Slots sehen, damit ich planen kann. Das System ist schnell.',
+          ),
+        },
+      ],
+      mkConfig('de'),
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-005');
+    expect(ids).toContain('SA-STR-006');
+  });
+
+  it('FR: триада En tant que…je veux…afin que и слово-туман convivial', () => {
+    const report = runStructural(
+      [
+        {
+          path: 'fr.md',
+          source: story(
+            "En tant qu'utilisateur, je veux voir les créneaux, afin de planifier. L'interface est conviviale.",
+          ),
+        },
+      ],
+      mkConfig('fr'),
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-005');
+    expect(ids).toContain('SA-STR-006');
+  });
+});
+
 describe('F-05: метрики качества', () => {
   it('хорошая фикстура: completeness/clarity/testability/consistency заполнены, traceability=null', () => {
     const report = runStructural(

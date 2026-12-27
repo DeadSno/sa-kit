@@ -436,6 +436,37 @@ try {
     `ok=${gateOk.status} bad=${gateBad.status} blocking=${gateBadJson?.blocking?.length}`,
   );
 
+  // F-06.4: --with-trace диагностирует AC без TC только для непокрытого требования
+  const traceProj = join(tmp, 'trace-check');
+  mkdirSync(join(traceProj, 'spec'), { recursive: true });
+  mkdirSync(join(traceProj, 'tests'), { recursive: true });
+  writeFileSync(join(traceProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const traceDoc = (id) =>
+    `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  writeFileSync(join(traceProj, 'spec', 'a.md'), traceDoc('US-001'), 'utf8');
+  writeFileSync(join(traceProj, 'spec', 'b.md'), traceDoc('US-002'), 'utf8');
+  writeFileSync(join(traceProj, 'tests', 'a.test.ts'), "// covers US-001\ntest('x', () => {});\n", 'utf8');
+  const traceOn = await runCli(['lint', '--with-trace'], traceProj);
+  const traceOff = await runCli(['lint'], traceProj);
+  check(
+    'F-06.4: --with-trace даёт SA-STR-024 для непокрытого US-002 и не даёт без флага',
+    traceOn.stdout.includes('SA-STR-024') && !traceOff.stdout.includes('SA-STR-024'),
+    `on=${traceOn.status} off=${traceOff.status}`,
+  );
+
+  // F-14: --history дописывает JSONL и печатает тренд score
+  const historyPath = join(proj, 'history.jsonl');
+  await runCli(['lint', 'spec/a.md', '--history', historyPath], proj);
+  const histSecond = await runCli(['lint', 'spec/a.md', '--history', historyPath], proj);
+  const histLines = readFileSync(historyPath, 'utf8').trim().split('\n').filter(Boolean);
+  check(
+    'F-14: --history ведёт JSONL и печатает тренд при повторном запуске',
+    histLines.length === 2 &&
+      histLines.every((l) => JSON.parse(l).score !== undefined) &&
+      histSecond.stderr.includes('trend score'),
+    `lines=${histLines.length} stderr=${histSecond.stderr.trim().split('\n').pop() ?? ''}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

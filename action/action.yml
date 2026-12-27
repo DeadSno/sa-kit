@@ -46,6 +46,14 @@ inputs:
     description: Публиковать/обновлять комментарий с итогом lint в PR (нужен format sarif)
     required: false
     default: 'false'
+  post-to-slack:
+    description: Отправить итог lint в Slack (нужен вход slack-webhook-url)
+    required: false
+    default: 'false'
+  slack-webhook-url:
+    description: Slack webhook URL для post-to-slack (передавайте из секрета вызывающего workflow)
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -123,6 +131,13 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         SARIF_FILE: sa-kit.sarif
       run: node "$GITHUB_ACTION_PATH/scripts/pr-comment.mjs"
+
+    - if: inputs.post-to-slack == 'true' && steps.lint.outputs.sarif_valid == 'true'
+      shell: bash
+      env:
+        SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
+        SARIF_FILE: sa-kit.sarif
+      run: node "$GITHUB_ACTION_PATH/scripts/slack-notify.mjs"
 
     - if: steps.lint.outputs.exit_code != '0' && steps.lint.outputs.exit_code != ''
       shell: bash

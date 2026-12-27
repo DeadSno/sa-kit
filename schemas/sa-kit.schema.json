@@ -48,7 +48,9 @@
             "type": "string",
             "enum": [
               "ru",
-              "en"
+              "en",
+              "de",
+              "fr"
             ]
           }
         },

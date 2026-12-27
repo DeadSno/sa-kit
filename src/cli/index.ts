@@ -171,6 +171,7 @@ program
   .option('--fail-under <n>', 'порог score для exit 1', parseFailUnder)
   .option('--no-cache', 'не использовать кэш семантики')
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
+  .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
   .option(
     '--preset <name>',
     'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
@@ -179,6 +180,7 @@ program
   )
   .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)')
   .option('--incremental-state <path>', 'файл состояния для инкрементального прогона (F-02.2)')
+  .option('--history <path>', 'JSONL-история score/metrics для тренда (F-14)')
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .option(
@@ -222,7 +224,20 @@ program
         });
         console.error(`sa-kit: --fix изменил файлов: ${changed}`);
       }
-      let report = runStructural(inputs, config);
+      let traceRequirementIds: string[] | undefined;
+      if (opts.withTrace) {
+        const parsedInputs = inputs.map((i) => parseDocument(i.path, i.source));
+        const traceIds = [...buildWorkspaceIndex(parsedInputs).keys()];
+        const traceReport = await traceRequirements({
+          rootDir: cwd,
+          requirementIds: traceIds,
+          exclude: config.exclude,
+        });
+        traceRequirementIds = traceReport.requirements
+          .filter((r) => r.refs.length > 0)
+          .map((r) => r.id);
+      }
+      let report = runStructural(inputs, config, { traceRequirementIds });
       const statePath = opts.incrementalState as string | undefined;
       if (statePath) {
         const stateFile = resolve(cwd, statePath);
@@ -336,7 +351,7 @@ program
               ? { path: i.path, source: readFileSync(resolve(cwd, i.path), 'utf8') }
               : i,
           );
-          report = runStructural(inputs, config);
+          report = runStructural(inputs, config, { traceRequirementIds });
           for (const [realPath, diags] of semanticDiagsByPath) {
             const isCollection = report.files.some((f) => f.path.startsWith(`${realPath}#`));
             if (!isCollection) {
@@ -430,7 +445,7 @@ program
               path: i.path,
               source: workSource.get(i.path) ?? i.source,
             }));
-            report = runStructural(inputs, config);
+            report = runStructural(inputs, config, { traceRequirementIds });
             for (const [path, diags] of semanticByPath) {
               report = mergeDiagnostics(report, path, diags, config);
             }
@@ -452,6 +467,36 @@ program
           console.error(`sa-kit: baseline подавил нарушений: ${applied.suppressed}`);
         } else {
           console.error(`sa-kit: baseline не найден: ${bp} (создайте через --baseline-update)`);
+        }
+      }
+      if (opts.history) {
+        const historyPath = resolve(cwd, opts.history as string);
+        let previousScore: number | undefined;
+        try {
+          if (existsSync(historyPath)) {
+            const lines = readFileSync(historyPath, 'utf8').trim().split('\n').filter(Boolean);
+            const last =
+              lines.length > 0
+                ? (JSON.parse(lines[lines.length - 1] ?? '{}') as { score?: unknown })
+                : undefined;
+            if (typeof last?.score === 'number') previousScore = last.score;
+          }
+        } catch {
+          previousScore = undefined;
+        }
+        const entry = {
+          ts: new Date().toISOString(),
+          score: report.summary.score,
+          errors: report.summary.errors,
+          warnings: report.summary.warnings,
+          metrics: report.summary.metrics ?? null,
+        };
+        writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
+        if (previousScore !== undefined) {
+          const delta = report.summary.score - previousScore;
+          console.error(
+            `sa-kit: trend score ${previousScore} → ${report.summary.score} (${delta >= 0 ? '+' : ''}${delta})`,
+          );
         }
       }
       console.log(formatReport(report, parseFormat(opts.format as string), config));
