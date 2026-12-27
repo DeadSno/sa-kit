@@ -1022,6 +1022,30 @@ ${body}
   });
 });
 
+describe('P2-48: нормативные правила без H2 применяют ко всему документу', () => {
+  it('плоский документ (только H1): 018/022/026/027 срабатывают по всему тексту', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.ears = { enabled: true };
+    const source = `---
+id: FR-970
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+Система сохраняет данные. Пользователь может нажать кнопку. Этот обработчик не должен падать. Администратор обязан проверить заявку.
+`;
+    const report = runStructural([{ path: 'flat.md', source }], config);
+    const ids = (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    expect(ids).toContain('SA-STR-027');
+    expect(ids).toContain('SA-STR-022');
+    expect(ids).toContain('SA-STR-018');
+    expect(ids).toContain('SA-STR-026');
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);

@@ -86,6 +86,13 @@
 
 Проверено: 260 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, typecheck+build расширения локальными `tsc`/`tsup`, физические cli/lsp/action/semantic/mcp-http PASS.
 
+### Проход 2026-12-27 (11): P2-41, P2-48 (пресеты и область нормативных правил — документация)
+
+- **P2-41** (вариант «исправить документацию»): `docs/INTEGRATION.md`, `spec-kit-extension/commands/lint.md` и комментарий в `src/core/config/index.ts` больше не обещают «триаду EN» для пресетов `speckit`/`openspec` — SA-STR-005 работает только для `type: user-story`, у типовых `spec.md` без frontmatter его нет. Шаблон `spec-kit-extension/config/sa-kit-config.template.yml` переписан в информационный (без мёртвых ключей `preset/paths/extra_args`): команда жёстко использует `--preset speckit`, пути/опции — через `$ARGUMENTS`, правила — через `sa-kit.config.json`.
+- **P2-48** (вариант «задокументировать + регрессия»): в EARS-разделе `docs/INTEGRATION.md` явно описан scope SA-STR-018/022/026/027 — пропускаются только явно ненормативные разделы; без H2 весь текст нормативен, в документе с заголовками нормативна и преамбула до первого H2. Регрессия в `tests/unit/rules.test.ts` пинит плоский документ (018/022/026/027 срабатывают).
+
+Проверено: 261 тест, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS; temp-прогон `init --target speckit` + `lint --preset speckit` → только SA-STR-009, SA-STR-005 отсутствует (как задокументировано).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

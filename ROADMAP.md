@@ -30,17 +30,9 @@
 
 ## Деталь: Документация, локализация, сайт и примеры
 
-### Задача P2-41: Пресеты `speckit`/`openspec` — обещание «триада EN» не выполняется, шаблон конфига Spec Kit мёртв
-Подтверждено по коду и прогону: `docs/INTEGRATION.md:89-90` и комментарий `src/core/config/index.ts:322` обещают «остаются словарь, триада EN и ссылки», но SA-STR-005 применяется только к `type: user-story` (`src/core/rules/index.ts:321`), а у `spec.md` без frontmatter тип отсутствует; `init --target speckit` → линт с `--preset speckit` SA-STR-005 не выдаёт. Шаблон `spec-kit-extension/config/sa-kit-config.template.yml:2-4` (`preset/paths/extra_args`) не читается ни CLI, ни командой (`spec-kit-extension/commands/lint.md:24` жёстко задаёт `--preset speckit`).
-- Подзадача P2-41.1: либо реализовать триаду EN для пресетов без `type` (явный opt-in), либо исправить документацию на фактическое поведение; синхронизировать/удалить мёртвые ключи шаблона Spec Kit.
-
 ### Задача P2-47: Мелкий docs drift после 0.0.3
 Подтверждено по коду: заголовки SA-STR-005/006 пишут «RU/EN», хотя словари/триады RU/EN/de/fr (`src/core/rules/index.ts:319,338`, `src/core/reporter/index.ts:189-190`); JSDoc поля `testability` говорит «доля документов», а код считает долю измеримых AC-пунктов (`src/core/types/index.ts:84`, `src/core/validator/index.ts:37-65,73`); комментарий `src/core/reporter/index.ts:9` утверждает обратное фактическому переводу JSON/SARIF (`:320,475-489`); `docs/ARCHITECTURE.md:7` описывает core как «без IO-форматов», хотя config/workspace/cache/fixer/semantic делают fs/fetch IO; `action.yml:17-19` описывает формат только `sarif|text|json` при поддержке `html|badge|csv` в CLI (`src/cli/index.ts:247-250`); `action/README.md` без нужного `pull-requests: write` для `comment-on-pr`; `README.en.md:79-81` без подмножества возможностей VS Code, описанного в `README.md:80-86`; комментарий-пример в `scripts/pack-smoke.mjs:5` упоминает 0.0.2.
 - Подзадача P2-47.1: синхронно исправить тексты/комментарии (без изменения поведения), перегенерировать при необходимости JSON-схему и проверить `sync-templates`.
-
-### Задача P2-48: EARS/нормативные правила без H2 применяют ко всему документу
-Подтверждено по коду и прогону: SA-STR-018/022/026/027 пропускают секцию только при `section && !isNormativeSection(...)` (`src/core/rules/index.ts:752,900,1020,1075`); если H2 нет, весь текст считается нормативным. Прогон: документ с H1 и «Система сохраняет данные.» при `ears.enabled` получил SA-STR-027. В документации это ограничение не отражено.
-- Подзадача P2-48.1: либо ограничить правила нормативными секциями/преамбулой при отсутствии H2, либо явно задокументировать текущее поведение в `docs/INTEGRATION.md` (EARS-раздел) и добавить регрессию.
 
 ### Задача P2-49: Лимит `dedupMaxDocs` считает уникальные ID, а не документы
 Подтверждено по коду: и правило, и notice используют `index.size` (`src/core/rules/index.ts:1135`, `src/core/validator/index.ts:152-155`) — число уникальных ID в индексе, а не число документов; текст notice «в индексе N документов» неточен, документы без ID в лимит не попадают.

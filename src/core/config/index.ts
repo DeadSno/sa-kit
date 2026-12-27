@@ -326,7 +326,8 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
     return next;
   }
   if (preset === 'speckit') {
-    // Spec Kit: specs/<feature>/spec.md без frontmatter; работают словарь, триада EN и ссылки.
+    // Spec Kit: specs/<feature>/spec.md без frontmatter; работают словарь и ссылки
+    // (триада SA-STR-005 — только для type: user-story, P2-41).
     next.collections.enabled = true;
     next.ids.patterns = { prd: '^FR-\\d{3}$', ...next.ids.patterns };
     next.rules = {

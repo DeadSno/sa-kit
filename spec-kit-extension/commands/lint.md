@@ -18,7 +18,8 @@ $ARGUMENTS
 ### Step 1: Запустить линтер
 
 Пресет `speckit` отключает правила ID/AC-заголовков под формат Spec Kit и оставляет
-словарь, триаду EN и проверку ссылок:
+словарь и проверку ссылок (триада SA-STR-005 работает только для документов
+с `type: user-story`):
 
 ```bash
 npx -y sa-kit lint specs --preset speckit $ARGUMENTS
