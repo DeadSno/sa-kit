@@ -171,6 +171,20 @@
 
 Проверено: corpus-eval gate 100% (production), INCOSE/ReqEval харнессы exit 0, unit-тесты словаря/030.
 
+### Проход 2026-12-27 (24): P2-36 улучшения правил по INCOSE (словарь, SA-STR-030)
+
+- EN-словарь SA-STR-006 дополнен INCOSE R07/R08 пробелами, найденными в FN‑разборе INCOSE‑корпуса (`normally`, `reasonably`, `acceptable`, `allowable`, `always`, `as soon as`, `if possible`, `inclusive/including but not limited to`): внешний R07&08 вырос с P=94%/R=59% до **P=96%/R=96%** (TP=26).
+- SA-STR-030 расширен дистанциями (feet/ft/meter/ft и RU‑стеммы), концентрациями (`part per trillion/million`, `ppm`) и веткой аппроксиматоров с bare‑числами («about every 60»): внешний R33 вырос с P=83%/R=45% до **P=90%/R=82%** (TP=9); unit-кейсы для bare-аппроксиматоров и концентраций добавлены. Собственный corpus-gate при этом сохранён (micro TP=287 FP=0 FN=0).
+
+Проверено: INCOSE/ReqEval харнессы, corpus-eval gate 100% (production), unit-тесты правил 006/030.
+
+### Проход 2026-12-27 (23): P2-36 улучшения по внешним корпусам (словарь, SA-STR-030, анализ 018)
+
+- По FN‑разбору INCOSE: EN‑словарь SA‑STR‑006 дополнен escape clauses и R07‑пробелами (`if possible`, `reasonably`, `acceptable`, `allowable`, `normally`, `always`, `as soon as`, `inclusive/including but not limited to`): R07&08 вырос до **P=96%/R=96%** (TP=26). SA‑STR‑030 расширен дистанциями (feet/ft/meter и RU‑стеммы), концентрациями (`part per trillion/million`, `ppm`) и веткой аппроксиматоров с bare‑числами («about every 60»): R33 вырос до **P=90%/R=82%** (TP=9); +3 корпусных кейса (435; micro TP=287 FP=0 FN=0), два 022‑кейса с «many» дополнены мульти‑лейблом 006.
+- По ReqEval: FN‑разбор SA‑STR‑018 (mid‑sentence it/its/their — вне охвата правила; FP — детерминатив «This function…» и expletive «It shall be possible…») показал, что точечные исключения ломают собственный корпус (S105/S106) и внешний TP, поэтому правило сознательно не меняется; вывод зафиксирован в `docs/BENCHMARK.md`.
+
+Проверено: corpus-eval gate 100% (production), INCOSE/ReqEval харнессы, unit-тесты 006/030; откат эвристики 018 подтверждён восстановлением TP=287/FP=0.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

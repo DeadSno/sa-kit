@@ -776,6 +776,10 @@ export const RULES: RuleDef[] = [
               m = re.exec(segment.text);
               continue;
             }
+            // P2-36: детерминатив «This function…» и expletive «It shall be possible…»
+            // на ReqEval дают FP, но их исключения ломают собственный корпус (S105/S106)
+            // и TP на внешних nocuous-строках (детерминатив/expletive неотличимы без POS) —
+            // правило сознательно остаётся широким, ограничение зафиксировано в BENCHMARK.
             out.push(
               diag(
                 'SA-STR-018',
@@ -1281,9 +1285,7 @@ export const RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc }) => {
       const physicalWithUnit =
-        /\d+(?:[.,]\d+)?\s*(?:В|Вт|кВт|кг|см|мм|км|метр\w*|фут\w*|ярд\w*|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|meters?|metres?|feet|foot|ft|yards?|miles?|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/;
-      const anyUnit =
-        /\d+(?:[.,]\d+)?\s*(?:секунд\w*|минут\w*|час\w*|дней|дня|день|мс|sec\w*|min\w*|hours?|days?|%|В|Вт|кВт|кг|см|мм|км|метр\w*|фут\w*|ярд\w*|°C|°F|Гц|кГц|МГц|Ом|Па|бар|V|W|kW|kg|cm|mm|km|meters?|metres?|feet|foot|ft|yards?|miles?|inches|inch|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/i;
+        /\d+(?:[.,]\d+)?\s*(?:В|Вт|кВт|кг|см|мм|км|метр\w*|фут\w*|ярд\w*|°C|°F|Гц|кГц|МГц|Ом|Па|бар|parts?\s+per\s+(?:trillion|million|billion)|ppm|V|W|kW|kg|cm|mm|km|meters?|metres?|feet|foot|ft|yards?|miles?|Hz|MHz|Pa|bar)(?![A-Za-zА-Яа-яЁё0-9])/;
       const approxRe = /(approximately|about|около|примерно|приблизительн\w*)/i;
       const strongToleranceRe = /(±|\+\/-|погрешност|допуск|≤|≥|<=|>=|в пределах)|\d\s*[–—-]\s*\d/i;
       const toleranceRe =
@@ -1299,8 +1301,10 @@ export const RULES: RuleDef[] = [
           const raw = s[0];
           const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
           const lead = raw.length - raw.trimStart().length;
+          // P2-36: аппроксиматор + любое число (даже без единицы: «about every 30»)
+          // без сильного допуска — граница неопределена.
           const vagueBound =
-            approxRe.test(trimmed) && anyUnit.test(trimmed) && !strongToleranceRe.test(trimmed);
+            approxRe.test(trimmed) && /\d/.test(trimmed) && !strongToleranceRe.test(trimmed);
           if (
             trimmed &&
             ((physicalWithUnit.test(trimmed) && !toleranceRe.test(trimmed)) || vagueBound)

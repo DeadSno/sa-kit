@@ -1215,6 +1215,9 @@ ${body}
     expect(run030('Устройство выдерживает падение с высоты 4 feet.')).toHaveLength(1);
     expect(run030('The LIR shall report within approximately every 10 sec.')).toHaveLength(1);
     expect(run030('Напряжение составляет около 12 В ±5%.')).toHaveLength(0);
+    // P2-36 (INCOSE R33): аппроксиматор с bare-числом и концентрация без допуска.
+    expect(run030('The LIR shall report about every 60.')).toHaveLength(1);
+    expect(run030('The System shall limit contamination to 1 part per trillion.')).toHaveLength(1);
   });
 });
 
