@@ -36,6 +36,7 @@ import {
   HEADING_ID_RE,
   hoverForPosition,
   ID_TOKEN_REGEX,
+  MAX_DOC_BYTES,
   minimalTextEdit,
   parseDocument,
   planQuickFixForDiagnostic,
@@ -171,6 +172,7 @@ export function createLspServer() {
   let initOptions: InitOptions = {};
   let shutdownRequested = false;
   const scanned = new Map<string, string>();
+  const reportedLargeOpen = new Set<string>();
 
   let configCache: { key: string; cfg: SaKitConfig } | undefined;
   let lastConfigError = '';
@@ -262,7 +264,22 @@ export function createLspServer() {
 
   function allInputs(): LspInput[] {
     const merged = new Map<string, string>(scanned);
-    for (const doc of documents.all()) merged.set(relPathForUri(doc.uri), doc.getText());
+    for (const doc of documents.all()) {
+      const path = relPathForUri(doc.uri);
+      const text = doc.getText();
+      // P2-44: кап 512 КБ применяется и к открытому документу (раньше он обходил кап).
+      if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) {
+        merged.delete(path);
+        if (!reportedLargeOpen.has(doc.uri)) {
+          reportedLargeOpen.add(doc.uri);
+          connection.console.log(
+            `SA-Kit LSP: файл ${path} превышает лимит ${MAX_DOC_BYTES} байт и пропущен`,
+          );
+        }
+        continue;
+      }
+      merged.set(path, text);
+    }
     return [...merged.entries()].map(([path, source]) => ({
       uri: isAbsolute(path) ? pathToFileURL(path).href : pathToFileURL(join(rootPath, path)).href,
       path,

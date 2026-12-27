@@ -63,6 +63,29 @@
 
 Проверено: 256 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS.
 
+### Проход 2026-12-27 (8): P2-43 (sa_sync_jira: санитизация, пагинация, коллекции)
+
+- **P2-43.1**: `safeBody` нейтрализует все `---`-строки (`/gm`), `safePullKey` санитизирует внешние ключи перед подстановкой в YAML `id:` и `path:` (только `[A-Za-z0-9_.-]`, свёртка `..`, fallback `ISSUE`, `JSON.stringify` для id); Jira `startAt/maxResults` и YouTrack `$skip/$top` пагинируются до конца выборки (бюджет 100 страниц).
+- **P2-43.2**: `exportedIssues()` разделяет документы-коллекции через `splitCollection` при `collections.enabled`, поэтому в push уходят виртуальные требования `FR-01`/`FR-02`, а не только файловый ID.
+- Регрессии в `tests/integration/mcp.test.ts` на локальных Jira/YouTrack-стабах: 125/105 issues (2 запроса), враждебный key с `/../`/`\n`, две строки `---` в описании, push двух требований из коллекции.
+
+Проверено: 258 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, физические cli/lsp/action/semantic/mcp-http PASS.
+
+### Проход 2026-12-27 (9): P2-44 (кап 512 КБ, атомарность baseline, актуальность семантики)
+
+- **P2-44.1**: `sa_trace_requirements` собирает входы требований через `WorkspaceContext.listInputs` (config.include/exclude, кап 512 КБ) и возвращает `skippedLarge` при пропуске больших файлов; LSP (`allInputs`) и VS Code (`collectWorkspaceInputs`) применяют тот же кап к открытым документам с озвучиванием пропуска.
+- **P2-44.2**: `saveBaseline` пишет атомарно через `atomicWriteTextFileSync` (incremental-state уже атомарен с P1-40); после `--fix-semantic` семантические диагностики пересчитываются по новому тексту, а при исчезновении цитаты помечаются `[устарело: текст изменён — перепроверьте]` вместо ложных координат/молчаливой потери.
+- Регрессии: `tests/unit/baseline.test.ts` (атомарная запись), `tests/integration/mcp.test.ts` (trace-кап и `skippedLarge`), физические P0-2/P2-13.3 для `--fix-semantic`.
+
+Проверено: 260 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, typecheck расширения, физические cli/lsp/action/semantic/mcp-http PASS.
+
+### Проход 2026-12-27 (10): P2-45 (VS Code расширение)
+
+- **P2-45.1**: настройка `saKit.enabled` объявлена в манифесте расширения (boolean без default — сохранена tri-state-логика `isLintable`), события активации дополнены `onLanguage:markdown`, чтобы `saKit.enabled=true` без `sa-kit.config.json` реально включал расширение.
+- **P2-45.2**: rename в расширении обновляет упоминания ID в коде/тестах через `findCodeReferences` (как LSP, P1-10); watcher-сброс кэшей вызывает `codeLensEmitter.fire()` для немедленного перерендера CodeLens покрытия. README расширения синхронизирован. Живая проверка в VS Code хосте остаётся за пределами CI (остаток F-01.3).
+
+Проверено: 260 тестов, typecheck/lint (остался 1 pre-existing info в нетронутом `src/cli/index.ts:68`), build, typecheck+build расширения локальными `tsc`/`tsup`, физические cli/lsp/action/semantic/mcp-http PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

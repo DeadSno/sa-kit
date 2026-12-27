@@ -22,23 +22,6 @@
 
 ## Деталь: MCP-синк, trace и кап размера
 
-### Задача P2-43: `sa_sync_jira` — санитизация pull, пагинация и коллекции
-Подтверждено по коду (живой трекер не поднимался): `safeBody` заменяет только первый `---`-ряд (`src/mcp/tools.ts:376-377`); `key`/`idReadable`/`issue.key` подставляются в YAML `id:` и `path:` без санитизации (`src/mcp/tools.ts:428-433,514-516`); Jira search `maxResults=100` без пагинации (`src/mcp/tools.ts:498`), у YouTrack пагинации нет; `exportedIssues()` не разделяет коллекции (`listInputs` без `splitCollection`, `src/mcp/tools.ts:378-387`), поэтому для zooticket-коллекций синхронизируется только файловый ID/общее описание.
-- Подзадача P2-43.1: санитизировать ключи/пути pull (валидный ID или fallback, экранирование YAML), `safeBody` с глобальной заменой, пагинация Jira/YouTrack до конца выборки.
-- Подзадача P2-43.2: синхронизировать виртуальные требования коллекций (split перед экспортом); регрессии на локальных Jira/YouTrack-стабах, включая >100 issues и враждебный key.
-
-### Задача P2-44: Единый кап 512 КБ не выполняется в trace и открытых документах; state/baseline не атомарны
-Подтверждено по коду: `sa_trace_requirements` читает `fg.sync(config.include)` + `readFileSync` без `WorkspaceContext.listInputs` и без капа (`src/mcp/tools.ts:304-313`); LSP/расширение добавляют открытый документ независимо от размера (`src/lsp/server.ts:254-261`, `vscode-extension/src/extension.ts:347-351`); incremental-state пишется `writeFileSync` без tmp+rename (`src/cli/index.ts:470`); после `--fix-semantic` в отчёт мержатся `semanticDiagsByPath`, рассчитанные по старому тексту (`src/cli/index.ts:629-658`).
-- Подзадача P2-44.1: собирать trace-входы через `WorkspaceContext` (кап + озвучивание пропущенных), применить тот же кап к открытым документам LSP/расширения или явно задокументировать исключение.
-- Подзадача P2-44.2: атомарно писать incremental-state и baseline (`atomicWriteTextFileSync`); после `--fix-semantic` пересчитывать семантические диагностики по новому тексту или помечать их устаревшими.
-
-## Деталь: VS Code расширение
-
-### Задача P2-45: Активация, rename и кэши расширения расходятся с LSP и манифестом
-Подтверждено по коду: `isLintable` поддерживает `saKit.enabled`, но настройка не объявлена в `contributes.configuration`, а `activationEvents` содержит только `workspaceContains:sa-kit.config.json` (`vscode-extension/package.json:19-21,65-87`, `vscode-extension/src/extension.ts:94-103`) — явный `saKit.enabled=true` без конфиг-файла расширение не активирует; rename в расширении не обновляет упоминания в коде/тестах, в отличие от LSP (`src/lsp/server.ts:643-661`, `vscode-extension/src/extension.ts:481-501`); watcher сбрасывает кэши, но не вызывает `codeLensEmitter.fire()` (`vscode-extension/src/extension.ts:821-834`).
-- Подзадача P2-45.1: объявить `saKit.enabled` в манифесте и согласовать `activationEvents` с логикой `isLintable`.
-- Подзадача P2-45.2: пробросить code-references в rename расширения (как `findCodeReferences` в LSP) и обновлять CodeLens при watcher-сбросах; проверить в живом хосте нельзя в CI — unit/ручная проверка остаётся за пределами CI (связь с F-01.3/F-08.3, не дубль).
-
 ## Деталь: Тесты и coverage
 
 ### Задача P2-46: Coverage-гейт не охватывает адаптеры CLI/MCP/LSP/расширения

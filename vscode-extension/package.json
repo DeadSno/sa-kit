@@ -17,7 +17,8 @@
     "Other"
   ],
   "activationEvents": [
-    "workspaceContains:sa-kit.config.json"
+    "workspaceContains:sa-kit.config.json",
+    "onLanguage:markdown"
   ],
   "main": "./dist/extension.js",
   "scripts": {
@@ -65,6 +66,10 @@
     "configuration": {
       "title": "SA-Kit",
       "properties": {
+        "saKit.enabled": {
+          "type": "boolean",
+          "description": "Вкл/выкл расширения: true — работать и без sa-kit.config.json, false — полностью выключить; без значения — автоматически по наличию sa-kit.config.json"
+        },
         "saKit.preset": {
           "type": "string",
           "enum": ["", "zooticket", "speckit", "openspec", "gost"],

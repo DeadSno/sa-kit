@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import fg from 'fast-glob';
 import {
   applyBaseline,
   atomicWriteTextFileSync,
@@ -28,6 +27,7 @@ import {
   type SaKitConfig,
   SEMANTIC_RULES,
   saveBaseline,
+  splitCollection,
   TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
@@ -311,16 +311,12 @@ export async function callTool(
       };
     case 'sa_trace_requirements': {
       const codeRoot = typeof args.root === 'string' ? resolveConfined(root, args.root) : root;
-      const mdFiles = fg.sync(config.include, {
-        cwd: root,
-        ignore: config.exclude,
-        absolute: true,
-        onlyFiles: true,
-      });
+      // P2-44: входы требований — через WorkspaceContext.listInputs (config.include,
+      // exclude, кап 512 КБ и озвучивание пропущенных), а не прямой fg+readFileSync.
+      const ctx = workspaceFor(root);
+      const mdInputs = ctx.listInputs();
       const ids = [
-        ...buildWorkspaceIndex(
-          mdFiles.map((p) => parseDocument(p, readFileSync(p, 'utf8'))),
-        ).keys(),
+        ...buildWorkspaceIndex(mdInputs.map((i) => parseDocument(i.path, i.source))).keys(),
       ];
       const includeDocs = args.includeDocs === true;
       const junitFiles = Array.isArray(args.junitFiles)
@@ -328,7 +324,7 @@ export async function callTool(
             .filter((p): p is string => typeof p === 'string')
             .map((p) => resolveConfined(root, p))
         : undefined;
-      return traceRequirements({
+      const trace = await traceRequirements({
         rootDir: codeRoot,
         requirementIds: ids,
         exclude: config.exclude,
@@ -336,6 +332,9 @@ export async function callTool(
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
       });
+      return ctx.lastSkippedLarge.length > 0
+        ? { ...trace, skippedLarge: ctx.lastSkippedLarge }
+        : trace;
     }
     case 'sa_plan_fixes': {
       const doc = resolveDoc(root, args);
@@ -383,12 +382,30 @@ export async function callTool(
           .replace(/[\r\n]+/g, ' ')
           .replace(/^\s*#+\s*/, '')
           .trim() || 'Без названия';
+      // P2-43: глобальная замена всех `---`-строк (без /g заменялся только первый).
       const safeBody = (s: string): string =>
-        s.replace(/\r\n?/g, '\n').replace(/^---$/m, '--- ').trim();
+        s.replace(/\r\n?/g, '\n').replace(/^---$/gm, '--- ').trim();
+      // P2-43: внешний ключ трекера не должен ломать frontmatter или путь pull.
+      const safePullKey = (raw: string): string => {
+        const cleaned = raw
+          .replace(/[^A-Za-z0-9_.-]/g, '_')
+          .replace(/\.{2,}/g, '_')
+          .replace(/^\.+/, '')
+          .trim();
+        return /^[A-Za-z0-9]/.test(cleaned) ? cleaned.slice(0, 80) : 'ISSUE';
+      };
       const exportedIssues = (): { key: string; fields: Record<string, unknown> }[] => {
+        const cfg = loadConfigCached(root);
         const docs = workspaceFor(root)
           .listInputs()
-          .map((i) => parseDocument(i.path, i.source));
+          .flatMap((i) => {
+            const doc = parseDocument(i.path, i.source);
+            if (cfg.collections.enabled && !doc.frontmatter?.id) {
+              const parts = splitCollection(doc);
+              if (parts.length > 0) return parts;
+            }
+            return [doc];
+          });
         return (
           JSON.parse(formatJira(docs)) as {
             issues: { key: string; fields: Record<string, unknown> }[];
@@ -423,26 +440,32 @@ export async function callTool(
         };
         const query = encodeURIComponent(`project: ${syncProjectKey}`);
         const fields = 'id,idReadable,summary,description,state(name),type(name)';
-        const existing = (
-          syncMode !== 'push'
-            ? await ytFetch(`/api/issues?fields=${encodeURIComponent(fields)}&query=${query}`)
-            : await ytFetch(`/api/issues?fields=id,idReadable,summary&query=${query}`)
-        ) as {
+        // P2-43: пагинация YouTrack ($skip/$top; до 100 страниц как бюджет от бесконечного стаба).
+        const existing: {
           idReadable?: string;
           id?: string;
           summary?: string;
           description?: string;
-        }[];
+        }[] = [];
+        const ytFields = syncMode !== 'push' ? fields : 'id,idReadable,summary';
+        for (let skip = 0; skip < 10_000; skip += 100) {
+          const page = (await ytFetch(
+            `/api/issues?fields=${encodeURIComponent(ytFields)}&query=${query}&$skip=${skip}&$top=100`,
+          )) as typeof existing;
+          const rows = Array.isArray(page) ? page : [];
+          existing.push(...rows);
+          if (rows.length < 100) break;
+        }
         if (syncMode === 'pull' || syncMode === 'bidirectional') {
-          ytResult.documents = (Array.isArray(existing) ? existing : []).map((issue) => {
-            const key = issue.idReadable ?? issue.id ?? 'ISSUE';
+          ytResult.documents = existing.map((issue) => {
+            const key = safePullKey(issue.idReadable ?? issue.id ?? 'ISSUE');
             const summary = oneLine(issue.summary ?? key);
             return {
               path: `${key}.md`,
-              content: `---\nid: ${key}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(issue.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(issue.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
             };
           });
-          ytResult.pulled = Array.isArray(existing) ? existing.length : 0;
+          ytResult.pulled = existing.length;
         }
         if (syncMode === 'push' || syncMode === 'bidirectional') {
           const bySummary = new Map<string, string>();
@@ -505,35 +528,50 @@ export async function callTool(
           privacy,
         );
       const result: Record<string, unknown> = { syncMode, projectKey: syncProjectKey };
-      const searchUrl = `/rest/api/3/search?jql=${encodeURIComponent(`project = ${syncProjectKey}`)}&maxResults=100`;
-      const existingData =
-        syncMode === 'push'
-          ? null
-          : ((await jiraFetch(searchUrl)) as {
-              issues?: { key: string; fields?: Record<string, unknown> }[];
-            });
+      // P2-43: Jira search пагинируется startAt/maxResults (до 100 страниц).
+      const jiraSearch = async (): Promise<{
+        issues?: { key: string; fields?: Record<string, unknown> }[];
+      }> => {
+        const jql = encodeURIComponent(`project = ${syncProjectKey}`);
+        const issues: { key: string; fields?: Record<string, unknown> }[] = [];
+        for (let startAt = 0; startAt < 10_000; startAt += 100) {
+          const page = (await jiraFetch(
+            `/rest/api/3/search?jql=${jql}&maxResults=100&startAt=${startAt}`,
+          )) as {
+            issues?: { key: string; fields?: Record<string, unknown> }[];
+            total?: number;
+          };
+          const rows = page.issues ?? [];
+          issues.push(...rows);
+          if (
+            rows.length < 100 ||
+            (typeof page.total === 'number' && startAt + 100 >= page.total)
+          ) {
+            break;
+          }
+        }
+        return { issues };
+      };
+      const existingData = syncMode === 'push' ? null : await jiraSearch();
       if (syncMode === 'pull' || syncMode === 'bidirectional') {
         const typeByJira: Record<string, string> = { Story: 'user-story', Task: 'use-case' };
         result.documents = (existingData?.issues ?? []).map((issue) => {
+          const key = safePullKey(issue.key);
           const fields = issue.fields ?? {};
           const issueType = (fields.issuetype as { name?: string } | undefined)?.name ?? 'Task';
           const status = (fields.status as { name?: string } | undefined)?.name ?? 'To Do';
           const summary = oneLine(typeof fields.summary === 'string' ? fields.summary : issue.key);
           const description = typeof fields.description === 'string' ? fields.description : '';
           return {
-            path: `${issue.key}.md`,
-            content: `---\nid: ${issue.key}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(description)}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+            path: `${key}.md`,
+            content: `---\nid: ${JSON.stringify(key)}\ntype: ${typeByJira[issueType] ?? 'prd'}\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(description)}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
             status,
           };
         });
         result.pulled = (existingData?.issues ?? []).length;
       }
       if (syncMode === 'push' || syncMode === 'bidirectional') {
-        const existing =
-          existingData ??
-          ((await jiraFetch(searchUrl)) as {
-            issues?: { key: string; fields?: Record<string, unknown> }[];
-          });
+        const existing = existingData ?? (await jiraSearch());
         const bySummary = new Map<string, string>();
         for (const issue of existing.issues ?? []) {
           const s = issue.fields?.summary;

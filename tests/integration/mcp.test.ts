@@ -496,6 +496,29 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('P2-44: sa_trace_requirements берёт входы через WorkspaceContext и кап 512 КБ', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-cap-'));
+    try {
+      const doc = (id: string): string =>
+        `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(join(root, 'small.md'), doc('US-001'), 'utf8');
+      writeFileSync(join(root, 'big.md'), `${doc('US-002')}\n${'x'.repeat(520_000)}`, 'utf8');
+      const result = (await callTool('sa_trace_requirements', {}, root)) as {
+        requirements: { id: string }[];
+        skippedLarge?: { path: string }[];
+      };
+      expect(result.requirements.map((r) => r.id)).toEqual(['US-001']);
+      expect(result.skippedLarge?.map((s) => s.path)).toEqual(['big.md']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('P1-38: несуществующий файл под junction наружу отклоняется, а не зависает', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-confine-new-'));
     const outside = mkdtempSync(join(tmpdir(), 'sa-kit-outside-new-'));
@@ -854,6 +877,137 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       Object.assign(process.env, saved);
       jira.close();
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P2-43: пагинация Jira >100, враждебный key, --- в описании и split коллекций', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const allIssues = Array.from({ length: 125 }, (_, i) => ({
+      key: i === 0 ? 'x/../evil\nstatus: hacked' : `PROJ-${i}`,
+      fields: {
+        summary: `Задача ${i}`,
+        description: 'Первая строка\n---\nВторая строка\n---\nКонец\n',
+        issuetype: { name: 'Story' },
+        status: { name: 'To Do' },
+      },
+    }));
+    const searchCalls: string[] = [];
+    const pushedBodies: string[] = [];
+    const jira = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        if (req.url?.startsWith('/rest/api/3/search')) {
+          searchCalls.push(req.url);
+          const startAt = Number(new URL(`http://x${req.url}`).searchParams.get('startAt') ?? 0);
+          res.end(
+            JSON.stringify({
+              total: allIssues.length,
+              issues: allIssues.slice(startAt, startAt + 100),
+            }),
+          );
+          return;
+        }
+        if (req.url === '/rest/api/3/issue' && req.method === 'POST') {
+          pushedBodies.push(body);
+          res.statusCode = 201;
+          res.end(JSON.stringify({ key: 'PROJ-NEW' }));
+          return;
+        }
+        res.statusCode = 204;
+        res.end();
+      });
+    });
+    await new Promise<void>((r) => jira.listen(0, '127.0.0.1', r));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-jira-p2-43-'));
+    const saved = { ...process.env };
+    try {
+      const port = (jira.address() as { port: number }).port;
+      process.env.JIRA_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.JIRA_EMAIL = 'agent@example.com';
+      process.env.JIRA_API_TOKEN = 'secret-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'], collections: { enabled: true } }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'requirements.md'),
+        '# Требования\n\n### FR-01 — Первое\n\nСистема показывает слоты.\n\n### FR-02 — Второе\n\nСистема считает сумму.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'pull' },
+        root,
+      )) as {
+        pulled: number;
+        documents: { path: string; content: string }[];
+      };
+      expect(pulled.pulled).toBe(125);
+      expect(searchCalls.length).toBe(2);
+      const hostile = pulled.documents[0];
+      expect(hostile?.path).toBe('x___evil_status__hacked.md');
+      expect(hostile?.content).toContain('id: "x___evil_status__hacked"');
+      expect(hostile?.content).toContain('\n--- \nВторая строка\n--- \nКонец');
+      // ровно две строки `---` — границы frontmatter; в теле.description они нейтрализованы.
+      expect(hostile?.content.match(/^---$/gm)).toHaveLength(2);
+
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'push' },
+        root,
+      )) as { created: number };
+      expect(pushed.created).toBe(2);
+      expect(pushedBodies.some((b) => b.includes('FR-01'))).toBe(true);
+      expect(pushedBodies.some((b) => b.includes('FR-02'))).toBe(true);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      jira.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P2-43: пагинация YouTrack $skip/$top >100 и санитизация ключа', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const all = Array.from({ length: 105 }, (_, i) => ({
+      idReadable: i === 0 ? 'evil/../key:1' : `PROJ-${i}`,
+      summary: `Задача ${i}`,
+      description: 'Описание',
+    }));
+    const skips: string[] = [];
+    const yt = createHttp((req, res) => {
+      skips.push(req.url ?? '');
+      const url = new URL(`http://x${req.url}`);
+      const skip = Number(url.searchParams.get('$skip') ?? 0);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(all.slice(skip, skip + 100)));
+    });
+    await new Promise<void>((r) => yt.listen(0, '127.0.0.1', r));
+    const saved = { ...process.env };
+    try {
+      const port = (yt.address() as { port: number }).port;
+      process.env.YOUTRACK_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.YOUTRACK_TOKEN = 'yt-token';
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { projectKey: 'PROJ', syncMode: 'pull', tracker: 'youtrack' },
+        mkdtempSync(join(tmpdir(), 'sa-kit-yt-p2-43-')),
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(105);
+      expect(skips.length).toBe(2);
+      expect(pulled.documents[0]?.path).toBe('evil___key_1.md');
+      expect(pulled.documents[0]?.content).toContain('id: "evil___key_1"');
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      yt.close();
     }
   });
 

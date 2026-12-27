@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { SaKitConfig } from '../config/index.js';
+import { atomicWriteTextFileSync } from '../fixer/index.js';
 import type { Diagnostic, Report } from '../types/index.js';
 import { rebuildReport, scoreFor } from '../validator/index.js';
 
@@ -117,5 +118,6 @@ export function loadBaseline(path: string): Baseline {
 
 export function saveBaseline(path: string, baseline: Baseline): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(baseline, null, 2)}\n`, 'utf8');
+  // P2-44: атомарная запись (tmp+rename), чтобы обрыв не оставлял битый baseline.
+  atomicWriteTextFileSync(path, `${JSON.stringify(baseline, null, 2)}\n`);
 }

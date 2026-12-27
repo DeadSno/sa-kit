@@ -24,6 +24,7 @@ import {
   diagnosticsFromFindings,
   FileCache,
   findConfigFile,
+  findQuoteOccurrences,
   formatGraph,
   formatJira,
   formatReport,
@@ -49,6 +50,7 @@ import {
   runStructural,
   type SaKitConfig,
   SEMANTIC_RULES,
+  type SemanticFinding,
   type SemanticProvider,
   type SuggestionRangeFix,
   saveBaseline,
@@ -529,7 +531,7 @@ program
           groups.set(realPath, list);
         }
         const changedPaths = new Set<string>();
-        const semanticDiagsByPath = new Map<string, ReturnType<typeof diagnosticsFromFindings>>();
+        const semanticFindingsByPath = new Map<string, SemanticFinding[]>();
         const groupEntries = [...groups.entries()].filter(([realPath, fileReports]) => {
           if (byPath.has(realPath)) return true;
           cliErr(
@@ -590,7 +592,7 @@ program
           }
           if (result.findings.length === 0) continue;
           const allDiags = diagnosticsFromFindings(result.findings, input.source);
-          semanticDiagsByPath.set(realPath, allDiags);
+          semanticFindingsByPath.set(realPath, result.findings);
           const isCollection = fileReports.some((f) => f.path !== realPath);
           if (!isCollection) {
             report = mergeDiagnostics(report, realPath, allDiags, config);
@@ -620,14 +622,33 @@ program
               : i,
           );
           report = runStructural(inputs, config, { traceRequirementIds });
-          for (const [realPath, diags] of semanticDiagsByPath) {
+          for (const [realPath, findings] of semanticFindingsByPath) {
+            // P2-44: пересчитываем семантические диагностики по актуальному тексту;
+            // если после --fix-semantic цитата исчезла — помечаем диагностику
+            // устаревшей (по прежнему тексту), а не молча теряем или оставляем как свежую.
+            const currentSource = inputs.find((i) => i.path === realPath)?.source ?? '';
+            const originalSource = byPath.get(realPath)?.source ?? currentSource;
+            // diagnosticsFromFindings не отбрасывает находку с отсутствующей цитатой
+            // (ставит line 1), поэтому сначала оставляем только реально применимые.
+            const stillPresent = findings.filter(
+              (f) => findQuoteOccurrences(currentSource, f.evidenceQuote).length > 0,
+            );
+            let diags = diagnosticsFromFindings(stillPresent, currentSource);
+            if (diags.length === 0 && changedPaths.has(realPath)) {
+              diags = diagnosticsFromFindings(findings, originalSource).map((d) => ({
+                ...d,
+                message: `${d.message} [устарело: текст изменён — перепроверьте]`,
+              }));
+            }
+            if (diags.length === 0) continue;
             const isCollection = report.files.some((f) => f.path.startsWith(`${realPath}#`));
             if (!isCollection) {
               report = mergeDiagnostics(report, realPath, diags, config);
               continue;
             }
-            const input = byPath.get(realPath);
-            const parts = input ? splitCollection(parseDocument(input.path, input.source)) : [];
+            const parts = currentSource
+              ? splitCollection(parseDocument(realPath, currentSource))
+              : [];
             for (const fileReport of report.files.filter(
               (f) => (f.path.split('#')[0] ?? f.path) === realPath,
             )) {

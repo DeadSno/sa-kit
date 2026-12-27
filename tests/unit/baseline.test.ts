@@ -1,8 +1,12 @@
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   applyBaseline,
   createBaseline,
   fingerprintDiagnostic,
   legacyFingerprintDiagnostic,
+  saveBaseline,
 } from '../../src/core/baseline/index.js';
 import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
 
@@ -96,5 +100,13 @@ describe('baseline', () => {
       ],
     };
     expect(applyBaseline(report, v1, config).suppressed).toBe(1);
+  });
+
+  it('P2-44: saveBaseline пишет атомарно (tmp+rename) и создаёт каталог', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-baseline-atomic-'));
+    const path = join(dir, 'nested', '.sa-kit-baseline.json');
+    saveBaseline(path, { version: 2, entries: [] });
+    expect(readdirSync(join(dir, 'nested'))).toEqual(['.sa-kit-baseline.json']);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version: 2, entries: [] });
   });
 });

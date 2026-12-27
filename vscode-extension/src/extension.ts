@@ -6,10 +6,12 @@ import {
   baseId,
   buildRequirementIndex,
   DEFAULT_CONFIG,
+  findCodeReferences,
   findDeclarationLocations,
   HEADING_ID_RE,
   hoverForPosition,
   ID_TOKEN_REGEX,
+  MAX_DOC_BYTES,
   minimalTextEdit,
   parseDocument,
   planFixes,
@@ -345,8 +347,19 @@ async function collectWorkspaceInputs(
     workspaceCache = { at: Date.now(), folderPath, inputs: [...inputs] };
   }
   const rel = normRelPath(vscode.workspace.asRelativePath(current.uri, false));
-  const cur = { path: rel, uri: current.uri, source: current.getText() };
+  const text = current.getText();
   const idx = inputs.findIndex((i) => i.path === rel);
+  // P2-44: тот же кап 512 КБ для открытого документа, что и для файлов корпуса.
+  if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) {
+    if (idx >= 0) inputs.splice(idx, 1);
+    const msg = `SA-Kit: файл ${rel} превышает лимит ${MAX_DOC_BYTES} байт и пропущен`;
+    if (!announcedSkips.has(msg)) {
+      announcedSkips.add(msg);
+      output.appendLine(msg);
+    }
+    return inputs;
+  }
+  const cur = { path: rel, uri: current.uri, source: text };
   if (idx >= 0) inputs[idx] = cur;
   else inputs.push(cur);
   return inputs;
@@ -495,6 +508,24 @@ async function provideRenameEdits(
     const uri = uriByPath.get(file.path) ?? doc.uri;
     for (const e of file.edits) {
       edit.replace(uri, new vscode.Range(e.line, e.character, e.line, e.endCharacter), e.newText);
+    }
+  }
+  // P2-45.2: как в LSP (P1-10), обновляем упоминания ID в коде/тестах, чтобы rename не рвал трассировку.
+  const folderPath = folder?.uri.fsPath ?? '';
+  if (folderPath) {
+    const codeRefs = await findCodeReferences(folderPath, baseId(found.token), cfg.exclude);
+    for (const ref of codeRefs) {
+      const uri = vscode.Uri.joinPath(vscode.Uri.file(folderPath), ref.file);
+      edit.replace(
+        uri,
+        new vscode.Range(ref.line, ref.character, ref.line, ref.endCharacter),
+        newName + ref.token.slice(baseId(found.token).length),
+      );
+    }
+    if (codeRefs.length > 0) {
+      output.appendLine(
+        `sa-kit: rename ${found.token} → ${newName} обновляет ${codeRefs.length} упоминаний в коде`,
+      );
     }
   }
   return edit;
@@ -825,6 +856,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const resetCaches = (): void => {
     coverageCache = undefined;
     workspaceCache = undefined;
+    // P2-45.2: покрытие могло измениться — перерендерить CodeLens сразу, а не ждать следующего lint.
+    codeLensEmitter.fire();
   };
   context.subscriptions.push(
     watcher,
