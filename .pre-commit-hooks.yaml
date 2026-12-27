@@ -4,7 +4,7 @@ repos:
     hooks:
       - id: sa-kit-lint
         name: SA-Kit lint
-        description: Структурная проверка требований (нужен установленный sa-kit в PATH)
+        description: Структурная проверка требований (пакет устанавливается pre-commit в изолированное окружение Node)
         entry: sa-kit lint
-        language: system
+        language: node
         types_or: [markdown]

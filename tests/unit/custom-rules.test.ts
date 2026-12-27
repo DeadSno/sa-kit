@@ -131,6 +131,30 @@ describe('custom declarative rules (rule-паки)', () => {
     ).toThrow(/500 символов/);
   });
 
+  it('F-03: тематические паки technical/bureaucratic подключаются через packs', () => {
+    const base = mkdtempSync(join(tmpdir(), 'sa-kit-packs-'));
+    const configPath = join(base, 'sa-kit.config.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        packs: [
+          join(process.cwd(), 'spec', 'packs', 'technical.json'),
+          join(process.cwd(), 'spec', 'packs', 'bureaucratic.json'),
+        ],
+      }),
+      'utf8',
+    );
+    const { config } = loadConfig(tmpdir(), configPath);
+    expect(config.customRules.map((r) => r.id)).toEqual(['SA-CUS-010', 'SA-CUS-020']);
+    const report = runStructural(
+      [{ path: 'a.md', source: wrap('Система высоконагруженная и работает в рамках регламента.') }],
+      config,
+    );
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).toContain('SA-CUS-010');
+    expect(ids).toContain('SA-CUS-020');
+  });
+
   it('packs: JSON-пак рядом с конфигом подгружается, дубли с inline запрещены', () => {
     const base = mkdtempSync(join(tmpdir(), 'sa-kit-pack-'));
     mkdirSync(join(base, 'packs'), { recursive: true });

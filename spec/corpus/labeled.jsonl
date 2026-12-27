@@ -44,3 +44,10 @@
 {"id":"C44","text":"Данный показатель рассчитывается ежемесячно.","section":"Формулировка","expect":"SA-STR-018","source":"constructed"}
 {"id":"C45","text":"The data will be stored in the database.","section":"Формулировка","expect":"SA-STR-019","source":"constructed EN passive"}
 {"id":"C46","text":"The system stores data in the database.","section":"Формулировка","expect":null,"source":"constructed EN active"}
+{"id":"C47","text":"Система должна быть масштабируемой при росте аудитории.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (термин масштабируемый)"}
+{"id":"C48","text":"Платформа рассчитана на высоконагруженный режим без уточнения нагрузки.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (термин высоконагруженный)"}
+{"id":"C49","text":"Обработка заявок выполняется в рамках установленного регламента.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (канцеляризм в рамках)"}
+{"id":"C50","text":"Система решает задачи в части отчётности и контроля сроков.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (канцеляризм в части)"}
+{"id":"C51","text":"Решение по вопросу доступа принимает администратор.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (канцеляризм по вопросу)"}
+{"id":"C52","text":"Нужен юзер-френдли интерфейс для посетителей.","section":"Формулировка","expect":"SA-STR-006","source":"constructed F-03 (англицизм юзер-френдли)"}
+{"id":"C53","text":"Система выдерживает 10000 запросов в секунду при p95 времени ответа менее 300 мс.","section":"Формулировка","expect":null,"source":"constructed F-03 (измеримая альтернатива)"}

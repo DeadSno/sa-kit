@@ -9,6 +9,7 @@ import {
   applySaKitPreset,
   applySemanticReplacements,
   assessDocument,
+  buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
   createAgentProvider,
@@ -17,7 +18,9 @@ import {
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   FileCache,
+  formatGraph,
   formatReport,
+  type GraphFormat,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -410,6 +413,45 @@ program
       } else if (report.requirements.some((r) => r.refs.length === 0)) {
         process.exitCode = 1;
       }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('graph')
+  .description('Граф зависимостей требований (mermaid|dot|json)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--format <format>', 'mermaid|dot|json', 'mermaid')
+  .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
+  .option(
+    '--preset <name>',
+    'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
+    (v: string, prev: string[]) => [...prev, v],
+    [] as string[],
+  )
+  .action((opts) => {
+    try {
+      const format = opts.format as string;
+      if (format !== 'mermaid' && format !== 'dot' && format !== 'json') {
+        fail(`Неизвестный формат "${format}": ожидается mermaid|dot|json`);
+        return;
+      }
+      const cwd = process.cwd();
+      let config = loadConfig(cwd, opts.config as string | undefined).config;
+      for (const preset of (opts.preset as string[]) ?? [])
+        config = applySaKitPreset(config, preset);
+      if (opts.collections) config.collections.enabled = true;
+      const files = collectFiles([], config, cwd);
+      const docs = readInputs(files, cwd).flatMap((f) => {
+        const doc = parseDocument(f.path, f.source);
+        if (config.collections.enabled && !doc.frontmatter?.id) {
+          const parts = splitCollection(doc);
+          if (parts.length > 0) return parts;
+        }
+        return [doc];
+      });
+      console.log(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

@@ -289,6 +289,65 @@ status: draft
   });
 });
 
+describe('F-04: тип связи SA-STR-010', () => {
+  const mk = (id: string, type: string): string => `---
+id: ${id}
+type: ${type}
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: done
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('implements к NFR диагностируется, к FR и depends-on — нет', () => {
+    const us = mk('US-100', 'user-story').replace(
+      'Как пользователь',
+      'Реализует NFR-01 и FR-01. Зависит от NFR-02. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'us.md', source: us },
+        { path: 'nfr1.md', source: mk('NFR-01', 'nfr') },
+        { path: 'nfr2.md', source: mk('NFR-02', 'nfr') },
+        { path: 'fr1.md', source: mk('FR-01', 'prd') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('implements');
+    expect(diags[0]?.message).toContain('NFR-01');
+  });
+
+  it('supersedes другого типа диагностируется', () => {
+    const us = mk('US-200', 'user-story').replace(
+      'Как пользователь',
+      'Заменяет FR-01. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'us.md', source: us },
+        { path: 'fr1.md', source: mk('FR-01', 'prd') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('supersedes');
+  });
+});
+
 describe('P2-1: единый источник severity', () => {
   it('диагностики встроенных правил совпадают с defaultSeverity из listRuleDefinitions()', () => {
     const defs = new Map(listRuleDefinitions().map((r) => [r.id, r.defaultSeverity]));

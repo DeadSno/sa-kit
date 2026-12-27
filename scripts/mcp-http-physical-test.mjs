@@ -71,7 +71,7 @@ try {
   check('callTool по HTTP: bad-фикстура exit=1', structured?.exitCode === 1);
 
   // P0-1: индекс воркспейса — ссылка на US-001 из корпуса не даёт ложного SA-STR-010
-  const refDoc = `---\nid: US-991\ntype: user-story\ntitle: Ссылка\nstatus: draft\n---\n\n# Ссылка\n\nРеализует US-001. Как пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  const refDoc = `---\nid: US-991\ntype: user-story\ntitle: Ссылка\nstatus: draft\n---\n\n# Ссылка\n\nСм. US-001. Как пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
   const linkedResult = await client.callTool({
     name: 'sa_lint_structural',
     arguments: { content: refDoc },

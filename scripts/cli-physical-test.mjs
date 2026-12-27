@@ -212,6 +212,64 @@ try {
     `id1=${id1} id2=${id2}`,
   );
 
+  // F-11: graph по фикстуре US→FR→NFR во всех форматах
+  const graphProj = join(tmp, 'graph-proj');
+  mkdirSync(join(graphProj, 'spec'), { recursive: true });
+  writeFileSync(join(graphProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const gwrap = (id, type, body) =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  writeFileSync(join(graphProj, 'spec', 'us.md'), gwrap('US-001', 'user-story', 'Реализует FR-01.'), 'utf8');
+  writeFileSync(join(graphProj, 'spec', 'fr.md'), gwrap('FR-01', 'prd', 'Зависит от NFR-01.'), 'utf8');
+  writeFileSync(join(graphProj, 'spec', 'nfr.md'), gwrap('NFR-01', 'nfr', 'Текст.'), 'utf8');
+  const graphJsonRun = await runCli(['graph', '--format', 'json'], graphProj);
+  let graphJson = null;
+  try {
+    graphJson = JSON.parse(graphJsonRun.stdout);
+  } catch {
+    graphJson = null;
+  }
+  const graphMermaid = await runCli(['graph'], graphProj);
+  const graphDot = await runCli(['graph', '--format', 'dot'], graphProj);
+  check(
+    'F-11: sa-kit graph json/mermaid/dot по цепочке US→FR→NFR',
+    graphJson?.edges?.length === 2 &&
+      graphMermaid.stdout.includes('flowchart TD') &&
+      graphMermaid.stdout.includes('n_US001 --> n_FR01') &&
+      graphDot.stdout.includes('"FR-01" -> "NFR-01";'),
+    `edges=${graphJson?.edges?.length}`,
+  );
+
+  // F-16: установка пакета в чистое окружение (то, что делает pre-commit language:node) без глобального sa-kit
+  const packDir = join(tmp, 'pack-out');
+  mkdirSync(packDir, { recursive: true });
+  const pack = spawnSync('npm', ['pack', '--pack-destination', packDir], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  const tarballName = (pack.stdout ?? '').trim().split('\n').pop() ?? '';
+  const tarball = join(packDir, tarballName);
+  const envPrefix = join(tmp, 'node-env');
+  const install = spawnSync('npm', ['install', '--prefix', envPrefix, tarball], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    timeout: 300000,
+  });
+  const binName = process.platform === 'win32' ? 'sa-kit.cmd' : 'sa-kit';
+  const installedBin = join(envPrefix, 'node_modules', '.bin', binName);
+  const cleanRun = existsSync(installedBin)
+    ? spawnSync(installedBin, ['lint', join(graphProj, 'spec', 'us.md')], {
+        cwd: graphProj,
+        encoding: 'utf8',
+        shell: process.platform === 'win32',
+      })
+    : { status: null, stdout: '', stderr: 'bin не установлен' };
+  check(
+    'F-16: чистый npm install пакета даёт рабочий sa-kit из .bin (аналог pre-commit language:node)',
+    existsSync(installedBin) && cleanRun.status !== null && !String(cleanRun.stderr).includes('Cannot read config'),
+    `install=${install.status} lint=${cleanRun.status} stderr=${String(install.stderr).slice(0, 120)}`,
+  );
+
   // P0-7: trace --format json без порога при 0% покрытия → exit 1
   const traceJson = await runCli(['trace', '--format', 'json'], proj);
   let traceReport = null;

@@ -4,10 +4,11 @@ import type { CustomRuleConfig, SaKitConfig } from '../config/index.js';
 import type { WorkspaceIndex } from '../ids/index.js';
 import {
   baseId,
-  extractReferences,
   findLineOfField,
+  ID_TOKEN_REGEX,
   KNOWN_TYPES,
   patternForType,
+  TYPE_PREFIX,
 } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import type { Diagnostic, ParsedDocument, Severity, SourceRange } from '../types/index.js';
@@ -354,16 +355,74 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'SA-STR-010',
-    title: 'Ссылка на несуществующее требование',
+    title: 'Ссылка на отсутствующее требование или неверный тип связи (F-04)',
     defaultSeverity: 'error',
     check: ({ doc, index }) => {
       const own = doc.frontmatter?.id;
-      return extractReferences(doc)
-        .filter((ref) => /^(?:US|UC|FR|NFR)-/.test(baseId(ref.id)))
-        .filter((ref) => baseId(ref.id) !== own && !index.has(baseId(ref.id)))
-        .map((ref) =>
-          diag('SA-STR-010', `Ссылка на отсутствующее требование ${ref.id}`, ref.range),
-        );
+      const ownBase = own ? baseId(own) : undefined;
+      const ownPrefix = ownBase?.match(/^(US|UC|FR|NFR)/)?.[1];
+      const typeByPrefix: Record<string, string> = Object.fromEntries(
+        Object.entries(TYPE_PREFIX).map(([type, prefix]) => [prefix, type]),
+      );
+      const relationPatterns: { relation: string; re: RegExp }[] = [
+        { relation: 'implements', re: /реализу|implement|покрывает|covers/i },
+        { relation: 'supersedes', re: /заменя|supersed|вместо/i },
+        { relation: 'depends-on', re: /зависит от|требу|depends|requires|нуждается|нужен/i },
+        { relation: 'related', re: /связан|related|относится к|см\.\s*$|ссыла/i },
+      ];
+      const allowedFor = (relation: string, sourcePrefix: string): string[] | undefined => {
+        if (relation === 'implements') {
+          return { US: ['FR', 'UC'], UC: ['FR'], FR: ['FR', 'UC'], NFR: ['FR'] }[sourcePrefix];
+        }
+        if (relation === 'supersedes') return [sourcePrefix];
+        return undefined;
+      };
+      const out: Diagnostic[] = [];
+      for (const segment of doc.segments) {
+        ID_TOKEN_REGEX.lastIndex = 0;
+        let m = ID_TOKEN_REGEX.exec(segment.text);
+        while (m !== null) {
+          const refId = m[0];
+          const refBase = baseId(refId);
+          const range = locateInSegment(segment, m.index, refId.length);
+          if (/^(?:US|UC|FR|NFR)-/.test(refBase) && refBase !== ownBase) {
+            const targets = index.get(refBase);
+            if (!targets || targets.length === 0) {
+              out.push(diag('SA-STR-010', `Ссылка на отсутствующее требование ${refId}`, range));
+            } else if (ownPrefix) {
+              const targetType =
+                targets[0]?.frontmatter?.type ??
+                typeByPrefix[refBase.match(/^(US|UC|FR|NFR)/)?.[1] ?? ''];
+              const targetPrefix =
+                Object.entries(TYPE_PREFIX).find(([, p]) => p === targetType)?.[1] ??
+                refBase.match(/^(US|UC|FR|NFR)/)?.[1];
+              const windowText = segment.text.slice(Math.max(0, m.index - 60), m.index);
+              let relation = 'related';
+              let bestAt = -1;
+              for (const { relation: rel, re } of relationPatterns) {
+                const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
+                const last = matches[matches.length - 1];
+                if (last?.index !== undefined && last.index > bestAt) {
+                  bestAt = last.index;
+                  relation = rel;
+                }
+              }
+              const allowed = allowedFor(relation, ownPrefix);
+              if (allowed && targetPrefix && !allowed.includes(targetPrefix)) {
+                out.push(
+                  diag(
+                    'SA-STR-010',
+                    `Тип связи ${relation} не соответствует для ${refId}: ${ownPrefix} → ${targetPrefix} (ожидается ${allowed.join('|')})`,
+                    range,
+                  ),
+                );
+              }
+            }
+          }
+          m = ID_TOKEN_REGEX.exec(segment.text);
+        }
+      }
+      return out;
     },
   },
   {

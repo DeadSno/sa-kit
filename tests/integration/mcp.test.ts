@@ -187,7 +187,7 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       const usSource = `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
       const refSource = usSource
         .replace('id: US-001', 'id: US-002')
-        .replace('Как пользователь', 'Реализует US-001. Как пользователь');
+        .replace('Как пользователь', 'См. US-001. Как пользователь');
       writeFileSync(join(root, 'us.md'), usSource, 'utf8');
       writeFileSync(join(root, 'ref.md'), refSource, 'utf8');
       writeFileSync(
