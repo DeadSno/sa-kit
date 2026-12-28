@@ -122,7 +122,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'HTML/JSON quality dashboard from lint --history (F-37.2)',
   ],
   ['JSONL-история прогонов', 'JSONL run history'],
-  ['куда писать HTML (по умолчанию dashboard.html)', 'where to write HTML (default dashboard.html)'],
+  [
+    'куда писать HTML (по умолчанию dashboard.html)',
+    'where to write HTML (default dashboard.html)',
+  ],
   [
     'JSON-отчёт lint --format json для блока худших файлов',
     'lint --format json report for the worst-files block',
