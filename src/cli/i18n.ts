@@ -141,8 +141,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['корень кодовой базы', 'codebase root'],
   [
-    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd (F-32.1)',
-    'stage artifact: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd|nfr (F-32.1)',
+    'stage artifact: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd|nfr (F-32.1)',
   ],
   [
     'минимальный процент покрытых требований (0..100)',
@@ -191,6 +191,11 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['каталог вывода сгенерированных файлов', 'output directory for generated files'],
   ['перезаписывать существующие сгенерированные файлы', 'overwrite existing generated files'],
+  [
+    'Отчёт пробелов NFR по атрибутам качества и структурированной схеме (text|json)',
+    'NFR gap report by quality attributes and structured schema (text|json)',
+  ],
+  ['ожидается text|json', 'expected text|json'],
   [
     'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (формат определяется по --format или расширению)',
     'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (format detected by --format or extension)',

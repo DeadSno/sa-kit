@@ -13,6 +13,7 @@ import {
   resolveRelation,
   TYPE_PREFIX,
 } from '../ids/index.js';
+import { isNfrDocument, NFR_ATTRIBUTES, parseNfrSpec } from '../nfr/index.js';
 import { AC_HEADING_RE, acSectionRanges, locateInSegment, topRange } from '../parser/index.js';
 import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type {
@@ -2464,6 +2465,45 @@ export const RULES: RuleDef[] = [
         }
       }
       finishDiagCap(cap, out, 'SA-STR-043', topRange());
+      return out;
+    },
+  },
+  {
+    // F-33.1: структурированная NFR-схема (frontmatter `nfr: { metric, measurement,
+    // conditions, window, target?, attribute? }` или плоские поля). Проверяется только
+    // при объявленной схеме — старые NFR-документы остаются совместимыми (SA-STR-034).
+    id: 'SA-STR-044',
+    title: 'NFR: неполная структурированная схема (metric/measurement/conditions/window)',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      if (!isNfrDocument(doc)) return [];
+      const spec = parseNfrSpec(doc);
+      if (!spec.declared) return [];
+      const out: Diagnostic[] = [];
+      if (spec.missing.length > 0) {
+        out.push(
+          diag(
+            'SA-STR-044',
+            `NFR: структурированная схема неполна — не заданы поля: ${spec.missing.join(', ')} (metric, measurement, conditions, window)`,
+            topRange(),
+          ),
+        );
+      }
+      const rawAttr = doc.frontmatter?.nfr;
+      const nestedAttr =
+        rawAttr && typeof rawAttr === 'object' && !Array.isArray(rawAttr)
+          ? (rawAttr as Record<string, unknown>).attribute
+          : undefined;
+      const explicit = nestedAttr ?? doc.frontmatter?.attribute ?? doc.frontmatter?.nfrAttribute;
+      if (typeof explicit === 'string' && explicit.trim() && !spec.attributeExplicit) {
+        out.push(
+          diag(
+            'SA-STR-044',
+            `NFR: неизвестный атрибут «${explicit.trim()}» (ожидается ${NFR_ATTRIBUTES.join('|')})`,
+            topRange(),
+          ),
+        );
+      }
       return out;
     },
   },

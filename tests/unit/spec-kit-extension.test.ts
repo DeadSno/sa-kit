@@ -58,6 +58,7 @@ describe('F-24.1: Spec Kit extension package (schema 1.0)', () => {
         'elicitation-brief',
         'brd',
         'frd',
+        'nfr',
       ]),
     );
     expect(isArtifactTemplate('adr')).toBe(true);

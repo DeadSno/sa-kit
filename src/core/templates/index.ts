@@ -191,6 +191,7 @@ export const ARTIFACT_TEMPLATES = [
   'elicitation-brief',
   'brd',
   'frd',
+  'nfr',
 ] as const;
 export type ArtifactTemplate = (typeof ARTIFACT_TEMPLATES)[number];
 
@@ -205,6 +206,7 @@ export const ARTIFACT_TEMPLATE_FILES: Record<ArtifactTemplate, string> = {
   'elicitation-brief': 'elicitation-brief.md',
   brd: 'brd.md',
   frd: 'frd.md',
+  nfr: 'nfr.md',
 };
 
 export const ARTIFACT_TEMPLATE_DOCS: Record<ArtifactTemplate, string> = {
@@ -358,5 +360,31 @@ status: draft
 ## Негативный сценарий
 
 При ошибке входа система возвращает HTTP 400 и сообщение за 2 секунды.
+`,
+  nfr: `---
+id: NFR-001
+type: nfr
+title: Время отклика API
+status: draft
+nfr:
+  attribute: performance
+  metric: p95 времени ответа API
+  target: "не более 200 ms"
+  measurement: нагрузочный тест JMeter, 100 RPS, профиль production
+  conditions: датасет 10 000 заказов, один узел БД
+  window: 5 минут непрерывной нагрузки
+---
+
+# Время отклика API
+
+Система должна отвечать на 95% запросов не более чем за 200 ms при нагрузке 100 RPS.
+
+## Критерии приёмки
+
+- AC1: p95 времени ответа не более 200 ms на окне 5 минут.
+
+## Негативный сценарий
+
+При превышении 200 ms тест фиксирует деградацию за 2 минуты.
 `,
 };

@@ -23,6 +23,7 @@ import {
   baseId,
   buildAcMatrix,
   buildFixPrompt,
+  buildNfrGapReport,
   buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
@@ -42,6 +43,7 @@ import {
   findQuoteOccurrences,
   formatGraph,
   formatJira,
+  formatNfrReport,
   formatReport,
   formatReqif,
   formatTraceCsv,
@@ -1501,6 +1503,29 @@ program
   });
 
 program
+  .command('nfr-report')
+  .description('Отчёт пробелов NFR по атрибутам качества и структурированной схеме (text|json)')
+  .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--format <format>', 'text|json', 'text')
+  .action((paths: string[], opts) => {
+    try {
+      const format = opts.format as string;
+      if (format !== 'text' && format !== 'json') {
+        fail(`Неизвестный формат "${format}": ожидается text|json`);
+        return;
+      }
+      const cwd = process.cwd();
+      const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+      const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
+      const report = buildNfrGapReport(docs);
+      cliLog(format === 'json' ? JSON.stringify(report, null, 2) : formatNfrReport(report));
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
   .command('generate-tests')
   .description('Сгенерировать шаблоны тест-кейсов из критериев приёмки')
   .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
@@ -1713,7 +1738,7 @@ program
   .option('--target <target>', 'speckit|openspec|gost|ears: шаблон под фреймворк/стиль')
   .option(
     '--artifact <name>',
-    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd (F-32.1)',
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd|nfr (F-32.1)',
   )
   .action((opts) => {
     try {
