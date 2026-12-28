@@ -7,6 +7,7 @@ import { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
 import {
   applyBaseline,
+  applyDomainProfile,
   applyRoleProfile,
   applySaKitPreset,
   applySemanticReplacements,
@@ -52,9 +53,11 @@ import {
   mergeDiagnostics,
   normalizeWorkspacePath,
   parseDocument,
+  parseHistory,
   parseReqif,
   planFixes,
   type ReportFormat,
+  renderDashboardHtml,
   runIncremental,
   runStructural,
   type SaKitConfig,
@@ -355,6 +358,10 @@ program
   )
   .option('--fail-under <n>', 'порог score для exit 1', parseFailUnder)
   .option('--role <role>', 'ролевой профиль (ba|sa|architect|qa|pm), F-32.1')
+  .option(
+    '--domain <name>',
+    'доменный профиль (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
+  )
   .option('--no-cache', 'не использовать кэш семантики')
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
   .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
@@ -391,6 +398,10 @@ program
       // F-32.1: ролевой профиль поверх пресетов; явный --fail-under сильнее профиля.
       if (typeof opts.role === 'string' && opts.role) {
         config = applyRoleProfile(config, opts.role);
+      }
+      // F-31.1: доменный профиль поверх ролевого; поле domain конфига уже применено при загрузке.
+      if (typeof opts.domain === 'string' && opts.domain) {
+        config = applyDomainProfile(config, opts.domain);
       }
       if (opts.collections) config.collections.enabled = true;
       if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;
@@ -1103,6 +1114,68 @@ program
         // P2-54: требование только со skipped-junit ссылкой покрытым не считается.
         process.exitCode = 1;
       }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('dashboard')
+  .description('HTML/JSON-дашборд качества из истории lint --history (F-37.2)')
+  .argument('[history]', 'JSONL-история прогонов', '.sa-kit-history.jsonl')
+  .option('--out <path>', 'куда писать HTML (по умолчанию dashboard.html)')
+  .option('--report <path>', 'JSON-отчёт lint --format json для блока худших файлов')
+  .option('--format <format>', 'html|json', 'html')
+  .action((history: string, opts) => {
+    try {
+      const cwd = process.cwd();
+      const format = opts.format as string;
+      if (format !== 'html' && format !== 'json') {
+        fail(`Неизвестный формат "${format}": ожидается html|json`);
+        return;
+      }
+      const historyPath = resolve(cwd, history);
+      if (!existsSync(historyPath)) {
+        fail(`Не найдена история: ${historyPath} (создайте через lint --history <path>)`);
+        return;
+      }
+      const { entries, skipped } = parseHistory(readFileSync(historyPath, 'utf8'));
+      if (skipped > 0) {
+        cliErr(`sa-kit: предупреждение: пропущено битых строк истории: ${skipped}`);
+      }
+      let currentReport: ReturnType<typeof runStructural> | undefined;
+      if (typeof opts.report === 'string' && opts.report) {
+        currentReport = JSON.parse(
+          readFileSync(resolve(cwd, opts.report as string), 'utf8'),
+        ) as ReturnType<typeof runStructural>;
+      }
+      if (format === 'json') {
+        const first = entries[0];
+        const last = entries[entries.length - 1];
+        cliLog(
+          JSON.stringify(
+            {
+              entries,
+              skipped,
+              ...(first && last && entries.length > 1 ? { delta: last.score - first.score } : {}),
+              ...(currentReport
+                ? {
+                    worstFiles: [...currentReport.files]
+                      .sort((a, b) => a.score - b.score)
+                      .slice(0, 10)
+                      .map((f) => ({ path: f.path, id: f.id, score: f.score })),
+                  }
+                : {}),
+            },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+      const outPath = resolve(cwd, (opts.out as string | undefined) ?? 'dashboard.html');
+      atomicWriteTextFileSync(outPath, renderDashboardHtml(entries, { report: currentReport }));
+      cliLog(`Дашборд записан: ${outPath} (прогонов: ${entries.length})`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

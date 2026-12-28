@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  applyDomainProfile,
   applyEnvOverrides,
   applyRoleProfile,
   configToJsonSchema,
@@ -278,6 +279,23 @@ describe('config', () => {
     const pm = applyRoleProfile(base, 'pm');
     expect(pm.thresholds.failUnder).toBeGreaterThanOrEqual(85);
     expect(() => applyRoleProfile(base, 'ceo')).toThrow(/Неизвестная роль/);
+  });
+
+  it('F-31.1: доменный профиль bank — реквизит, глоссарий и failUnder; неизвестный домен — ошибка', () => {
+    const base = parseConfig({}, 'x.json');
+    const bank = applyDomainProfile(base, 'bank');
+    expect(bank.customRules.some((r) => r.id === 'SA-CUS-910' && r.kind === 'required-field')).toBe(
+      true,
+    );
+    expect(bank.glossary.terms.some((t) => t.preferred === 'комиссия')).toBe(true);
+    expect(bank.thresholds.failUnder).toBeGreaterThanOrEqual(80);
+    expect(bank.rules['SA-STR-021']).toBe('error');
+    expect(() => applyDomainProfile(base, 'space')).toThrow(/Неизвестный домен/);
+    // loadConfig применяет поле domain из файла конфига.
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-domain-'));
+    writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ domain: 'bank' }), 'utf8');
+    const loaded = loadConfig(root);
+    expect(loaded.config.customRules.some((r) => r.id === 'SA-CUS-910')).toBe(true);
   });
 
   it('P2-19.4: изменение extends-файла инвалидирует кэш конфига в WorkspaceContext', () => {

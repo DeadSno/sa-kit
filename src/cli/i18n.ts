@@ -43,6 +43,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'ролевой профиль (ba|sa|architect|qa|pm), F-32.1',
     'role profile (ba|sa|architect|qa|pm), F-32.1',
   ],
+  [
+    'доменный профиль (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
+    'domain profile (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
+  ],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',
@@ -112,6 +116,16 @@ export const CLI_EN_PHRASES: [string, string][] = [
   [
     'Граф зависимостей требований (mermaid|dot|json)',
     'Requirement dependency graph (mermaid|dot|json)',
+  ],
+  [
+    'HTML/JSON-дашборд качества из истории lint --history (F-37.2)',
+    'HTML/JSON quality dashboard from lint --history (F-37.2)',
+  ],
+  ['JSONL-история прогонов', 'JSONL run history'],
+  ['куда писать HTML (по умолчанию dashboard.html)', 'where to write HTML (default dashboard.html)'],
+  [
+    'JSON-отчёт lint --format json для блока худших файлов',
+    'lint --format json report for the worst-files block',
   ],
   [
     'режим коллекций: виртуальные документы по секциям с ID',

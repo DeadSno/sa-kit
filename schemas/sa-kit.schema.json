@@ -369,6 +369,18 @@
         ]
       }
     },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "bank",
+        "insurance",
+        "telecom",
+        "aspice",
+        "iec62304",
+        "gost",
+        "ecommerce"
+      ]
+    },
     "customRules": {
       "default": [],
       "type": "array",

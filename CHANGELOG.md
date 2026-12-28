@@ -268,6 +268,13 @@
 
 Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/mcp-http/rootdir PASS, SDK-проба draft-инструментов и CLI `--with-trace` с AC1-покрытием (флагается только AC2).
 
+### Проход 2026-12-28 (35): F-31.1 доменные профили, F-37.2 dashboard
+
+- **F-31.1 (частично)**: реестр `DOMAIN_PROFILES` (bank/insurance/telecom/aspice/iec62304/gost/ecommerce) — словарь, глоссарий, custom-правила (required-field реквизитов: regulatoryBasis/insuranceCoverage/sla/asil/safetyClass/gostRef/returnTerms), severity, failUnder; поле `domain` конфига (применяется в loadConfig) и `lint --domain`; JSON-схема перегенерирована; дисклеймер «не сертификация» в docs/PACKS.md.
+- **F-37.2 (частично)**: команда `dashboard` — HTML из JSONL-истории `lint --history` (SVG-тренд score, таблица прогонов/метрик, худшие файлы из `--report`) либо JSON (`--format json`); отсутствующая история — exit 2.
+
+Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/mcp-http/rootdir PASS; temp-прогоны: `--domain bank` на FR без regulatoryBasis → SA-CUS-910 error/exit 1, неизвестный домен → exit 2; dashboard по истории из 2 прогонов пишет HTML с трендом +15.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

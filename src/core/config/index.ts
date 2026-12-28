@@ -443,6 +443,10 @@ export const SaKitConfigSchema = z.strictObject({
     .strictObject({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
+  /** F-31.1: доменный профиль (реестр DOMAIN_PROFILES), применяется при загрузке конфига. */
+  domain: z
+    .enum(['bank', 'insurance', 'telecom', 'aspice', 'iec62304', 'gost', 'ecommerce'])
+    .optional(),
   customRules: z.array(CustomRuleSchema).default([]),
   packs: z.array(z.string()).default([]),
   extends: z.array(z.string()).default([]),
@@ -573,6 +577,194 @@ export function applyRoleProfile(config: SaKitConfig, role: string): SaKitConfig
   }
   const profile = ROLE_PROFILES[role as SaKitRole];
   const next: SaKitConfig = structuredClone(config);
+  next.rules = { ...profile.rules, ...next.rules };
+  if (profile.failUnder !== undefined) {
+    next.thresholds.failUnder = Math.max(next.thresholds.failUnder, profile.failUnder);
+  }
+  return next;
+}
+
+export type SaKitDomain =
+  'bank' | 'insurance' | 'telecom' | 'aspice' | 'iec62304' | 'gost' | 'ecommerce';
+export const SA_KIT_DOMAINS: readonly SaKitDomain[] = [
+  'bank',
+  'insurance',
+  'telecom',
+  'aspice',
+  'iec62304',
+  'gost',
+  'ecommerce',
+];
+
+/**
+ * F-31.1: реестр доменных профилей (манифесты в коде; версионируются с релизом).
+ * Профиль — оверлей поверх конфига: словарь, глоссарий, custom-правила (kind
+ * required-field/pattern), severity и порог. Явные настройки пользователя сильнее профиля.
+ * Профиль НЕ является сертификацией соответствия отраслевому стандарту.
+ */
+export const DOMAIN_PROFILES: Record<
+  SaKitDomain,
+  {
+    description: string;
+    dictionariesExtra: string[];
+    glossaryTerms: { preferred: string; forbidden: string[] }[];
+    rules: Record<string, RuleSeverityOverride>;
+    customRules: CustomRuleConfig[];
+    failUnder?: number;
+  }
+> = {
+  bank: {
+    description: 'Банк/финтех: деньги, лимиты, комиссии, аудит, 2FA/SCA',
+    dictionariesExtra: ['оперативно решить вопрос', 'в кратчайшие сроки'],
+    glossaryTerms: [
+      { preferred: 'клиент', forbidden: ['пользователь банка'] },
+      { preferred: 'комиссия', forbidden: ['сбор за операцию'] },
+    ],
+    rules: { 'SA-STR-021': 'error', 'SA-STR-030': 'error', 'SA-STR-034': 'warn' },
+    customRules: [
+      {
+        id: 'SA-CUS-910',
+        title: 'Регуляторное основание (банк)',
+        kind: 'required-field',
+        field: 'regulatoryBasis',
+        pattern: '',
+        message:
+          'Нет регуляторного основания (поле regulatoryBasis): закон/норматив для требования',
+        severity: 'error',
+        types: ['prd', 'nfr'],
+      },
+    ],
+    failUnder: 80,
+  },
+  insurance: {
+    description: 'Страхование: покрытия, исключения, урегулирование убытков',
+    dictionariesExtra: ['в разумные сроки', 'надлежащим образом'],
+    glossaryTerms: [{ preferred: 'страхователь', forbidden: ['клиент страховой'] }],
+    rules: { 'SA-STR-009': 'error', 'SA-STR-021': 'error' },
+    customRules: [
+      {
+        id: 'SA-CUS-920',
+        title: 'Условия покрытия (страхование)',
+        kind: 'required-field',
+        field: 'insuranceCoverage',
+        pattern: '',
+        message: 'Нет условий покрытия (поле insuranceCoverage)',
+        severity: 'error',
+        types: ['prd', 'nfr'],
+      },
+    ],
+  },
+  telecom: {
+    description: 'Телеком: SLA, доступность, трафик, протоколы',
+    dictionariesExtra: ['качественная связь', 'высокая скорость'],
+    glossaryTerms: [{ preferred: 'абонент', forbidden: ['пользователь сети'] }],
+    rules: { 'SA-STR-030': 'error', 'SA-STR-034': 'error' },
+    customRules: [
+      {
+        id: 'SA-CUS-930',
+        title: 'SLA-цель (телеком)',
+        kind: 'required-field',
+        field: 'sla',
+        pattern: '',
+        message: 'Нет SLA-цели (поле sla): доступность/задержка с границей',
+        severity: 'warn',
+        types: ['prd', 'nfr'],
+      },
+    ],
+  },
+  aspice: {
+    description: 'Embedded/ASPICE: ASIL/SIL, безопасность, интерфейсы, верификация',
+    dictionariesExtra: ['надлежащим образом', 'своевременно и качественно'],
+    glossaryTerms: [],
+    rules: { 'SA-STR-034': 'error', 'SA-STR-023': 'error' },
+    customRules: [
+      {
+        id: 'SA-CUS-940',
+        title: 'ASIL/SIL (ASPICE)',
+        kind: 'required-field',
+        field: 'asil',
+        pattern: '',
+        message: 'Нет ASIL/SIL (поле asil) для требования безопасности',
+        severity: 'error',
+        types: ['prd', 'nfr'],
+      },
+    ],
+    failUnder: 85,
+  },
+  iec62304: {
+    description: 'Medical/IEC 62304: класс безопасности ПО, риск-контроли, верификация',
+    dictionariesExtra: ['безопасно и надёжно', 'надлежащим образом'],
+    glossaryTerms: [],
+    rules: { 'SA-STR-009': 'error', 'SA-STR-034': 'error' },
+    customRules: [
+      {
+        id: 'SA-CUS-950',
+        title: 'Класс безопасности ПО (IEC 62304)',
+        kind: 'required-field',
+        field: 'safetyClass',
+        pattern: '',
+        message: 'Нет класса безопасности ПО (поле safetyClass: A/B/C)',
+        severity: 'error',
+        types: ['prd', 'nfr'],
+      },
+    ],
+    failUnder: 85,
+  },
+  gost: {
+    description: 'Гос/ГОСТ: структура требований, нормативные ссылки, роли',
+    dictionariesExtra: ['надлежащим образом', 'соответствующим образом'],
+    glossaryTerms: [],
+    rules: { 'SA-STR-030': 'warn', 'SA-STR-034': 'warn' },
+    customRules: [
+      {
+        id: 'SA-CUS-960',
+        title: 'Ссылка на ГОСТ',
+        kind: 'required-field',
+        field: 'gostRef',
+        pattern: '',
+        message: 'Нет ссылки на ГОСТ (поле gostRef)',
+        severity: 'warn',
+        types: ['prd', 'nfr'],
+      },
+    ],
+  },
+  ecommerce: {
+    description: 'E-commerce: цены, скидки, остатки, возвраты, оплата',
+    dictionariesExtra: ['быстрая доставка', 'выгодные условия'],
+    glossaryTerms: [{ preferred: 'покупатель', forbidden: ['клиент магазина'] }],
+    rules: { 'SA-STR-009': 'error', 'SA-STR-021': 'error' },
+    customRules: [
+      {
+        id: 'SA-CUS-970',
+        title: 'Условия возврата (e-commerce)',
+        kind: 'required-field',
+        field: 'returnTerms',
+        pattern: '',
+        message: 'Нет условий возврата (поле returnTerms)',
+        severity: 'warn',
+        types: ['prd', 'nfr'],
+      },
+    ],
+  },
+};
+
+export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {
+  if (!(SA_KIT_DOMAINS as readonly string[]).includes(domain)) {
+    throw new Error(`Неизвестный домен "${domain}": ожидается ${SA_KIT_DOMAINS.join(', ')}`);
+  }
+  const profile = DOMAIN_PROFILES[domain as SaKitDomain];
+  const next: SaKitConfig = structuredClone(config);
+  next.dictionaries.extra = [
+    ...new Set([...profile.dictionariesExtra, ...next.dictionaries.extra]),
+  ];
+  const glossaryPreferred = new Set(next.glossary.terms.map((t) => t.preferred));
+  for (const term of profile.glossaryTerms) {
+    if (!glossaryPreferred.has(term.preferred)) next.glossary.terms.push(structuredClone(term));
+  }
+  const existingCustom = new Set(next.customRules.map((r) => r.id));
+  for (const rule of profile.customRules) {
+    if (!existingCustom.has(rule.id)) next.customRules.push(structuredClone(rule));
+  }
   next.rules = { ...profile.rules, ...next.rules };
   if (profile.failUnder !== undefined) {
     next.thresholds.failUnder = Math.max(next.thresholds.failUnder, profile.failUnder);
@@ -812,8 +1004,11 @@ export function loadConfig(
   }
   const detectedPresets = parsed.presets.length === 0 ? detectPresets(dirname(path)) : [];
   if (detectedPresets.length > 0) withPacks.presets = [...detectedPresets];
+  const withDomain = withPacks.domain
+    ? applyDomainProfile(withPresets(withPacks), withPacks.domain)
+    : withPresets(withPacks);
   return {
-    config: applyEnvOverrides(withPresets(withPacks)),
+    config: applyEnvOverrides(withDomain),
     path,
     detectedPresets,
     dependencies,
