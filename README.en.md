@@ -6,7 +6,7 @@ and delegates semantics to your host LLM (Cursor / OpenCode / any MCP client) or
 provider (OpenAI-compatible APIs, Anthropic, local Ollama, CLI agents). It builds
 requirement → test traceability by ID.
 
-Prototype version: **0.0.3**. Node ≥ 22.12.
+Prototype version: **0.0.4-alpha**. Node ≥ 22.12.
 
 ![SA-Kit demo](assets/demo.svg)
 
@@ -24,7 +24,11 @@ Exit codes: `0` — clean, `1` — errors or score below threshold, `2` — conf
 
 SA-Kit needs no API keys: the `sa_semantic_start` / `sa_semantic_submit` MCP tools give
 your Cursor/OpenCode model a prompt and a JSON schema, and the result is validated against
-the document text (anti-hallucination via `evidenceQuote`). Ready-made config snippets are in
+the document text (anti-hallucination via `evidenceQuote`). There are 17 MCP tools in total:
+structural linting and batch semantics, drafts (`sa_draft_start`/`sa_draft_submit`),
+traceability (`sa_trace_requirements`/`sa_trace_impact`/`sa_trace_gaps`/`sa_trace_matrix`),
+fix plans and baselines, tracker sync (`sa_sync_jira`) and templates (`sa_init_template`);
+prompts `review-requirement` and `analyst-interview`. Ready-made config snippets are in
 [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 Structural checks (`sa_lint_structural`) run fully locally and offline; the default
@@ -54,7 +58,12 @@ use cases without alternative flows or exceptions (042),
 cross-document numeric contradictions for the same parameter (043, units normalized),
 incomplete structured NFR schema metric/measurement/conditions/window (044, when fields are declared),
 Mermaid state diagrams with unreachable or dead-end states (045),
-BPMN blocks without process/startEvent/endEvent, with duplicate IDs or dangling sequenceFlow (046).
+BPMN blocks without process/startEvent/endEvent, with duplicate IDs or dangling sequenceFlow (046),
+business goal or requirement source (047, only with `requirements.requireBusinessGoal`),
+data model/ER with invariants (048), DFD diagrams (049), truth/decision tables (050),
+scenario aspects — boundaries/authorization/concurrency/pre- and postconditions (051, opt-in
+`requirements.requireScenarioAspects`), UML sequence diagrams (052), UML class diagrams (053),
+explicit positive and negative scenario branches (054, opt-in `requirements.requireScenarioBranches`).
 Semantic rules `SA-SEM-*`: ambiguity, contradictions, unmeasurability, incompleteness —
 never `error` by default.
 
@@ -87,6 +96,16 @@ Custom rules without code: declarative rule packs (`SA-CUS-NNN`) in config
 (`customRules`) or JSON files (`packs`, example — `spec/packs/example.json`):
 regex patterns over text and required headings, severity, and overrides via normal
 `rules` settings.
+
+Besides `lint`/`trace`/`init`/`generate-tests`/`graph`/`doctor`/`rules`, the CLI includes
+`dashboard` (trends from run history), `gate` (declarative CI policies), `draft-apply`
+(apply confirmed drafts), `import` (openapi/doorstop/strictdoc/sphinx-needs/reqif/docx/
+xlsx/pdf), `export` (reqif/jira), `nfr-report` (NFR gaps by quality attribute) and
+`interview` (analyst questions from diagnostics). `lint` accepts role and domain
+profiles and lifecycle gates (`--role`, `--domain`, `--gate`); `trace` offers a
+requirement×test and AC×TC matrix (`--matrix`), coverage gaps (`--gaps`), transitive
+impact (`--impact`, `--since`), a graph baseline and coverage feedback
+(`--coverage-feedback`). Details and examples are in [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ## LSP
 

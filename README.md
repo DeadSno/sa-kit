@@ -1,12 +1,12 @@
 # SA-Kit
 
 **System Analysis as Code** — линтер требований на Markdown: детерминированно проверяет
-структуру требований (ID, триаду истории, критерии приёмки, слова-туманы RU+EN), а семантику
+структуру требований (ID, триаду истории, критерии приёмки, слова-туманы RU/EN/de/fr), а семантику
 делегирует LLM хоста (Cursor / OpenCode / DeepSeek-harness через MCP) или внешнему провайдеру
 (OpenAI-совместимые API, Anthropic, локальный Ollama, CLI-агенты). Строит трассировку
 требование → тест по ID.
 
-Версия прототипа: **0.0.3**. Node ≥ 22.12.
+Версия прототипа: **0.0.4-alpha**. Node ≥ 22.12.
 
 ![SA-Kit demo](assets/demo.svg)
 
@@ -24,7 +24,11 @@ Exit-коды: `0` — чисто, `1` — ошибки или score ниже п
 
 SA-Kit не требует API-ключей: MCP-инструменты `sa_semantic_start` / `sa_semantic_submit`
 дают модели вашего Cursor/OpenCode промпт и JSON-схему, а результат валидируют и проверяют
-по тексту документа (анти-галлюцинация по `evidenceQuote`). Готовые сниппеты конфигов —
+по тексту документа (анти-галлюцинация по `evidenceQuote`). Всего 17 MCP-инструментов:
+структурный линтинг и пакетная семантика, черновики (`sa_draft_start`/`sa_draft_submit`),
+трассировка (`sa_trace_requirements`/`sa_trace_impact`/`sa_trace_gaps`/`sa_trace_matrix`),
+планы фиксов и baseline, синхронизация с трекерами (`sa_sync_jira`) и шаблоны (`sa_init_template`);
+промпты `review-requirement` и `analyst-interview`. Готовые сниппеты конфигов —
 в [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 Структурные проверки (`sa_lint_structural`) работают полностью локально и офлайн; дефолт
@@ -56,12 +60,19 @@ use-case без альтернативного потока или исключ�
 кросс-документные числовые противоречия одного параметра (043, единицы нормализуются),
 неполная структурированная NFR-схема metric/measurement/conditions/window (044, при объявленных полях),
 диаграммы состояний Mermaid с недостижимым или тупиковым состоянием (045),
-BPMN-блоки без process/startEvent/endEvent, с дублями ID или висячими sequenceFlow (046).
+BPMN-блоки без process/startEvent/endEvent, с дублями ID или висячими sequenceFlow (046),
+бизнес-цель или источник требования (047, только при `requirements.requireBusinessGoal`),
+модель данных/ER с инвариантами (048), DFD-диаграммы (049), таблицы истинности/решений (050),
+аспекты сценариев — границы/авторизация/конкурентность/пред- и постусловия (051, opt-in
+`requirements.requireScenarioAspects`), UML sequence-диаграммы (052), UML class-диаграммы (053),
+явные позитивная и негативная ветки сценария (054, opt-in `requirements.requireScenarioBranches`).
 Семантические правила `SA-SEM-*`: двусмысленность, противоречия, неизмеримость, неполнота —
 никогда не `error` по умолчанию.
 
 Подробно: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Конфиг: `sa-kit.config.json`
 (пример — `sa-kit.config.example.json`), секреты — только через env `SA_KIT_LLM_API_KEY`.
+Язык отчётов: `locale: "en"` в конфиге (по умолчанию `ru`) — сообщения встроенных правил
+переводятся во всех форматах (text/csv/html/json/sarif).
 
 ## Пресеты и документы-коллекции
 
@@ -89,6 +100,17 @@ Baseline (`--baseline-update` / `--baseline`) фиксирует текущие 
 (`customRules`) или JSON-файлах (`packs`, пример — `spec/packs/example.json`):
 regex-паттерны по тексту и обязательные разделы, severity и перекрытие
 обычными `rules`-настройками.
+
+CLI, помимо `lint`/`trace`/`init`/`generate-tests`/`graph`/`doctor`/`rules`, включает
+команды `dashboard` (тренды по истории прогонов), `gate` (декларативные политики CI),
+`draft-apply` (применение подтверждённых черновиков), `import` (openapi/doorstop/
+strictdoc/sphinx-needs/reqif/docx/xlsx/pdf), `export` (reqif/jira), `nfr-report`
+(пробелы NFR по атрибутам качества) и `interview` (вопросы аналитика по диагностикам).
+`lint` принимает ролевые и доменные профили и lifecycle-гейты (`--role`, `--domain`,
+`--gate`); `trace` — матрицу требование×тест и AC×TC (`--matrix`), пробелы покрытия
+(`--gaps`), транзитивный impact (`--impact`, `--since`), baseline графа и обратную
+связь покрытия (`--coverage-feedback`). Подробности и примеры — в
+[`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ## LSP
 

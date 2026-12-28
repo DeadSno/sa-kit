@@ -1,8 +1,12 @@
 # SA-Kit для VS Code
 
-Diagnostics по правилам SA-STR-* в Markdown-файлах требований, CodeLens со score,
-статус-бар, команды `SA-Kit: Lint Current File` и `SA-Kit: Lint Workspace`,
-QuickFix лампочкой у диагностики (frontmatter, скелеты разделов).
+Diagnostics по правилам SA-STR-* в Markdown-файлах требований, CodeLens со score
+и покрытием AC/TC, статус-бар, команды `SA-Kit: Lint Current File`,
+`SA-Kit: Lint Workspace`, `SA-Kit: Review with Host Model` (семантика через
+LM-модель хоста, например Copilot; находки валидируются по `evidenceQuote`) и
+`SA-Kit: Extract to New Requirement` (выделенный текст — в новое требование),
+QuickFix лампочкой у диагностики (frontmatter, скелеты разделов), панель
+Diagnostics Explorer в проводнике и definition/hover/references/rename ID.
 Конфиг читается из `sa-kit.config.json` рабочей папки; настройки `saKit.preset`,
 `saKit.collections`, `saKit.failUnder` переопределяют его в редакторе, а
 `saKit.enabled=true` включает расширение и без конфиг-файла (`false` — полностью
@@ -26,4 +30,6 @@ pnpm package:vsix # .vsix для установки вручную или пуб
 
 Отладка: открыть папку `vscode-extension/` в VS Code и нажать F5 (Extension Development Host).
 
-Публикация в Marketplace — `pnpm exec vsce publish` с PAT издателя `deadsno` (не автоматизирована).
+Публикация: релизный workflow публикует VSIX в Marketplace при заданном `VSCE_PAT`
+и в Open VSX при заданном `OVSX_TOKEN` (шаги в `.github/workflows/release.yml`);
+локально — `pnpm exec vsce publish` с PAT издателя `deadsno`.

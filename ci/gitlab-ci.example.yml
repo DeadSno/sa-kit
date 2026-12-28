@@ -8,8 +8,8 @@ sa-kit-lint:
   script:
     # SARIF — стандартный артефакт для внешних security-сканеров;
     # JSON-отчёт — для собственных скриптов и гейта по --fail-under.
-    - npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format sarif > sa-kit.sarif || true
-    - npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format json --fail-under 70 > sa-kit-report.json
+    - npx -y sa-kit@0.0.4-alpha lint "spec/**/*.md" --format sarif > sa-kit.sarif || true
+    - npx -y sa-kit@0.0.4-alpha lint "spec/**/*.md" --format json --fail-under 70 > sa-kit-report.json
   artifacts:
     when: always
     paths:

@@ -12,7 +12,8 @@
 
 - [ ] Завести `VSCE_PAT` (Azure DevOps PAT издателя `deadsno`) и `OVSX_TOKEN` в секретах репозитория.
 - [ ] Релизный workflow сам соберёт и опубликует VSIX при заданном `VSCE_PAT`
-      (`vscode-extension: pnpm exec vsce publish`); для Open VSX добавить аналогичный шаг с `OVSX_TOKEN`.
+      (`vscode-extension: pnpm exec vsce publish`) и в Open VSX при заданном `OVSX_TOKEN`
+      (`pnpm package:vsix` + `ovsx publish *.vsix`, шаги в `.github/workflows/release.yml`).
 - [ ] Проверить листинг: описание из `vscode-extension/README.md`, иконка, скриншоты демо.
 
 ## MCP-сервер и LSP-клиенты

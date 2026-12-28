@@ -2,10 +2,16 @@
   "include": ["spec/**/*.md", "requirements/**/*.md"],
   "exclude": ["node_modules/**", "dist/**", ".git/**", "coverage/**"],
   "dictionaries": { "languages": ["ru", "en"], "extra": [], "allow": [] },
-  "glossary": { "terms": [] },
+  "glossary": { "terms": [], "requireDefinitions": false },
+  "requirements": {
+    "requireBusinessGoal": false,
+    "requireScenarioAspects": false,
+    "requireScenarioBranches": false
+  },
+  "ears": { "enabled": false },
   "ids": { "patterns": {}, "pathConvention": false },
   "rules": { "SA-STR-006": "warn" },
-  "thresholds": { "failUnder": 70, "dedupMaxDocs": 500 },
+  "thresholds": { "failUnder": 70, "dedupMaxDocs": 500, "maxDiagnosticsPerRule": 20 },
   "statuses": ["draft", "in-review", "approved", "deprecated", "superseded"],
   "semantic": {
     "mode": "off",
@@ -27,5 +33,6 @@
       "severity": "warn"
     }
   ],
-  "packs": []
+  "packs": [],
+  "locale": "ru"
 }

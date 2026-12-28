@@ -16,9 +16,11 @@
 <body>
 <header>
   <h1>SA-Kit</h1>
-  <p><strong>System Analysis as Code</strong> — линтер требований на Markdown:
+  <p><strong>System Analysis as Code</strong> — линтер требований на Markdown (версия 0.0.4-alpha):
   детерминированная структурная проверка (SA-STR-001…054), семантика через хост-модель или провайдера,
-  трассировка требование → тест, генерация тестов, импорт OpenAPI, граф зависимостей.</p>
+  трассировка требование → тест с матрицей AC×TC и пробелами покрытия, генерация тестов,
+  импорт OpenAPI/Doorstop/StrictDoc/sphinx-needs/ReqIF/DOCX/XLSX/PDF, граф зависимостей,
+  дашборд качества, декларативные гейты CI и интервью аналитика.</p>
   <img src="https://raw.githubusercontent.com/DeadSno/sa-kit/main/assets/demo.svg" alt="SA-Kit demo" style="max-width:100%">
 </header>
 <main>
@@ -37,11 +39,13 @@ sa-kit graph --format mermaid spec</pre>
       <li><a href="https://github.com/DeadSno/sa-kit/blob/main/docs/ARCHITECTURE.md">Архитектура и ADR</a></li>
       <li><a href="https://github.com/DeadSno/sa-kit/blob/main/docs/AGENT-STEWARD-GATE.md">Objective gate для agent-steward</a></li>
       <li><a href="https://github.com/DeadSno/sa-kit/blob/main/docs/PACKS.md">Каталог rule-паков</a></li>
+      <li><a href="https://github.com/DeadSno/sa-kit/blob/main/docs/BENCHMARK.md">Бенчмарк на живых корпусах</a></li>
+      <li><a href="https://github.com/DeadSno/sa-kit/blob/main/docs/LISTINGS.md">Листинги и публикация</a></li>
     </ul>
   </div>
   <div class="card">
     <h2>Каналы</h2>
-    <p>CLI · MCP (stdio и HTTP) · LSP · VS Code extension · GitHub Action с SARIF и PR-комментариями.</p>
+    <p>CLI (lint/trace/dashboard/gate/import/export/graph/nfr-report/interview) · MCP — 17 инструментов (stdio и HTTP) · LSP · VS Code extension · GitHub Action с SARIF, PR-комментариями и Slack-уведомлениями.</p>
   </div>
 </main>
 </body>

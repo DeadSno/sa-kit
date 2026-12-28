@@ -15,8 +15,8 @@ steps:
     inputs:
       versionSpec: '22.x'
   - bash: |
-      npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format sarif > $(Build.ArtifactStagingDirectory)/sa-kit.sarif || true
-      npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format json --fail-under 70 > $(Build.ArtifactStagingDirectory)/sa-kit-report.json
+      npx -y sa-kit@0.0.4-alpha lint "spec/**/*.md" --format sarif > $(Build.ArtifactStagingDirectory)/sa-kit.sarif || true
+      npx -y sa-kit@0.0.4-alpha lint "spec/**/*.md" --format json --fail-under 70 > $(Build.ArtifactStagingDirectory)/sa-kit-report.json
     displayName: 'SA-Kit lint (SARIF + JSON gate; privacy=local-only)'
   - task: PublishBuildArtifacts@1
     condition: always()

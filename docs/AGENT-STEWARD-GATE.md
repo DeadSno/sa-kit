@@ -31,6 +31,8 @@ node scripts/agent-steward-gate.mjs --path spec/us-001.md --config sa-kit.config
 ## Общий формат rule-pack
 
 `PackFileSchema` (`src/core/config/index.ts`) — общий контракт:
-`{ name?, rules: [{ id: SA-CUS-NNN, title, kind: pattern|required-heading, pattern, message, severity, types? }] }`.
+`{ name?, rules: [{ id: SA-CUS-NNN, title, kind: pattern|required-heading|required-field|required-section|section-order|money-consistency, pattern, field?, message, severity, types? }] }`
+(`field` обязателен только для `required-field`; `types` ограничивает правило типами
+`user-story|use-case|prd|nfr` — см. каталог [`PACKS.md`](PACKS.md)).
 Пак подключается через `packs: ["..."]` в `sa-kit.config.json`; ReDoS-гвард
 (`assertSafePattern`) обязателен для обоих потребителей.

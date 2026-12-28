@@ -1,4 +1,4 @@
-# SA-Kit — Архитектура v4 (релиз 0.0.3)
+# SA-Kit — Архитектура v4 (релиз 0.0.4-alpha)
 
 ## Суть
 
@@ -39,25 +39,38 @@ heading-ID, ссылки) · `rules` (правила SA-STR-001…054: встр�
 сабпроцесс, кэш, egress-контур `assertEgressAllowed`/`fetchJsonGuarded`, промпты
 `src/core/semantic/prompts.ts`, `reviewWithHostModel`) · `fixer` (planFixes, quick-fix, атомарная
 запись, semantic replacements) · `baseline` · `incremental` · `cache` (FileCache TTL/LRU) ·
-`tracer` (код + JUnit XML: CDATA, message, сущности, лимит) · `navigation` (индекс, definition,
+`tracer` (код + JUnit XML: CDATA, message, сущности, лимит; типизированные узлы/рёбра графа,
+impact/gaps/матрица AC×TC, baseline-diff, экспорт CSV/HTML/XLSX/ReqIF) · `navigation` (индекс, definition,
 references, hover, rename, document links) · `reporter` (text/json/sarif/html/badge/csv, локаль
-ru|en) · `config` (Zod strict-схема, extends с перебазированием путей, паки, env-оверрайды) ·
+ru|en) · `config` (Zod strict-схема, extends с перебазированием путей, паки, env-оверрайды;
+реестры ролей `ROLE_PROFILES`, lifecycle-гейтов `LIFECYCLE_GATES` и доменных профилей
+`DOMAIN_PROFILES` bank/insurance/telecom/aspice/iec62304/gost/ecommerce) ·
 `workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с озвучиванием, кэш конфига по
 зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira) ·
-`openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json) · `templates` (+пресеты
-zooticket/speckit/openspec/gost) · `types`.
+`importer` (openapi/doorstop/strictdoc/sphinx-needs/reqif + docx/xlsx/pdf в `office.ts`/`pdf.ts`) ·
+`openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json, AC-узлы, diff baseline) ·
+`draft` (черновики AC/TC, PII-редакция, валидация по источнику) · `gate` (декларативные политики) ·
+`dashboard` (тренды по истории, блокеры, владельцы реестров) · `nfr` (структурированная схема и
+отчёт пробелов) · `rules/provenance` и `rules/domain-metrics` (происхождение валидации и метрики
+по корпусам) · `templates` (+пресеты zooticket/speckit/openspec/gost, артефакты этапов и доменные
+шаблоны `init --domain-template`) · `types`.
 
 ## MCP
 
 Фабрика `createServer(deps)` без side effects при импорте; отдельный bin `sa-kit-mcp` (stdio по
-умолчанию, `--http` — Streamable HTTP с токеном и Host-allowlist). Инструменты:
+умолчанию, `--http` — Streamable HTTP с токеном и Host-allowlist; корень воркспейса можно задать
+`SA_KIT_ROOT_DIR`). Инструменты (17):
 `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`,
-`sa_semantic_submit_batch`, `sa_list_rules`, `sa_trace_requirements` (читающие);
+`sa_semantic_submit_batch`, `sa_draft_start`, `sa_draft_submit`, `sa_list_rules`,
+`sa_trace_requirements`, `sa_trace_impact`, `sa_trace_gaps`, `sa_trace_matrix` (читающие;
+`sa_draft_start` возвращает промпт и детерминированный черновик, файлы не пишет);
 `sa_plan_fixes` (читает, возвращает план), `sa_apply_fix` (пишет файл — атомарно, с проверкой
-`docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ: Jira/YouTrack
-push/pull/bidirectional через egress-контур), `sa_init_template` (читает шаблоны).
-Prompts: `review-requirement`. Resources: `sa-kit://rules`, `sa-kit://templates/{type}`,
-`sa-kit://config/schema`. Пути инструментов ограничены корнем воркспейса (confinement + symlink),
+`docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ:
+Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion, push/pull/bidirectional, `dryRun`,
+`conflictPolicy`/`sourceOfTruth` через egress-контур и OIDC), `sa_init_template` (читает шаблоны).
+Prompts: `review-requirement`, `analyst-interview`. Resources: `sa-kit://rules`,
+`sa-kit://templates/{user-story,use-case,prd}`, `sa-kit://config/schema`. Пути инструментов
+ограничены корнем воркспейса (confinement + symlink),
 логи только в stderr. Транспорт — официальный SDK v2 (`@modelcontextprotocol/server`,
 `src/mcp/server.ts`): регистрация tools/prompts/resources с Zod-схемами; чистая логика — в
 `src/mcp/tools.ts`.
@@ -67,6 +80,7 @@ Prompts: `review-requirement`. Resources: `sa-kit://rules`, `sa-kit://templates/
 `privacy: "local-only"` (дефолт): структурная проверка офлайн; прямой провайдер обязан быть
 loopback (Ollama и т.п.), не-loopback endpoint отклоняется. Режим `host` не делает сетевых
 вызовов из sa-kit, но модель хоста может быть облачной — это выбор клиента, документируется в tool-ответе.
-Сетевой MCP-инструмент `sa_sync_jira` (Jira/YouTrack) проходит через тот же egress-контур
+Сетевой MCP-инструмент `sa_sync_jira` (Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion)
+проходит через тот же egress-контур
 (`assertTrackerUrl`/`fetchJsonGuarded`): при `local-only` только loopback, для облака —
 `privacy=standard`; редиректы запрещены, ответ ограничен 2 МБ и таймаутом.

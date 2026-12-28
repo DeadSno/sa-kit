@@ -92,6 +92,27 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 `Источник: spec.pdf (страница 1)`) —
 импорт не превращает шум в требования молча: проверяйте результат перед коммитом.
 
+## Импорт/экспорт остальных форматов, черновики и doctor
+
+`sa-kit import <file|dir> [--format openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf] [--output <dir>] [--force]`:
+формат определяется по `--format` или расширению; OpenAPI-операции становятся use-case
+документами, Doorstop/StrictDoc/sphinx-needs/ReqIF — markdown-требованиями с сохранением
+ID/статусов и провенанса в теле. Экспорт: `sa-kit export [paths...] --format reqif|jira
+[--output <file>] [--collections]` (CSV — через `lint --format csv`); ReqIF-экспорт
+трассировки с тест-объектами и обратная связь покрытия описаны ниже в разделе трассировки.
+
+Черновики (F-36): MCP `sa_draft_start {kind: ac-from-story|tc-from-ac|gap-questions|meeting-summary}`
+возвращает промпт + JSON-схему (для трёх видов без gap-questions — также детерминированный
+черновик), `sa_draft_submit` валидирует `evidenceQuote` по источнику и возвращает только
+проверенные кандидаты, файлы не пишутся; CLI `sa-kit draft-apply <path> --proposal <file>`
+показывает diff и записывает атомарно только с `--yes` (`--doc-hash` защищает от TOCTOU,
+`--json` — машинный результат).
+
+`sa-kit doctor [--config <path>]` проверяет окружение: версию Node, конфиг и паки,
+доступность файлов и MCP-handshake установленного сервера. Метрики происхождения правил
+и доменных профилей: `sa-kit rules --provenance [--external-metrics]` и
+`sa-kit rules --domain-metrics` (см. `docs/BENCHMARK.md` и `docs/PACKS.md`).
+
 ## Дашборд качества
 
 `sa-kit lint --history history.jsonl` пишет JSONL-историю прогонов; метки прогона
@@ -162,7 +183,7 @@ permissions:
   contents: read
   security-events: write
 steps:
-  - uses: DeadSno/sa-kit/action@v0.0.3
+  - uses: DeadSno/sa-kit/action@v0.0.4-alpha
     with:
       paths: 'spec/**/*.md'
       preset: zooticket

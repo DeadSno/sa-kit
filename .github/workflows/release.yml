@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Существующий git-тег релиза, например v0.0.3'
+        description: 'Существующий git-тег релиза, например v0.0.4-alpha'
         required: true
         type: string
 
