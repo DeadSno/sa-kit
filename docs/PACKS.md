@@ -52,7 +52,9 @@ Rule-пак — JSON-файл `{ name?, rules: [...] }` по схеме `PackFil
 `{ name, description?, dictionariesExtra?, glossaryTerms?, rules?, customRules?, failUnder? }`
 (проверка по `DomainProfileManifestSchema`, пути относительно конфига, зависимости отслеживаются).
 Имя не должно совпадать со встроенным профилем; после загрузки профиль доступен и как `domain` в конфиге,
-и через `lint --domain <name>`, и через `applyDomainProfile`.
+и через `lint --domain <name>`, и через `applyDomainProfile`. Скелет документа профиля:
+`sa-kit init --domain-template <name>` (`domainTemplateDoc` генерирует frontmatter-реквизиты
+required-field и заголовки required-section текущего профиля; свободный ID подбирается по корпусу).
 
 ## Monorepo (F-18.3)
 

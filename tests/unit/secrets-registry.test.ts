@@ -54,6 +54,7 @@ describe('F-35.3: реестр секретов и отсутствие токе
       'CONFLUENCE_BASE_URL',
       'CONFLUENCE_TOKEN',
       'CONFLUENCE_EMAIL',
+      'NOTION_TOKEN',
       'SA_KIT_LLM_API_KEY',
       'SA_KIT_MCP_TOKEN',
       'VSCE_PAT',

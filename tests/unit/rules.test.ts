@@ -1998,6 +1998,53 @@ describe('F-33.3: SA-STR-051 аспекты сценариев (opt-in)', () => 
   });
 });
 
+describe('F-34.2: SA-STR-052 UML sequenceDiagram', () => {
+  const doc = (body = ''): string =>
+    `---\nid: FR-907\ntype: prd\ntitle: Последовательность\nstatus: draft\n---\n\n# Последовательность\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run052 = (src: string) =>
+    (
+      runStructural([{ path: 'uml.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-052');
+  const seq = (lines: string[]): string =>
+    doc(['```mermaid', 'sequenceDiagram', ...lines, '```'].join('\n'));
+
+  it('валидная sequence и неявные участники без объявлений — чисто', () => {
+    expect(
+      run052(
+        seq([
+          '  participant Buyer',
+          '  participant Shop',
+          '  Buyer->>Shop: запрос',
+          '  Shop-->>Buyer: ответ',
+          '  loop Повтор',
+          '    Buyer->>Shop: ещё раз',
+          '  end',
+        ]),
+      ),
+    ).toHaveLength(0);
+    expect(run052(doc('```mermaid\ngraph TD\n A --> B\n```'))).toHaveLength(0);
+    expect(run052(seq(['  Buyer->>Shop: запрос']))).toHaveLength(0);
+  });
+
+  it('висячий участник, дубль и незакрытый loop — warn', () => {
+    const diags = run052(
+      seq([
+        '  participant Buyer',
+        '  participant Buyer',
+        '  Buyer->>Ghost: запрос',
+        '  loop Повтор',
+        '    Buyer->>Buyer: ещё раз',
+      ]),
+    );
+    expect(diags.some((d) => d.message.includes('дублируется участник «Buyer»'))).toBe(true);
+    expect(diags.some((d) => d.message.includes('участник «Ghost» в сообщении не объявлен'))).toBe(
+      true,
+    );
+    expect(diags.some((d) => d.message.includes('незакрытый блок'))).toBe(true);
+  });
+});
+
 describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
   const doc = (body = ''): string =>
     `---\nid: FR-905\ntype: prd\ntitle: Потоки данных\nstatus: draft\n---\n\n# Потоки данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;

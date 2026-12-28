@@ -393,6 +393,13 @@ NFR-документы без схемы и с неполной схемой. Я
 задаются frontmatter-полем `invariants` или `dataModel.invariants` (массив строк); пустой
 список или пустая строка дают warn.
 
+## UML sequence-диаграммы (SA-STR-052)
+
+Для блоков ```mermaid с `sequenceDiagram`: если участники объявлены явно (`participant`/`actor`/`create`),
+концы сообщений обязаны быть объявлены; дубли участников, сообщения без подписи и незакрытые блоки
+(`loop`/`alt`/`opt`/`par`/`rect`/`box` без `end`) дают warn. Без явных объявлений участники неявны
+(валидный Mermaid) и висячими не считаются.
+
 ## Аспекты сценариев (SA-STR-051, opt-in)
 
 При `requirements.requireScenarioAspects: true` SA-STR-051 проверяет разделы «Сценарий…/Scenario…»
@@ -539,6 +546,7 @@ JUnit-ссылки сохраняется в `refs[].status` и виден в т
 | GitLab sync | `GITLAB_BASE_URL`, `GITLAB_TOKEN` | MCP `sa_sync_jira` (`tracker: "gitlab"`) |
 | Azure DevOps sync | `AZURE_DEVOPS_BASE_URL`, `AZURE_DEVOPS_TOKEN` | MCP `sa_sync_jira` (`tracker: "ado"` / `"azure-devops"`, PAT Basic) |
 | Confluence sync | `CONFLUENCE_BASE_URL`, `CONFLUENCE_TOKEN` (+ опц. `CONFLUENCE_EMAIL`) | MCP `sa_sync_jira` (`tracker: "confluence"`, spaceKey; Basic email:token или Bearer PAT) |
+| Notion sync | `NOTION_TOKEN` (+ опц. `NOTION_BASE_URL`, по умолчанию `https://api.notion.com`) | MCP `sa_sync_jira` (`tracker: "notion"`, database_id; Bearer + `Notion-Version: 2022-06-28`) |
 | Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
 | MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
 | Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |
@@ -551,7 +559,7 @@ CI-шаблоны `ci/*.example.yml` и composite-action не содержат �
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
-`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "confluence"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "confluence" | "notion"`, `syncMode: "push" | "pull" | "bidirectional"`,
 `dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
 egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`
 или loopback. При `privacy: "local-only"` внешний трекер отклоняется (допускается только
@@ -562,7 +570,8 @@ Rate-limit политика (F-35.1): только GET/HEAD повторяютс
 (`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`, `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN`,
 `GITLAB_BASE_URL`/`GITLAB_TOKEN` или `AZURE_DEVOPS_BASE_URL`/`AZURE_DEVOPS_TOKEN`
 (база с организацией, напр. `https://dev.azure.com/my-org`; projectKey — имя проекта)
-или `CONFLUENCE_BASE_URL`/`CONFLUENCE_TOKEN` (+ `CONFLUENCE_EMAIL` для Basic; projectKey — spaceKey),
+или `CONFLUENCE_BASE_URL`/`CONFLUENCE_TOKEN` (+ `CONFLUENCE_EMAIL` для Basic; projectKey — spaceKey)
+или `NOTION_TOKEN` (projectKey — database_id базы Notion),
 для GitLab projectKey — путь проекта `group/proj`). Push идемпотентен:
 существующие issue обновляются по заголовку, новые создаются; результат содержит `audit`
 (список планируемых/выполненных операций) и `dryRun`.

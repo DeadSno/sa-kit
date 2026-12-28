@@ -604,7 +604,9 @@ export async function callTool(
               ? 'ado'
               : args.tracker === 'confluence'
                 ? 'confluence'
-                : 'jira';
+                : args.tracker === 'notion'
+                  ? 'notion'
+                  : 'jira';
       const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
       // F-35.1: dry-run — читаем, но не пишем в трекер.
       const dryRun = args.dryRun === true;
@@ -620,7 +622,9 @@ export async function callTool(
               ? /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/
               : tracker === 'confluence'
                 ? /^[A-Za-z][A-Za-z0-9_-]*$/
-                : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+                : tracker === 'notion'
+                  ? /^[A-Za-z0-9][A-Za-z0-9-]*$/
+                  : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
       if (!keyRe.test(syncProjectKey)) {
         throw new Error(`sa_sync_jira: некорректный projectKey "${syncProjectKey}"`);
       }
@@ -878,6 +882,158 @@ export async function callTool(
         }
         cfResult.audit = audit;
         return cfResult;
+      }
+      if (tracker === 'notion') {
+        // F-35.1: Notion database по database_id (projectKey); заголовок — title-свойство страницы.
+        const notionBase = (process.env.NOTION_BASE_URL ?? 'https://api.notion.com').replace(
+          /\/$/,
+          '',
+        );
+        const notionToken = process.env.NOTION_TOKEN;
+        if (!notionToken) {
+          throw new Error(
+            'sa_sync_jira (notion) требует env NOTION_TOKEN (NOTION_BASE_URL опционален)',
+          );
+        }
+        const notionFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+          fetchJsonGuarded(
+            notionBase,
+            path,
+            {
+              ...init,
+              headers: {
+                authorization: `Bearer ${notionToken}`,
+                'notion-version': '2022-06-28',
+                accept: 'application/json',
+                'content-type': 'application/json',
+                ...(init.headers ?? {}),
+              },
+            },
+            privacy,
+          );
+        const notionResult: Record<string, unknown> = {
+          syncMode,
+          projectKey: syncProjectKey,
+          tracker,
+          dryRun,
+        };
+        interface NotionProp {
+          type?: string;
+          title?: { plain_text?: string }[];
+          rich_text?: { plain_text?: string }[];
+          select?: { name?: string } | null;
+        }
+        interface NotionPage {
+          id?: string;
+          properties?: Record<string, NotionProp>;
+        }
+        const plainTexts = (arr?: { plain_text?: string }[]): string =>
+          (arr ?? []).map((t) => t.plain_text ?? '').join('');
+        const titlePropOf = (page: NotionPage): { key: string; text: string } => {
+          for (const [key, prop] of Object.entries(page.properties ?? {})) {
+            if (prop.type === 'title') return { key, text: plainTexts(prop.title) };
+          }
+          return { key: 'Name', text: '' };
+        };
+        const descOf = (page: NotionPage): string => {
+          for (const prop of Object.values(page.properties ?? {})) {
+            if (prop.type === 'rich_text') return plainTexts(prop.rich_text);
+          }
+          return '';
+        };
+        const statusOf = (page: NotionPage): string => {
+          for (const prop of Object.values(page.properties ?? {})) {
+            if (prop.type === 'select' && prop.select?.name) return prop.select.name;
+          }
+          return 'open';
+        };
+        const pages: NotionPage[] = [];
+        let cursor: string | undefined;
+        for (let pageNum = 0; pageNum < 100; pageNum++) {
+          const data = (await notionFetch(`/v1/databases/${syncProjectKey}/query`, {
+            method: 'POST',
+            body: JSON.stringify({
+              page_size: 100,
+              ...(cursor ? { start_cursor: cursor } : {}),
+            }),
+          })) as { results?: NotionPage[]; has_more?: boolean; next_cursor?: string | null };
+          const rows = data.results ?? [];
+          pages.push(...rows);
+          if (!data.has_more || !data.next_cursor) break;
+          cursor = data.next_cursor;
+        }
+        if (syncMode === 'pull' || syncMode === 'bidirectional') {
+          notionResult.documents = pages.map((page) => {
+            const key = safePullKey(`NOTION-${page.id ?? 'page'}`);
+            const summary = oneLine(titlePropOf(page).text || key);
+            return {
+              path: `${key}.md`,
+              content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(descOf(page))}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              status: statusOf(page),
+            };
+          });
+          notionResult.pulled = pages.length;
+        }
+        if (syncMode === 'push' || syncMode === 'bidirectional') {
+          const bySummary = new Map<string, NotionPage>();
+          for (const page of pages) {
+            const title = titlePropOf(page).text;
+            if (title && page.id) bySummary.set(title, page);
+          }
+          const titleKey = pages.length > 0 ? titlePropOf(pages[0] as NotionPage).key : 'Name';
+          const paragraph = (text: string) => ({
+            object: 'block',
+            type: 'paragraph',
+            paragraph: { rich_text: [{ type: 'text', text: { content: text } }] },
+          });
+          let created = 0;
+          let updated = 0;
+          for (const issue of exportedIssues()) {
+            const summary = oneLine(String(issue.fields.summary ?? issue.key));
+            const description = safeBody(String(issue.fields.description ?? ''));
+            const existing = bySummary.get(summary);
+            if (existing?.id) {
+              audit.push(`PATCH page ${existing.id}`);
+              if (!dryRun) {
+                await notionFetch(`/v1/pages/${existing.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    properties: {
+                      [titleKey]: { title: [{ type: 'text', text: { content: summary } }] },
+                    },
+                  }),
+                });
+                if (description) {
+                  await notionFetch(`/v1/blocks/${existing.id}/children`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ children: [paragraph(description)] }),
+                  });
+                }
+              }
+              updated++;
+            } else {
+              audit.push(`POST page ${summary}`);
+              if (!dryRun) {
+                await notionFetch('/v1/pages', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    parent: { database_id: syncProjectKey },
+                    properties: {
+                      [titleKey]: { title: [{ type: 'text', text: { content: summary } }] },
+                    },
+                    ...(description ? { children: [paragraph(description)] } : {}),
+                  }),
+                });
+              }
+              created++;
+            }
+          }
+          notionResult.pushed = created + updated;
+          notionResult.created = created;
+          notionResult.updated = updated;
+        }
+        notionResult.audit = audit;
+        return notionResult;
       }
       if (tracker === 'gitlab') {
         const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');

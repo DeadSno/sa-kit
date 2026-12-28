@@ -93,6 +93,39 @@ const cfStub = createServer((req, res) => {
 });
 await new Promise((r) => cfStub.listen(3729, '127.0.0.1', r));
 
+// F-35.1: Notion стаб (database query).
+let notionHits = 0;
+const notionStub = createServer((req, res) => {
+  notionHits++;
+  let body = '';
+  req.on('data', (c) => (body += c.toString('utf8')));
+  req.on('end', () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url?.includes('/query')) {
+      res.end(
+        JSON.stringify({
+          results: [
+            {
+              id: 'page-42',
+              properties: {
+                Name: { type: 'title', title: [{ plain_text: 'История' }] },
+                Описание: {
+                  type: 'rich_text',
+                  rich_text: [{ plain_text: 'Описание из Notion' }],
+                },
+              },
+            },
+          ],
+          has_more: false,
+        }),
+      );
+    } else {
+      res.end(JSON.stringify({ id: 'page-43' }));
+    }
+  });
+});
+await new Promise((r) => notionStub.listen(3730, '127.0.0.1', r));
+
 const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
   cwd: repoRoot,
   env: {
@@ -105,6 +138,8 @@ const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'
     AZURE_DEVOPS_TOKEN: 'ado-pat',
     CONFLUENCE_BASE_URL: 'http://127.0.0.1:3729',
     CONFLUENCE_TOKEN: 'cf-pat',
+    NOTION_BASE_URL: 'http://127.0.0.1:3730',
+    NOTION_TOKEN: 'secret_notion',
   },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
@@ -254,6 +289,19 @@ try {
     `hits=${cfHits} pulled=${cfSynced.structuredContent?.pulled}`,
   );
   cfStub.close();
+  const notionSynced = await client.callTool({
+    name: 'sa_sync_jira',
+    arguments: { tracker: 'notion', projectKey: 'db-123', syncMode: 'pull' },
+  });
+  check(
+    'F-35.1: MCP по HTTP sync tracker=notion pull работает',
+    notionSynced.isError !== true &&
+      notionSynced.structuredContent?.pulled === 1 &&
+      String(notionSynced.structuredContent?.documents?.[0]?.path ?? '').includes('NOTION-page-42') &&
+      notionHits >= 1,
+    `hits=${notionHits} pulled=${notionSynced.structuredContent?.pulled}`,
+  );
+  notionStub.close();
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

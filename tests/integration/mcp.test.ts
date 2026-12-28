@@ -1217,6 +1217,98 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira tracker=notion — database query pull, PATCH push и dryRun на локальном стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; url?: string; body: string; version?: string | string[] }[] = [];
+    const notion = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({
+          method: req.method,
+          url: req.url,
+          body,
+          version: req.headers['notion-version'],
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (req.url?.includes('/query')) {
+          res.end(
+            JSON.stringify({
+              results: [
+                {
+                  id: 'page-42',
+                  properties: {
+                    Name: { type: 'title', title: [{ plain_text: 'История' }] },
+                    Описание: {
+                      type: 'rich_text',
+                      rich_text: [{ plain_text: 'Описание из Notion' }],
+                    },
+                    Статус: { type: 'select', select: { name: 'Новая' } },
+                  },
+                },
+              ],
+              has_more: false,
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ id: 'page-43' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => notion.listen(0, '127.0.0.1', () => r()));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-notion-'));
+    const saved = { ...process.env };
+    try {
+      const port = (notion.address() as { port: number }).port;
+      process.env.NOTION_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.NOTION_TOKEN = 'secret_notion';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'notion', projectKey: 'db-123', syncMode: 'pull' },
+        root,
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('NOTION-page-42.md');
+      expect(pulled.documents[0]?.content).toContain('Описание из Notion');
+      expect(seen[0]?.version).toBe('2022-06-28');
+      const writesBefore = seen.filter((s) => s.method === 'PATCH').length;
+      const dry = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'notion', projectKey: 'db-123', syncMode: 'push', dryRun: true },
+        root,
+      )) as { dryRun: boolean; pushed: number };
+      expect(dry.dryRun).toBe(true);
+      expect(dry.pushed).toBe(1);
+      expect(seen.filter((s) => s.method === 'PATCH').length).toBe(writesBefore);
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'notion', projectKey: 'db-123', syncMode: 'push' },
+        root,
+      )) as { pushed: number; updated: number; created: number };
+      expect(pushed.updated).toBe(1);
+      expect(seen.some((s) => s.method === 'PATCH' && s.url?.includes('/v1/pages/page-42'))).toBe(
+        true,
+      );
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      notion.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {
@@ -1269,6 +1361,7 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'AZURE_DEVOPS_TOKEN',
         'CONFLUENCE_BASE_URL',
         'CONFLUENCE_TOKEN',
+        'NOTION_TOKEN',
       ]) {
         delete process.env[key];
       }
@@ -1287,6 +1380,9 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       await expect(
         callTool('sa_sync_jira', { projectKey: 'DEV', tracker: 'confluence' }, root),
       ).rejects.toThrow(/CONFLUENCE_BASE_URL, CONFLUENCE_TOKEN/);
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'db-123', tracker: 'notion' }, root),
+      ).rejects.toThrow(/NOTION_TOKEN/);
     } finally {
       Object.keys(process.env).forEach((k) => {
         if (!(k in saved)) delete process.env[k];

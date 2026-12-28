@@ -319,6 +319,14 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['Список правил', 'List of rules'],
   [
+    'доменный шаблон документа по профилю domain/domainProfiles (F-31.1)',
+    'domain document template from a domain/domainProfiles profile (F-31.1)',
+  ],
+  [
+    '--domain-template несовместим с --artifact',
+    '--domain-template is incompatible with --artifact',
+  ],
+  [
     'показать происхождение валидации по корпусу (по умолчанию spec/corpus/labeled.jsonl; P2-36.3)',
     'show validation provenance from the corpus (default spec/corpus/labeled.jsonl; P2-36.3)',
   ],

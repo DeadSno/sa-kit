@@ -3714,6 +3714,115 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-34.2: UML sequenceDiagram (Mermaid) — участники объявлены явно
+    // (participant/actor/create), тогда концы сообщений обязаны быть объявлены;
+    // дубли участников, сообщения без подписи и незакрытые блоки loop/alt/opt/par.
+    // Без явных объявлений Mermaid-участники неявны — висячими они не считаются.
+    id: 'SA-STR-052',
+    title: 'UML sequence: висячий участник, дубль участника или незакрытый блок',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-052', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      const ARROWS = [
+        '<<-->>',
+        '<<-->',
+        '<<->>',
+        '-->>',
+        '->>',
+        '--x',
+        '--)',
+        '->',
+        '--',
+        '-x',
+        '-)',
+      ];
+      const tokenSrc = '[A-Za-zА-Яа-яЁё_][\\wА-Яа-яЁё.]*';
+      const arrowSrc = ARROWS.map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      const msgRe2 = new RegExp(
+        `^(${tokenSrc})\\s*(?:${arrowSrc})\\s*([+\\-]?${tokenSrc})\\s*(?::\\s*(.*))?$`,
+      );
+      const declRe = new RegExp(
+        `^\\s*(?:create\\s+)?(?:participant|actor)\\s+(${tokenSrc})(?:\\s+as\\s+.+)?$`,
+        'i',
+      );
+      const blockOpenRe = /^\s*(loop|alt|opt|par|rect|box)\b/i;
+      const knownLineRe =
+        /^\s*(%%|note\b|link\b|links\b|properties\b|details\b|activate\b|deactivate\b|destroy\b|create\b|box\b|rect\b|autonumber\b|title\b|end\b|else\b|opt\b|alt\b|loop\b|par\b|sequencediagram\b)/i;
+      for (let i = 0; i < lines.length; i++) {
+        if (!/^\s*```mermaid\s*$/i.test(lines[i] ?? '')) continue;
+        const headerIdx = i + 1;
+        if (!/^\s*sequenceDiagram\b/i.test(lines[headerIdx] ?? '')) continue;
+        let end = headerIdx + 1;
+        while (end < lines.length && !/^\s*```\s*$/.test(lines[end] ?? '')) end++;
+        const declared = new Map<string, number>();
+        const messages: { from: string; to: string; label: string; line: number }[] = [];
+        let openBlocks = 0;
+        let firstBlockLine = 0;
+        for (let j = headerIdx + 1; j < end; j++) {
+          const lineNo = j + 1;
+          const text = (lines[j] ?? '').trim();
+          if (!text || text.startsWith('%%')) continue;
+          const decl = declRe.exec(text);
+          if (decl?.[1]) {
+            const name = decl[1];
+            const key = name.toLowerCase();
+            if (declared.has(key)) {
+              push(`UML: дублируется участник «${name}»`, lineNo);
+            } else {
+              declared.set(key, lineNo);
+            }
+            continue;
+          }
+          if (blockOpenRe.test(text)) {
+            if (openBlocks === 0) firstBlockLine = lineNo;
+            openBlocks++;
+            continue;
+          }
+          if (/^end\b/i.test(text)) {
+            openBlocks = Math.max(0, openBlocks - 1);
+            continue;
+          }
+          const msg = msgRe2.exec(text);
+          if (msg?.[1] && msg?.[2]) {
+            messages.push({
+              from: msg[1],
+              to: msg[2].replace(/^[+-]/, ''),
+              label: (msg[3] ?? '').trim(),
+              line: lineNo,
+            });
+            continue;
+          }
+          if (knownLineRe.test(text)) continue;
+          push(`UML: нераспознанная строка sequenceDiagram «${text.slice(0, 60)}»`, lineNo);
+        }
+        if (openBlocks > 0) {
+          push(
+            'UML: незакрытый блок (loop/alt/opt/par/rect/box без end)',
+            firstBlockLine || headerIdx + 1,
+          );
+        }
+        if (declared.size > 0) {
+          for (const msg of messages) {
+            for (const endpoint of [msg.from, msg.to]) {
+              if (!declared.has(endpoint.toLowerCase())) {
+                push(`UML: участник «${endpoint}» в сообщении не объявлен`, msg.line);
+              }
+            }
+            if (!msg.label) push('UML: сообщение без подписи', msg.line);
+          }
+        }
+        i = end;
+      }
+      finishDiagCap(cap, out, 'SA-STR-052', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

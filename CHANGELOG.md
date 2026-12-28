@@ -521,6 +521,14 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (81): цикл подзадач F-35.1 (Notion), F-34.2 (UML SA-STR-052), F-31.1 (domain templates)
+
+- **F-35.1 (частично)**: Notion-коннектор `sa_sync_jira` (`tracker: "notion"`, `NOTION_TOKEN` + опц. `NOTION_BASE_URL`, database_id как projectKey): query с курсорной пагинацией, pull страниц (title/rich_text/select свойства), push — PATCH страницы + append блоков описания / создание страницы в базе, `dryRun`/`audit`; схема MCP и реестр секретов обновлены.
+- **F-34.2 (частично)**: новое правило SA-STR-052 для UML `sequenceDiagram` (Mermaid): явные участники (`participant`/`actor`/`create`), висячие концы сообщений при объявленных участниках, дубли участников, сообщения без подписи, незакрытые блоки `loop/alt/opt/par/rect/box`; без объявлений участники неявны и не флагаются; EN-переводы, диапазон `001…052`, +2 корпусных кейса; docs/INTEGRATION.
+- **F-31.1 (частично)**: доменные шаблоны документов — `domainTemplateDoc(domain)` генерирует скелет из манифеста профиля (required-field → frontmatter, required-section → заголовки разделов), CLI `init --domain-template <name>` (свободный ID по корпусу, работает и с внешними профилями); docs/PACKS.
+
+Проверено: unit-тесты (Notion pull/push/dryRun на loopback-стабе и отсутствие env; SA-STR-052 валидная/битая sequence и неявные участники; `domainTemplateDoc` bank/неизвестный домен); физический CLI/MCP-прогон на временных фикстурах для каждой подзадачи (MCP HTTP Notion pull, `lint` ловит висячего участника и незакрытый loop, `init --domain-template bank` → lint профиля без доменных нарушений), сценарии в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-052, 483 кейса, TP=315); typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (80): цикл подзадач F-37.1 (trend metrics), F-35.1 (Confluence), F-33.3 (scenario aspects)
 
 - **F-37.1 (частично)**: трендовые метрики истории — `summarizeHistoryTrend` (runs, first/last/best/worst score, delta, maxDrop, dropRate, gateRuns/gatePassRate по `exitCode`, ageDays/stale >30 дней) в `dashboard --format json` (`trend`) и HTML; `lint --history` пишет `exitCode` и метки `gate`/`role`/`domain`.

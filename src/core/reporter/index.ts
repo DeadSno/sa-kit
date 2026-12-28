@@ -296,6 +296,20 @@ const EN_PATTERNS: [RegExp, string][] = [
     'Decision table: identical conditions give different outcomes (rows $1 and $2)',
   ],
   [/^Сценарий «(.+)» не покрывает аспекты: (.+)$/, 'Scenario "$1" does not cover aspects: $2'],
+  [/^UML: дублируется участник «(.+)»$/, 'UML: duplicate participant "$1"'],
+  [
+    /^UML: участник «(.+)» в сообщении не объявлен$/,
+    'UML: participant "$1" in a message is not declared',
+  ],
+  [/^UML: сообщение без подписи$/, 'UML: message without a label'],
+  [
+    /^UML: незакрытый блок \(loop\/alt\/opt\/par\/rect\/box без end\)$/,
+    'UML: unclosed block (loop/alt/opt/par/rect/box without end)',
+  ],
+  [
+    /^UML: нераспознанная строка sequenceDiagram «(.+)»$/,
+    'UML: unrecognized sequenceDiagram line "$1"',
+  ],
   [
     /^Доменный профиль «(\w+)» требует валидации организации: проверки не являются сертификацией$/,
     'Domain profile "$1" requires organization validation: these checks are not certification',
@@ -370,6 +384,8 @@ const RULE_TITLE_EN: Record<string, string> = {
     'Decision table: empty cells or contradictory rows (same conditions, different outcome)',
   'SA-STR-051':
     'Scenario aspects missing: boundaries, authorization, concurrency, pre/postconditions',
+  'SA-STR-052':
+    'UML sequence diagram: dangling participant, duplicate participant, or unclosed block',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

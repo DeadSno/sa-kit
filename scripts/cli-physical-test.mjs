@@ -1438,6 +1438,81 @@ try {
     `pass=${gateHistPass.status} fail=${gateHistFail.status} nohist=${gateNoHist.status}`,
   );
 
+  // F-31.1: init --domain-template генерирует скелет профиля, проходящий его проверки
+  const domTplProj = join(tmp, 'domain-template-proj');
+  mkdirSync(domTplProj, { recursive: true });
+  const domTplInit = await runCli(['init', '--domain-template', 'bank'], domTplProj);
+  const domTplFile = join(domTplProj, 'spec', 'bank.md');
+  const domTplText = existsSync(domTplFile) ? readFileSync(domTplFile, 'utf8') : '';
+  writeFileSync(
+    join(domTplProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }),
+    'utf8',
+  );
+  const domTplLint = await runCli(['lint', '--format', 'json'], domTplProj);
+  let domTplReport = null;
+  try {
+    domTplReport = JSON.parse(domTplLint.stdout);
+  } catch {
+    domTplReport = null;
+  }
+  const domTplDiags = (domTplReport?.files?.[0]?.diagnostics ?? []).filter((d) =>
+    d.ruleId.startsWith('SA-CUS-9'),
+  );
+  check(
+    'F-31.1: init --domain-template bank создаёт скелет без доменных нарушений',
+    domTplInit.status === 0 &&
+      domTplText.includes('regulatoryBasis:') &&
+      domTplText.includes('## Аудит операций') &&
+      domTplLint.status === 0 &&
+      domTplDiags.length === 0,
+    `init=${domTplInit.status} lint=${domTplLint.status} domDiags=${domTplDiags.length}`,
+  );
+
+  // F-34.2: SA-STR-052 UML sequence (висячий участник/незакрытый блок)
+  const umlProj = join(tmp, 'uml-proj');
+  mkdirSync(join(umlProj, 'spec'), { recursive: true });
+  writeFileSync(join(umlProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const umlDoc = (id, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: Последовательность\nstatus: draft\n---\n\n# Последовательность\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(umlProj, 'spec', 'bad.md'),
+    umlDoc(
+      'FR-051',
+      '```mermaid\nsequenceDiagram\n  participant Buyer\n  participant Shop\n  Buyer->>Shop: запрос\n  Shop->>Ghost: ответ\n  loop Повтор\n    Buyer->>Shop: ещё раз\n```',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(umlProj, 'spec', 'good.md'),
+    umlDoc(
+      'FR-052',
+      '```mermaid\nsequenceDiagram\n  participant Buyer\n  participant Shop\n  Buyer->>Shop: запрос\n  Shop-->>Buyer: ответ\n  loop Повтор\n    Buyer->>Shop: ещё раз\n  end\n```',
+    ),
+    'utf8',
+  );
+  const umlRun = await runCli(['lint', '--format', 'json'], umlProj);
+  let umlReport = null;
+  try {
+    umlReport = JSON.parse(umlRun.stdout);
+  } catch {
+    umlReport = null;
+  }
+  const umlBad = (umlReport?.files?.find((f) => f.path.includes('bad.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-052',
+  );
+  const umlGood = (umlReport?.files?.find((f) => f.path.includes('good.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-052',
+  );
+  check(
+    'F-34.2: SA-STR-052 ловит висячего участника и незакрытый loop',
+    umlRun.status === 0 &&
+      umlBad.some((d) => d.message.includes('участник «Ghost» в сообщении не объявлен')) &&
+      umlBad.some((d) => d.message.includes('незакрытый блок')) &&
+      umlGood.length === 0,
+    `status=${umlRun.status} bad=${umlBad.length} good=${umlGood.length}`,
+  );
+
   // F-33.3: SA-STR-051 opt-in аспекты сценариев
   const aspProj = join(tmp, 'aspects-proj');
   mkdirSync(join(aspProj, 'spec'), { recursive: true });

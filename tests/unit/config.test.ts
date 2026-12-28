@@ -9,6 +9,7 @@ import {
   configToJsonSchema,
   DEFAULT_CONFIG,
   detectPresets,
+  domainTemplateDoc,
   loadConfig,
   parseConfig,
 } from '../../src/core/config/index.js';
@@ -345,6 +346,15 @@ describe('config', () => {
       'utf8',
     );
     expect(() => loadConfig(root2)).toThrow(/уже занято встроенным профилем/);
+  });
+
+  it('F-31.1: domainTemplateDoc генерирует скелет из профиля (реквизит + разделы)', () => {
+    const bank = domainTemplateDoc('bank');
+    expect(bank).toContain('regulatoryBasis: <указать значение>');
+    expect(bank).toContain('## Аудит операций');
+    expect(bank).toContain('## Критерии приёмки');
+    expect(bank).toContain('id: FR-001');
+    expect(() => domainTemplateDoc('space')).toThrow(/Неизвестный домен/);
   });
 
   it('F-31.2/F-31.3: доменные профили содержат проверки обязательных разделов', () => {

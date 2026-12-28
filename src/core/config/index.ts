@@ -961,7 +961,10 @@ export function registerDomainProfile(manifest: DomainProfileManifest, sourcePat
       `Некорректный доменный профиль ${sourcePath ?? manifest.name}: имя "${manifest.name}" уже занято встроенным профилем`,
     );
   }
-  if (EXTERNAL_DOMAIN_PROFILES.has(manifest.name)) {
+  const existing = EXTERNAL_DOMAIN_PROFILES.get(manifest.name);
+  if (existing) {
+    // Повторная загрузка того же конфига в одном процессе (CLI/workspace) — идемпотентно.
+    if (JSON.stringify(existing) === JSON.stringify(manifest)) return;
     throw new Error(
       `Некорректный доменный профиль ${sourcePath ?? manifest.name}: домен "${manifest.name}" уже зарегистрирован другим манифестом`,
     );
@@ -1012,6 +1015,47 @@ export function loadDomainProfileManifests(
     loaded.push(manifest);
   }
   return loaded;
+}
+
+/**
+ * F-31.1: скелет документа доменного профиля, генерируемый из манифеста:
+ * реквизиты required-field — полями frontmatter, обязательные разделы —
+ * заголовками по required-section правилам профиля.
+ */
+export function domainTemplateDoc(domain: string): string {
+  const profile = DOMAIN_PROFILES[domain as SaKitDomain] ?? EXTERNAL_DOMAIN_PROFILES.get(domain);
+  if (!profile) {
+    const known = [...SA_KIT_DOMAINS, ...EXTERNAL_DOMAIN_PROFILES.keys()].join(', ');
+    throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
+  }
+  const fieldLines = profile.customRules
+    .filter((r) => r.kind === 'required-field' && r.field)
+    .map((r) => `${r.field}: <указать значение>`)
+    .join('\n');
+  const sectionTitles = profile.customRules
+    .filter((r) => r.kind === 'required-section')
+    .map((r) => r.title.replace(/\s*\([^)]*\)\s*$/, '').trim());
+  return `---
+id: FR-001
+type: prd
+title: "Требование (${domain})"
+status: draft
+${fieldLines ? `${fieldLines}\n` : ''}---
+
+# Требование (${domain})
+
+## Формулировка
+
+Система должна выполнять операцию за 2 секунды.
+
+${sectionTitles.map((title) => `## ${title}\n\nТребования и проверки по разделу «${title}».\n`).join('\n')}## Критерии приёмки
+
+- AC1: Операция выполняется и проверяется за 2 секунды.
+
+## Негативный сценарий
+
+При ошибке ввода или недоступности сервиса система возвращает понятную ошибку за 1 секунду.
+`;
 }
 
 export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {

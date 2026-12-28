@@ -9,6 +9,7 @@ import {
   ARTIFACT_TEMPLATE_DOCS,
   ARTIFACT_TEMPLATE_FILES,
   ARTIFACT_TEMPLATES,
+  type ArtifactTemplate,
   acSectionRanges,
   appendDraftProposals,
   applyBaseline,
@@ -42,6 +43,7 @@ import {
   diagnosticsFromFindings,
   diffBaseline,
   docsOfInputs,
+  domainTemplateDoc,
   evaluateGatePolicy,
   expandCollection,
   FileCache,
@@ -2085,26 +2087,46 @@ program
     '--artifact <name>',
     'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd|nfr (F-32.1)',
   )
+  .option(
+    '--domain-template <name>',
+    'доменный шаблон документа по профилю domain/domainProfiles (F-31.1)',
+  )
   .action((opts) => {
     try {
       const artifact = opts.artifact as string | undefined;
-      if (artifact !== undefined) {
-        if (!isArtifactTemplate(artifact)) {
+      const domainTemplate =
+        typeof opts.domainTemplate === 'string' && opts.domainTemplate
+          ? (opts.domainTemplate as string)
+          : undefined;
+      if (artifact !== undefined || domainTemplate !== undefined) {
+        if (artifact !== undefined && domainTemplate !== undefined) {
+          fail('--domain-template несовместим с --artifact');
+          return;
+        }
+        if (artifact !== undefined && !isArtifactTemplate(artifact)) {
           fail(`Неизвестный артефакт "${artifact}": ожидается ${ARTIFACT_TEMPLATES.join('|')}`);
           return;
         }
-        const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? 'spec/artifacts');
+        const dir = resolve(
+          process.cwd(),
+          (opts.dir as string | undefined) ?? (domainTemplate ? 'spec' : 'spec/artifacts'),
+        );
         mkdirSync(dir, { recursive: true });
         const target = join(
           dir,
-          (opts.name as string | undefined) ?? ARTIFACT_TEMPLATE_FILES[artifact],
+          (opts.name as string | undefined) ??
+            (domainTemplate
+              ? `${domainTemplate}.md`
+              : ARTIFACT_TEMPLATE_FILES[artifact as ArtifactTemplate]),
         );
         if (existsSync(target) && !opts.force) {
           fail(`Файл уже существует: ${target} (используйте --force)`);
           return;
         }
         const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
-        const content = ARTIFACT_TEMPLATE_DOCS[artifact];
+        const content = domainTemplate
+          ? domainTemplateDoc(domainTemplate)
+          : ARTIFACT_TEMPLATE_DOCS[artifact as ArtifactTemplate];
         // Свободный ID для артефакта (как init): не дублировать занятый US-001.
         const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
         let finalContent = content;
