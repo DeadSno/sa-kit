@@ -404,6 +404,12 @@
 
 Проверено: unit-тест (EN/RU ключевые слова, неполные сценарии), temp-CLI: `Scenario` без `Then` → SA-STR-041; corpus-eval 100%; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (57): F-36.2 draft-apply (diff + атомарная запись)
+
+- **F-36.2 (закрыто)**: `appendDraftProposals` (вставка подтверждённых пунктов в раздел AC/конец документа) + CLI `draft-apply`: валидация evidenceQuote, `--doc-hash` (TOCTOU), diff-вывод, запись только с `--yes` атомарно.
+
+Проверено: unit-тест appendDraftProposals; temp-CLI: dry-run не меняет файл (hash равен, отброшен фейковый пункт), `--yes` добавляет пункт атомарно; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

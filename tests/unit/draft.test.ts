@@ -1,4 +1,5 @@
 import {
+  appendDraftProposals,
   buildDraftPrompt,
   buildInterviewQuestions,
   draftTcFromAc,
@@ -97,6 +98,26 @@ describe('F-36: draft guardrails', () => {
     expect(
       validateDraftProposal({ items: [{ text: 'x', evidenceQuote: '2 секунды' }] }, src).proposals,
     ).toHaveLength(1);
+  });
+
+  it('F-36.2: appendDraftProposals добавляет пункты в раздел AC (или в конец документа)', () => {
+    const proposals = [
+      { text: 'AC3: Система отвечает за 2 секунды.', evidenceQuote: '2 секунды' },
+      { text: 'Сценарий: Ошибка\n  Given пустой ввод\n  Then сообщение', evidenceQuote: 'ошибку' },
+    ];
+    const withAc = appendDraftProposals(SOURCE, proposals);
+    expect(withAc.added).toBe(2);
+    expect(withAc.source).toContain('- AC3: Система отвечает за 2 секунды.');
+    expect(withAc.source).toContain('  Given пустой ввод');
+    expect(withAc.source).toContain('## Критерии приёмки');
+    // Пункты вставлены в раздел AC, до заголовка негативного сценария (если бы он был).
+    expect(parseDocument('a.md', withAc.source).frontmatterError).toBeNull();
+
+    const noAcSource = '# T\n\nТекст без критериев.\n';
+    const noAc = appendDraftProposals(noAcSource, [proposals[0] as (typeof proposals)[number]]);
+    expect(noAc.source).toContain('## Черновики (подтверждено)');
+    expect(noAc.source).toContain('- AC3: Система отвечает за 2 секунды.');
+    expect(appendDraftProposals(SOURCE, []).added).toBe(0);
   });
 
   it('draftTcFromAc: Gherkin-черновики из AC с цитатами источника', () => {

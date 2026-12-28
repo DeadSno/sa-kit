@@ -1,4 +1,5 @@
 import { extractAcceptanceItems } from '../generate/index.js';
+import { parseDocument } from '../parser/index.js';
 import { delimiters, escapeDelimiters } from '../semantic/prompts.js';
 import type { ParsedDocument } from '../types/index.js';
 
@@ -204,4 +205,39 @@ export function draftTcFromAc(doc: ParsedDocument): DraftProposal[] {
     text: `Сценарий: ${itemText}\n  Given предусловия выполнены\n  When выполняется действие из критерия\n  Then ${itemText} (проверить по AC${idx + 1})`,
     evidenceQuote: itemText,
   }));
+}
+
+/**
+ * F-36.2: применение одобренных черновиков — добавление пунктов списком в конец
+ * документа (или в конец раздела AC, если он есть). Файл не пишется: возвращается
+ * новый текст; запись выполняет CLI/MCP атомарно после подтверждения человеком.
+ */
+export function appendDraftProposals(
+  source: string,
+  proposals: DraftProposal[],
+): { source: string; added: number } {
+  if (proposals.length === 0) return { source, added: 0 };
+  const doc = parseDocument('draft.md', source);
+  const bullets = proposals.map((p) => {
+    const text = p.text.replace(/\r\n?/g, '\n').trimEnd();
+    return text
+      .split('\n')
+      .map((line, i) => (i === 0 ? `- ${line}` : `  ${line}`))
+      .join('\n');
+  });
+  const acHeading = doc.headings.find((h) =>
+    /(критер|acceptance|пост-услов|postcondition)/i.test(h.text),
+  );
+  if (acHeading) {
+    const lines = source.split('\n');
+    const next = doc.headings.find((h) => h.depth <= acHeading.depth && h.line > acHeading.line);
+    const endLine = next ? next.line - 1 : lines.length;
+    lines.splice(endLine, 0, '', ...bullets);
+    return { source: lines.join('\n'), added: proposals.length };
+  }
+  const trimmed = source.replace(/\n+$/, '');
+  return {
+    source: `${trimmed}\n\n## Черновики (подтверждено)\n\n${bullets.join('\n')}\n`,
+    added: proposals.length,
+  };
 }

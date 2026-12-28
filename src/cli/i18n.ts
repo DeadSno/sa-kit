@@ -68,6 +68,24 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'write proposed relations into frontmatter relations (atomic)',
   ],
   ['вывести предложения в JSON', 'output proposals as JSON'],
+  [
+    'Применить подтверждённые черновики в документ (diff, запись только с --yes; F-36.2)',
+    'Apply approved draft proposals to a document (diff, writes only with --yes; F-36.2)',
+  ],
+  ['документ .md внутри проекта', '.md document inside the project'],
+  [
+    'JSON-файл черновиков: {"items":[{text, evidenceQuote}]} или массив',
+    'draft proposals JSON file: {"items":[{text, evidenceQuote}]} or an array',
+  ],
+  [
+    'sha256 исходного текста документа (защита TOCTOU)',
+    'sha256 of the original document (TOCTOU guard)',
+  ],
+  [
+    'записать изменения атомарно (без флага — только показать diff)',
+    'write changes atomically (without flag — show diff only)',
+  ],
+  ['вывести результат в JSON', 'output result as JSON'],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',
