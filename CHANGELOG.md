@@ -428,6 +428,12 @@
 
 Проверено: unit-тесты с ZIP-билдером (DOCX-секции, fallback по модальности, XLSX с листом «Требования»/строкой 2, статус implemented → approved, lint 0 ошибок, не-ZIP → ошибка); temp-CLI: `import spec.docx` → FR-001.md, `import spec.xlsx` → US-001.md, lint files=2 errors=0; typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (61): F-30.1 AC-узлы графа
+
+- **F-30.1 (частично)**: `buildRequirementGraph(docs, { includeAc: true })` добавляет AC-узлы `ID.ACn` (kind `acceptance`) и рёбра `derives`; `graphImpact` принимает AC-узлы; CLI `graph --ac`; docs/INTEGRATION.
+
+Проверено: unit-тест (без опции AC-узлов нет; с includeAc — узлы и derives-рёбра, impact AC→родитель), temp-CLI `graph --ac --format json`: `US-001.AC1/AC2` и `US-001->US-001.AC1`; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

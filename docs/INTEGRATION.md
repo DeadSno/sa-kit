@@ -315,6 +315,9 @@ SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.d
 
 ## Трассировка и статусы JUnit
 
+Граф: `sa-kit graph --ac` включает AC-узлы `ID.ACn` (kind `acceptance`) с рёбрами `derives` от
+требования (без флага граф совместим с прежним набором узлов).
+
 CLI: `sa-kit trace migrate --dry-run` (предложения переноса inline-связей в frontmatter `relations`, файлы не меняются),
 `trace --matrix` (требование×тест и матрица AC×TC по ссылкам `ID.ACn` в тест-контексте),
 `--gaps` (без покрытия/AC без TC/orphan-тесты/циклы связей), `--impact <ID>` (транзитивный impact по

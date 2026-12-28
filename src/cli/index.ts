@@ -1469,6 +1469,7 @@ program
   .option('--config <path>', 'путь к sa-kit.config.json')
   .option('--format <format>', 'mermaid|dot|json', 'mermaid')
   .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
+  .option('--ac', 'включить AC-узлы ID.ACn (рёбра derives) в граф (F-30.1)')
   .option(
     '--preset <name>',
     'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
@@ -1488,7 +1489,12 @@ program
         config = applySaKitPreset(config, preset);
       if (opts.collections) config.collections.enabled = true;
       const docs = collectDocs([], config, cwd);
-      cliLog(formatGraph(buildRequirementGraph(docs), format as GraphFormat));
+      cliLog(
+        formatGraph(
+          buildRequirementGraph(docs, { includeAc: opts.ac === true }),
+          format as GraphFormat,
+        ),
+      );
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

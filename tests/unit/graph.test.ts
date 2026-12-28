@@ -112,6 +112,30 @@ describe('requirement graph (F-11)', () => {
     ).toBe(false);
   });
 
+  it('F-30.1: includeAc добавляет AC/Gherkin-узлы ID.ACn и рёбра derives; по умолчанию не добавляет', () => {
+    const acDoc = parseDocument(
+      'a.md',
+      wrap('US-001', 'user-story', 'Текст.').replace(
+        '- AC1: done',
+        '- AC1: Система отвечает за 2 секунды.\n- AC2: Показывает ошибку.',
+      ),
+    );
+    const plain = buildRequirementGraph([acDoc]);
+    expect(plain.nodes.some((n) => n.id.includes('.AC'))).toBe(false);
+    const withAc = buildRequirementGraph([acDoc], { includeAc: true });
+    const acNodes = withAc.nodes.filter((n) => n.id.includes('.AC'));
+    expect(acNodes.map((n) => n.id)).toEqual(['US-001.AC1', 'US-001.AC2']);
+    expect(acNodes.every((n) => n.kind === 'acceptance')).toBe(true);
+    expect(withAc.edges).toContainEqual({
+      from: 'US-001',
+      to: 'US-001.AC1',
+      relation: 'derives',
+      source: 'inline',
+    });
+    // Impact AC-узла включает требование-родителя.
+    expect(graphImpact(withAc, 'US-001.AC1')).toContainEqual({ id: 'US-001', distance: 1 });
+  });
+
   it('F-30.4: applyFrontmatterRelations добавляет relations и сохраняет frontmatter валидным', () => {
     const src =
       '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nРеализует FR-01.\n';

@@ -5,6 +5,7 @@ import {
   type RelationType,
   resolveRelation,
 } from '../ids/index.js';
+import { acSectionRanges } from '../parser/index.js';
 import type { ParsedDocument } from '../types/index.js';
 
 /** F-30.1: тип узла графа трассировки. */
@@ -204,7 +205,10 @@ function frontmatterRelations(doc: ParsedDocument): FrontmatterRelation[] {
 }
 
 /** Граф зависимостей: типизированные узлы и рёбра (F-30.1). */
-export function buildRequirementGraph(docs: ParsedDocument[]): RequirementGraph {
+export function buildRequirementGraph(
+  docs: ParsedDocument[],
+  opts: { includeAc?: boolean } = {},
+): RequirementGraph {
   const nodes = new Map<string, GraphNode>();
   for (const doc of docs) {
     for (const id of collectDeclaredIds(doc)) {
@@ -217,6 +221,32 @@ export function buildRequirementGraph(docs: ParsedDocument[]): RequirementGraph 
           ...(doc.frontmatter?.type ? { type: doc.frontmatter.type } : {}),
         });
       }
+    }
+  }
+  // F-30.1: AC/Gherkin-узлы `ID.ACn` (опционально) — для impact/трассировки AC.
+  const acCounts = new Map<string, number>();
+  if (opts.includeAc) {
+    for (const doc of docs) {
+      const declared = collectDeclaredIds(doc);
+      const reqId = declared.length > 0 ? baseId(declared[0] ?? '') : undefined;
+      if (!reqId) continue;
+      const lines = doc.source.split('\n');
+      let count = 0;
+      for (const range of acSectionRanges(doc)) {
+        for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+          if (!/^\s*([-*]|(\d+)\.)\s+/.test(lines[idx] ?? '')) continue;
+          count++;
+          const acId = `${reqId}.AC${count}`;
+          if (!nodes.has(acId)) {
+            nodes.set(acId, {
+              id: acId,
+              kind: 'acceptance',
+              path: doc.path.split('#')[0] ?? doc.path,
+            });
+          }
+        }
+      }
+      if (count > 0) acCounts.set(reqId, Math.max(acCounts.get(reqId) ?? 0, count));
     }
   }
 
@@ -235,6 +265,12 @@ export function buildRequirementGraph(docs: ParsedDocument[]): RequirementGraph 
     const sources = collectDeclaredIds(doc).map(baseId);
     if (sources.length === 0) continue;
     const ownBase = sources[0];
+    if (opts.includeAc && ownBase) {
+      const acCount = acCounts.get(ownBase) ?? 0;
+      for (let i = 1; i <= acCount; i++) {
+        addEdge({ from: ownBase, to: `${ownBase}.AC${i}`, relation: 'derives', source: 'inline' });
+      }
+    }
 
     // Frontmatter: relations[] и supersedes — источник 'frontmatter'.
     const fmEdges: GraphEdge[] = frontmatterRelations(doc).map((r) => ({
@@ -346,7 +382,8 @@ export function graphImpact(
   graph: RequirementGraph,
   id: string,
 ): { id: string; distance: number }[] {
-  const base = baseId(id);
+  // AC-узел (`ID.ACn`) существует в графе как есть; иначе нормализуем до baseId.
+  const base = graph.nodes.some((n) => n.id === id) ? id : baseId(id);
   const reverse = new Map<string, string[]>();
   for (const e of graph.edges) {
     const list = reverse.get(e.to) ?? [];

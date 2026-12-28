@@ -182,6 +182,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'collections mode: virtual documents by sections with IDs',
   ],
   [
+    'включить AC-узлы ID.ACn (рёбра derives) в граф (F-30.1)',
+    'include AC nodes ID.ACn (derives edges) in the graph (F-30.1)',
+  ],
+  [
     'Сгенерировать шаблоны тест-кейсов из критериев приёмки',
     'Generate test case templates from acceptance criteria',
   ],
