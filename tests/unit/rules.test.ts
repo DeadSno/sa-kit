@@ -1647,6 +1647,43 @@ status: draft
   });
 });
 
+describe('F-33.3: SA-STR-041 Gherkin-сценарии', () => {
+  const doc041 = (body: string): string => `---
+id: US-992
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run041 = (body: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc041(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-041');
+
+  it('Scenario без Then и без When — warn; полный сценарий и RU-ключевые слова — чисто', () => {
+    expect(run041('Scenario: Вход\n  Given пользователь\n  When вход\n')).toHaveLength(1);
+    expect(run041('Scenario: Вход\n  Given пользователь\n  Then результат\n')).toHaveLength(1);
+    expect(
+      run041('Scenario: Вход\n  Given пользователь\n  When вход\n  Then результат\n'),
+    ).toHaveLength(0);
+    expect(
+      run041('Сценарий: Вход\n  Дано пользователь\n  Когда вход\n  Тогда результат\n'),
+    ).toHaveLength(0);
+    expect(run041('Обычный текст без сценариев.')).toHaveLength(0);
+  });
+});
+
 describe('F-34.2: SA-STR-040 PlantUML/Graphviz', () => {
   const doc040 = (block: string): string => `---
 id: FR-001

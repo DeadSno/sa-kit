@@ -2062,6 +2062,59 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.3: Gherkin-сценарий (`Scenario:`/`Сценарий:` или `Scenario Outline`) без
+    // действий (When/Когда/Если) или без результата (Then/Тогда) — неполный сценарий.
+    id: 'SA-STR-041',
+    title: 'Gherkin-сценарий без When/Then (неполная структура сценария)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const scenarioRe = /^\s*(Scenario(?: Outline)?|Сценарий|Пример)\s*:\s*(.*)$/i;
+      const isBoundary = (line: string): boolean =>
+        scenarioRe.test(line) ||
+        /^\s*#{1,6}\s/.test(line) ||
+        /^\s*(Feature|Функционал)\s*:/i.test(line);
+      let i = 0;
+      while (i < lines.length) {
+        const m = scenarioRe.exec(lines[i] ?? '');
+        if (!m) {
+          i++;
+          continue;
+        }
+        const startIdx = i;
+        const title = (m[2] ?? '').trim();
+        i++;
+        const body: string[] = [];
+        while (i < lines.length && !isBoundary(lines[i] ?? '')) {
+          body.push(lines[i] ?? '');
+          i++;
+        }
+        const text = body.join('\n');
+        const hasWhen = /(?:^|\s)(?:when|когда|если)(?:\s|$)/i.test(text);
+        const hasThen = /(?:^|\s)(?:then|тогда)(?:\s|$)/i.test(text);
+        const missing: string[] = [];
+        if (!hasWhen) missing.push('When/Когда');
+        if (!hasThen) missing.push('Then/Тогда');
+        if (missing.length > 0) {
+          countCapped(cap, out, () =>
+            diag(
+              'SA-STR-041',
+              `Сценарий «${title || 'без названия'}» неполный: нет ${missing.join(' и ')}`,
+              {
+                start: { line: startIdx + 1, column: 1 },
+                end: { line: startIdx + 1, column: (lines[startIdx]?.length ?? 0) + 1 },
+              },
+            ),
+          );
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-041', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

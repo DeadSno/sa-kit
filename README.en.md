@@ -32,7 +32,7 @@ Structural checks (`sa_lint_structural`) run fully locally and offline; the defa
 
 ## What is checked
 
-Rules `SA-STR-001…040`: ID presence and format (`US-042`), duplicate IDs in the workspace,
+Rules `SA-STR-001…041`: ID presence and format (`US-042`), duplicate IDs in the workspace,
 required frontmatter fields, the "role → goal → benefit" triad (RU, EN, DE, FR), vague words
 from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), negative scenarios,
 broken references to other requirements (including relation-type checks), TODO/TBD,
@@ -48,7 +48,8 @@ acceptance-criteria items without test coverage (036, only with `--with-trace` t
 Mermaid diagrams with dangling IDs or unbalanced brackets (037),
 glossary terms without a definition or with conflicting definitions (038),
 cross-document contradictions "must" vs "must not" on the same predicate (039),
-PlantUML/Graphviz diagrams with unclosed blocks or unbalanced brackets (040).
+PlantUML/Graphviz diagrams with unclosed blocks or unbalanced brackets (040),
+incomplete Gherkin scenarios without When/Then (041).
 Semantic rules `SA-SEM-*`: ambiguity, contradictions, unmeasurability, incompleteness —
 never `error` by default.
 

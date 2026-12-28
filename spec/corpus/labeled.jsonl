@@ -459,3 +459,5 @@
 {"id":"S406","text":"Термин с определением.","section":"Формулировка","expect":null,"source":"synthetic F-34.3 (SA-STR-038): negative-term-defined","fm":{"registry":"term","term":"заявка","definition":"Обращение клиента на обслуживание."}}
 {"id":"S407","text":"Диаграмма классов:\n\n```plantuml\n@startuml\nclass A\n```","section":"Формулировка","expect":"SA-STR-040","source":"synthetic F-34.2 (SA-STR-040): positive-plantuml-unclosed"}
 {"id":"S408","text":"Диаграмма графа:\n\n```dot\ndigraph G {\n  A -> B;\n}\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-040): negative-dot-ok"}
+{"id":"S409","text":"Сценарий:\nScenario: Вход\n  Given пользователь на странице\n  When нажимает кнопку\n","section":"Формулировка","expect":"SA-STR-041","source":"synthetic F-33.3 (SA-STR-041): positive-gherkin-no-then"}
+{"id":"S410","text":"Scenario: Вход\n  Given пользователь на странице\n  When нажимает кнопку\n  Then открывается главная\n","section":"Формулировка","expect":null,"source":"synthetic F-33.3 (SA-STR-041): negative-gherkin-ok"}
