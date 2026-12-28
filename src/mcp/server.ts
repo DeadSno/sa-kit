@@ -271,6 +271,9 @@ export function createServer(deps: McpDeps = {}): McpServer {
           .enum(['jira', 'youtrack', 'gitlab', 'ado', 'azure-devops', 'confluence', 'notion'])
           .optional(),
         dryRun: z.boolean().optional(),
+        /** F-35.1: политика конфликтов статусов и источник истины. */
+        conflictPolicy: z.enum(['report', 'skip', 'source-wins']).optional(),
+        sourceOfTruth: z.enum(['tracker', 'local']).optional(),
       }),
     },
     async (args) => runTool('sa_sync_jira', args, root),

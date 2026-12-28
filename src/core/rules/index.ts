@@ -3152,6 +3152,59 @@ export const RULES: RuleDef[] = [
         Array.isArray((dm as Record<string, unknown>).entities)
           ? ((dm as Record<string, unknown>).entities as unknown[])
           : [];
+      // F-34.3: сверка имён сущностей/классов/DFD-узлов с объявленной моделью данных.
+      const modelNames = new Set(
+        dmEntities
+          .filter((e): e is string => typeof e === 'string')
+          .map((e) => e.trim().toLowerCase()),
+      );
+      if (modelNames.size > 0) {
+        let inFence = false;
+        let blockKind: 'er' | 'class' | 'dfd' | undefined;
+        for (let li = 0; li < lines.length; li++) {
+          const raw = (lines[li] ?? '').trim();
+          const fence = /^```([a-z0-9_-]*)/i.exec(raw);
+          if (fence) {
+            if (!inFence) {
+              const lang = (fence[1] ?? '').toLowerCase();
+              const next = (lines[li + 1] ?? '').trim();
+              blockKind =
+                next.startsWith('erDiagram') || (/^erDiagram/.test(next) && lang === '')
+                  ? 'er'
+                  : /^classDiagram\b/i.test(next) && (lang === 'mermaid' || lang === '')
+                    ? 'class'
+                    : lang === 'dfd'
+                      ? 'dfd'
+                      : undefined;
+            } else {
+              blockKind = undefined;
+            }
+            inFence = !inFence;
+            continue;
+          }
+          if (!inFence || !blockKind) continue;
+          const names: string[] = [];
+          const decl =
+            blockKind === 'dfd'
+              ? /^(?:EXTERNAL|PROCESS|STORE|ВНЕШНЯЯ|ПРОЦЕСС|ХРАНИЛИЩЕ)\s+(.+)$/i.exec(raw)
+              : blockKind === 'class'
+                ? /^(?:class\s+)?([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё.]*)\s*\{$/.exec(raw)
+                : null;
+          if (decl?.[1]) names.push(decl[1].trim());
+          if (blockKind === 'class' && !decl && !raw.endsWith('{')) {
+            const single = /^class\s+([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё.]*)\b/.exec(raw);
+            if (single?.[1]) names.push(single[1]);
+          }
+          for (const n of names) {
+            if (!modelNames.has(n.toLowerCase())) {
+              push(
+                `Модель данных: диаграмма объявляет сущность «${n}», которой нет в dataModel.entities`,
+                li + 1,
+              );
+            }
+          }
+        }
+      }
       for (let i = 0; i < lines.length; i++) {
         const open = /^\s*```(?:mermaid)?\s*$/i.exec(lines[i] ?? '');
         if (!open) continue;

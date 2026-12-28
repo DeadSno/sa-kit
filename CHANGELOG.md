@@ -521,6 +521,14 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (83): цикл подзадач F-35.1 (conflict policy), F-37.1 (NFR completeness), F-34.3 (model ↔ diagram)
+
+- **F-35.1 (частично)**: разрешение конфликтов статусов и владелец истины в `sa_sync_jira` для всех трекеров — `conflictPolicy: report|skip|source-wins`, `sourceOfTruth: tracker|local`; при расхождении статуса документа с локальным по заголовку возвращается `conflicts[]` (trackerStatus/localStatus/resolution), `skip` исключает конфликтные документы из pull, `local` подставляет локальный статус.
+- **F-37.1 (частично)**: новая метрика `summary.metrics.nfrCompleteness` — доля NFR-документов с полной схемой `metric/measurement/conditions/window` (SA-STR-044; `null`, если NFR нет); docs/INTEGRATION.
+- **F-34.3 (закрыто)**: SA-STR-048 сверяет объявленные в ER-, UML class- и DFD-диаграммах сущности/классы с frontmatter `dataModel.entities` (неизвестная сущность — warn с номером строки); EN-перевод.
+
+Проверено: unit-тесты (конфликт report/skip/source-wins на GitLab-стабе; `nfrCompleteness` null/50/100; сверка classDiagram ↔ `dataModel.entities`); физические прогоны: отдельный `scripts/sync-conflict-physical-test.mjs` с настоящим MCP-процессом (report=1, skip=0, localWins=approved), CLI `lint` для nfrCompleteness=50 и сверки диаграммы с моделью (одна диагностика по Ghost); `corpus-eval` 100%, typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (82): цикл подзадач F-35.1 (Notion), F-34.2 (UML class SA-STR-053), F-34.3 (terms in diagrams)
 
 - **F-35.1 (частично)**: Notion-коннектор `sa_sync_jira` (`tracker: "notion"`, `NOTION_TOKEN` + опц. `NOTION_BASE_URL`, database_id как projectKey): query с курсорной пагинацией, pull страниц (title/rich_text/select свойства), push — PATCH страницы + append блоков описания / создание страницы в базе, `dryRun`/`audit`; схема MCP и реестр секретов обновлены.

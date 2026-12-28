@@ -73,6 +73,7 @@ describe('F-37.2: dashboard', () => {
             consistency: 100,
             ambiguityRate: 10,
             duplicateRate: 0,
+            nfrCompleteness: null,
           },
         },
       ],

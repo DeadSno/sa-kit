@@ -1309,6 +1309,98 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira конфликт статусов — report/skip/sourceOfTruth=local', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const gl = createHttp((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            iid: 1,
+            title: 'История',
+            description: 'Описание из трекера',
+            state: 'closed',
+          },
+          {
+            iid: 2,
+            title: 'Другая',
+            description: 'Описание без конфликта',
+            state: 'opened',
+          },
+        ]),
+      );
+    });
+    await new Promise<void>((r) => gl.listen(0, '127.0.0.1', () => r()));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-conflict-'));
+    const saved = { ...process.env };
+    try {
+      const port = (gl.address() as { port: number }).port;
+      process.env.GITLAB_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.GITLAB_TOKEN = 'gl-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'local.md'),
+        '---\nid: FR-001\ntype: prd\ntitle: История\nstatus: approved\n---\n\n# История\n\nЛокальное описание.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+        'utf8',
+      );
+      const report = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'pull' },
+        root,
+      )) as {
+        conflicts: {
+          path: string;
+          trackerStatus: string;
+          localStatus: string;
+          resolution: string;
+        }[];
+        documents: { status: string }[];
+      };
+      expect(report.conflicts).toHaveLength(1);
+      expect(report.conflicts[0]).toMatchObject({
+        trackerStatus: 'closed',
+        localStatus: 'approved',
+      });
+      expect(report.documents).toHaveLength(2);
+      const skip = (await callTool(
+        'sa_sync_jira',
+        {
+          tracker: 'gitlab',
+          projectKey: 'group/proj',
+          syncMode: 'pull',
+          conflictPolicy: 'skip',
+        },
+        root,
+      )) as { conflicts: unknown[]; pulled: number };
+      expect(skip.pulled).toBe(1);
+      expect(skip.conflicts).toHaveLength(1);
+      const localWins = (await callTool(
+        'sa_sync_jira',
+        {
+          tracker: 'gitlab',
+          projectKey: 'group/proj',
+          syncMode: 'pull',
+          conflictPolicy: 'source-wins',
+          sourceOfTruth: 'local',
+        },
+        root,
+      )) as { documents: { status: string }[]; conflicts: { resolution: string }[] };
+      expect(localWins.documents.find((d) => d.status === 'approved')).toBeDefined();
+      expect(localWins.conflicts[0]?.resolution).toContain('локальный статус');
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      gl.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {

@@ -5,6 +5,7 @@ import {
   collectDeclaredIds,
   type WorkspaceIndex,
 } from '../ids/index.js';
+import { parseNfrSpec } from '../nfr/index.js';
 import { acSectionRanges, docsOfInputs } from '../parser/index.js';
 import { indexDocCount, isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
@@ -84,6 +85,16 @@ export function computeQualityMetrics(
     const hit = [...declared].filter((id) => covered.has(id)).length;
     traceability = declared.size === 0 ? null : pct((hit / declared.size) * 100);
   }
+  // F-37.1: NFR completeness — доля NFR-документов с полной схемой
+  // metric/measurement/conditions/window (null, если NFR-документов нет).
+  const nfrDocs = docs.filter(
+    (d) => d.frontmatter?.type === 'nfr' || /^NFR-/.test(d.frontmatter?.id ?? ''),
+  );
+  const nfrComplete = nfrDocs.filter((d) => {
+    const spec = parseNfrSpec(d);
+    return spec.declared && spec.missing.length === 0;
+  }).length;
+  const nfrCompleteness = nfrDocs.length === 0 ? null : pct((nfrComplete / nfrDocs.length) * 100);
   return {
     completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
     clarity: docs.length === 0 ? 100 : pct(claritySum / n),
@@ -93,6 +104,7 @@ export function computeQualityMetrics(
     consistency: pct((consistentCount / n) * 100),
     ambiguityRate: docs.length === 0 ? 0 : pct((ambiguousCount / n) * 100),
     duplicateRate: docs.length === 0 ? 0 : pct((duplicateCount / n) * 100),
+    nfrCompleteness,
   };
 }
 

@@ -1636,6 +1636,67 @@ try {
     `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
   );
 
+  // F-34.3: сверка сущностей диаграммы с dataModel.entities (SA-STR-048)
+  const modelProj = join(tmp, 'model-diag-proj');
+  mkdirSync(join(modelProj, 'spec'), { recursive: true });
+  writeFileSync(join(modelProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(
+    join(modelProj, 'spec', 'a.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Модель\nstatus: draft\ndataModel:\n  entities: [Order]\n---\n\n# Модель\n\n```mermaid\nclassDiagram\n  class Order {\n    +int id\n  }\n  class Ghost {\n    +int id\n  }\n```\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const modelRun = await runCli(['lint', '--format', 'json'], modelProj);
+  let modelReport = null;
+  try {
+    modelReport = JSON.parse(modelRun.stdout);
+  } catch {
+    modelReport = null;
+  }
+  const modelDiags = (modelReport?.files?.[0]?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-048' && d.message.includes('сущность «Ghost»'),
+  );
+  check(
+    'F-34.3: SA-STR-048 сверяет классы диаграммы с dataModel.entities',
+    modelRun.status === 0 && modelDiags.length === 1,
+    `status=${modelRun.status} diags=${modelDiags.length}`,
+  );
+
+  // F-37.1: nfrCompleteness в summary.metrics (доля NFR с полной схемой)
+  const nfrMProj = join(tmp, 'nfr-metric-proj');
+  mkdirSync(join(nfrMProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(nfrMProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'] }),
+    'utf8',
+  );
+  const nfrDoc = (id, fm) =>
+    `---\nid: ${id}\ntype: nfr\ntitle: NFR\nstatus: draft\n${fm}---\n\n# NFR\n\nСистема должна отвечать за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(nfrMProj, 'spec', 'full.md'),
+    nfrDoc(
+      'NFR-001',
+      'nfr:\n  attribute: performance\n  metric: p95\n  target: "не более 200 ms"\n  measurement: нагрузочный тест\n  conditions: 100 RPS\n  window: 5 минут\n',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(nfrMProj, 'spec', 'part.md'),
+    nfrDoc('NFR-002', 'nfr:\n  metric: p95\n'),
+    'utf8',
+  );
+  const nfrMRun = await runCli(['lint', '--format', 'json'], nfrMProj);
+  let nfrMReport = null;
+  try {
+    nfrMReport = JSON.parse(nfrMRun.stdout);
+  } catch {
+    nfrMReport = null;
+  }
+  check(
+    'F-37.1: nfrCompleteness в summary.metrics = 50% (1 полная из 2)',
+    nfrMRun.status === 0 && nfrMReport?.summary?.metrics?.nfrCompleteness === 50,
+    `status=${nfrMRun.status} nfrCompleteness=${nfrMReport?.summary?.metrics?.nfrCompleteness}`,
+  );
+
   // F-37.1: трендовые метрики истории (gate pass rate/drop/stale) в dashboard JSON
   const trendProj = join(tmp, 'trend-proj');
   mkdirSync(join(trendProj, 'spec'), { recursive: true });

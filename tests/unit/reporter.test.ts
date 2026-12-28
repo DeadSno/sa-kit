@@ -246,6 +246,7 @@ describe('formatCsv / formatHtml (P2-22)', () => {
         consistency: 100,
         ambiguityRate: 0,
         duplicateRate: 0,
+        nfrCompleteness: null,
       },
     },
     exitCode: 0,

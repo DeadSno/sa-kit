@@ -15,7 +15,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PORT = 3717;
 const TOKEN = 'test-token';
 
-// F-35.1: GitLab-стаб с первым ответом 429 — проверяем retry политику коннектора.
+// F-35.1: GitLab-стаб с первым ответом 429 и статусом issue для конфликт-резолюции.
 let gitlabHits = 0;
 const gitlabStub = createServer((req, res) => {
   gitlabHits++;
@@ -27,7 +27,12 @@ const gitlabStub = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(
     JSON.stringify([
-      { iid: 1, title: 'История', description: 'Описание из GitLab', state: 'opened' },
+      {
+        iid: 1,
+        title: 'История',
+        description: 'Описание из GitLab',
+        state: 'opened',
+      },
     ]),
   );
 });

@@ -104,6 +104,8 @@ export interface QualityMetrics {
   ambiguityRate: number;
   /** F-37.1: доля документов с хотя бы одной диагностикой SA-STR-025, %. */
   duplicateRate: number;
+  /** F-37.1: доля NFR-документов с полной схемой (metric/measurement/conditions/window); null, если NFR нет. */
+  nfrCompleteness: number | null;
 }
 
 /** P2-69.3: структурированное уведомление уровня прогона (аддитивно к строковому notice). */

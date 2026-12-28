@@ -2154,6 +2154,21 @@ describe('F-34.3: SA-STR-048 модель данных ER и инвариант�
     ).toHaveLength(0);
   });
 
+  it('сверка диаграмм (ER/class/DFD) с dataModel.entities', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    const src = doc(
+      '```mermaid\nclassDiagram\n  class Order {\n    +int id\n  }\n  class Ghost {\n    +int id\n  }\n```',
+      'dataModel:\n  entities: [Order]\n',
+    );
+    const diags = (
+      runStructural([{ path: 'er.md', source: src }], cfg).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-048');
+    expect(
+      diags.some((d) => d.message.includes('сущность «Ghost», которой нет в dataModel.entities')),
+    ).toBe(true);
+    expect(diags.some((d) => d.message.includes('сущность «Order», которой нет'))).toBe(false);
+  });
+
   it('висячая сущность, дубль атрибута, связь без подписи и пустой инвариант — warn', () => {
     const dangling = run048(
       doc(
@@ -2766,6 +2781,32 @@ describe('F-30.2: SA-STR-047 требование без бизнес-цели/�
   });
 });
 
+describe('F-37.1: nfrCompleteness в summary.metrics', () => {
+  const doc = (id: string, fm: string): string =>
+    `---\nid: ${id}\ntype: nfr\ntitle: NFR\nstatus: draft\n${fm}---\n\n# NFR\n\nСистема должна отвечать за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const metrics = (docs: { path: string; source: string }[]) =>
+    runStructural(docs, structuredClone(DEFAULT_CONFIG)).summary.metrics;
+  it('null без NFR; 50% при одном полном и одном неполном; 100% при всех полных', () => {
+    const plain = metrics([
+      {
+        path: 'a.md',
+        source: doc('FR-01', '').replace('type: nfr', 'type: prd'),
+      },
+    ]);
+    expect(plain?.nfrCompleteness).toBeNull();
+    const full = doc(
+      'NFR-001',
+      'nfr:\n  attribute: performance\n  metric: p95\n  target: "не более 200 ms"\n  measurement: нагрузочный тест\n  conditions: 100 RPS\n  window: 5 минут\n',
+    );
+    const half = metrics([
+      { path: 'full.md', source: full },
+      { path: 'part.md', source: doc('NFR-002', 'nfr:\n  metric: p95\n') },
+    ]);
+    expect(half?.nfrCompleteness).toBe(50);
+    expect(metrics([{ path: 'full.md', source: full }])?.nfrCompleteness).toBe(100);
+  });
+});
+
 describe('P2-69: все AC-разделы, minScore и testability=null', () => {
   const docTwoAc = `---
 id: US-950
@@ -2863,6 +2904,7 @@ describe('F-05: метрики качества', () => {
       consistency: 100,
       ambiguityRate: 0,
       duplicateRate: 0,
+      nfrCompleteness: null,
     });
   });
 

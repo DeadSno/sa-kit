@@ -593,6 +593,63 @@ export async function callTool(
       };
     }
     case 'sa_sync_jira': {
+      // F-35.1: разрешение конфликтов и владелец истины статусов для pull/bidirectional.
+      const conflictPolicy =
+        args.conflictPolicy === 'skip'
+          ? 'skip'
+          : args.conflictPolicy === 'source-wins'
+            ? 'source-wins'
+            : 'report';
+      const sourceOfTruth = args.sourceOfTruth === 'local' ? 'local' : 'tracker';
+      const applyConflictResolution = (
+        syncResult: Record<string, unknown>,
+      ): Record<string, unknown> => {
+        const docs = syncResult.documents as
+          | { path: string; content: string; status?: string }[]
+          | undefined;
+        if (!docs || docs.length === 0) return syncResult;
+        const cfg = loadConfigCached(root);
+        const localDocs = docsOfInputs(workspaceFor(root).listInputs(), cfg);
+        const byTitle = new Map<string, string>();
+        for (const d of localDocs) {
+          const title = typeof d.frontmatter?.title === 'string' ? d.frontmatter.title.trim() : '';
+          const status =
+            typeof d.frontmatter?.status === 'string' ? d.frontmatter.status.trim() : '';
+          if (title && status) byTitle.set(title.toLowerCase(), status);
+        }
+        const conflicts: {
+          path: string;
+          trackerStatus?: string;
+          localStatus?: string;
+          resolution: string;
+        }[] = [];
+        const kept = [];
+        for (const doc of docs) {
+          const titleMatch = /^# (.+)$/m.exec(doc.content)?.[1]?.trim().toLowerCase() ?? '';
+          const localStatus = byTitle.get(titleMatch);
+          const trackerStatus = doc.status;
+          if (localStatus && trackerStatus && localStatus !== trackerStatus) {
+            const resolution =
+              sourceOfTruth === 'local'
+                ? 'локальный статус (sourceOfTruth=local)'
+                : 'статус трекера (sourceOfTruth=tracker)';
+            conflicts.push({
+              path: doc.path,
+              trackerStatus,
+              localStatus,
+              resolution:
+                conflictPolicy === 'skip' ? 'пропущено (conflictPolicy=skip)' : resolution,
+            });
+            if (conflictPolicy === 'skip') continue;
+            if (sourceOfTruth === 'local') doc.status = localStatus;
+          }
+          kept.push(doc);
+        }
+        syncResult.documents = kept;
+        syncResult.pulled = kept.length;
+        syncResult.conflicts = conflicts;
+        return syncResult;
+      };
       // Сетевой инструмент: egress через общий контур семантики (P0-16),
       // при privacy=local-only допускаются только loopback-стабы.
       const tracker =
@@ -770,7 +827,7 @@ export async function callTool(
           adoResult.updated = updated;
         }
         adoResult.audit = audit;
-        return adoResult;
+        return applyConflictResolution(adoResult);
       }
       if (tracker === 'confluence') {
         // F-35.1: Confluence pages по spaceKey; auth — Basic email:token или Bearer PAT.
@@ -881,7 +938,7 @@ export async function callTool(
           cfResult.updated = updated;
         }
         cfResult.audit = audit;
-        return cfResult;
+        return applyConflictResolution(cfResult);
       }
       if (tracker === 'notion') {
         // F-35.1: Notion database по database_id (projectKey); заголовок — title-свойство страницы.
@@ -1033,7 +1090,7 @@ export async function callTool(
           notionResult.updated = updated;
         }
         notionResult.audit = audit;
-        return notionResult;
+        return applyConflictResolution(notionResult);
       }
       if (tracker === 'gitlab') {
         const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');
@@ -1124,7 +1181,7 @@ export async function callTool(
           glResult.updated = updated;
         }
         glResult.audit = audit;
-        return glResult;
+        return applyConflictResolution(glResult);
       }
       if (tracker === 'youtrack') {
         const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');
@@ -1225,7 +1282,7 @@ export async function callTool(
           ytResult.updated = updated;
         }
         ytResult.audit = audit;
-        return ytResult;
+        return applyConflictResolution(ytResult);
       }
       const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
       const email = process.env.JIRA_EMAIL;
@@ -1357,7 +1414,7 @@ export async function callTool(
         result.updated = updated;
       }
       result.audit = audit;
-      return result;
+      return applyConflictResolution(result);
     }
     case 'sa_baseline': {
       const action = typeof args.action === 'string' ? args.action : 'apply';

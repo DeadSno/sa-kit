@@ -335,7 +335,9 @@ SA-STR-035 предупреждает: нет `owner` у вопроса/риск
 
 При `glossary.requireDefinitions: true` SA-STR-038 также предупреждает, если термин
 глоссария встречается в документе, но ни один `registry: term` (по `term` или `synonyms`)
-его не определяет. Запрещённые варианты глоссария (`forbidden`), встретившиеся в подписях
+его не определяет. При объявленном frontmatter `dataModel.entities` SA-STR-048 также сверяет
+имена сущностей в ER-, class- и DFD-диаграммах документа с моделью данных (неизвестная
+сущность — warn). Запрещённые варианты глоссария (`forbidden`), встретившиеся в подписях
 диаграмм (mermaid/dfd/bpmn/plantuml-блоки; сегменты прозы их не видят), SA-STR-038
 отмечает отдельной диагностикой с preferred-термином и строкой диаграммы.
 
@@ -485,7 +487,9 @@ NFR-документы без схемы и с неполной схемой. Я
   задан trace-контур (`lint --with-trace`), иначе `null`;
   `consistency` — доля документов без ошибок;
   `ambiguityRate` — доля документов с хотя бы одной диагностикой SA-STR-006;
-  `duplicateRate` — доля документов с хотя бы одной диагностикой SA-STR-025.
+  `duplicateRate` — доля документов с хотя бы одной диагностикой SA-STR-025;
+  `nfrCompleteness` — доля NFR-документов с полной схемой `metric/measurement/conditions/window`
+  (SA-STR-044; `null`, если NFR-документов нет).
   `summary.score` — среднее по файлам (не «качество» само по себе): штраф error=10/warn=3/info=1
   по показанным диагностикам; разложение — `summary.scoreBreakdown`.
 - `thresholds.dedupMaxDocs` — лимит документов с ID в индексе для SA-STR-025 (по умолчанию 500;
@@ -568,6 +572,7 @@ CI-шаблоны `ci/*.example.yml` и composite-action не содержат �
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
 `sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "confluence" | "notion"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`conflictPolicy: "report" | "skip" | "source-wins"`, `sourceOfTruth: "tracker" | "local"` — при расхождении статуса документа с локальным по заголовку возвращается `conflicts[]`, `skip` исключает конфликтные документы из pull, `sourceOfTruth=local` подставляет локальный статус; по умолчанию `report` + `tracker`),
 `dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
 egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`
 или loopback. При `privacy: "local-only"` внешний трекер отклоняется (допускается только

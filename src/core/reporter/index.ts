@@ -311,6 +311,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     'UML: unrecognized sequenceDiagram line "$1"',
   ],
   [
+    /^Модель данных: диаграмма объявляет сущность «(.+)», которой нет в dataModel\.entities$/,
+    'Data model: diagram declares entity "$1" that is absent from dataModel.entities',
+  ],
+  [
     /^Запрещённый термин «(.+)» использован в диаграмме \(предпочитается «(.+)»\)$/,
     'Forbidden term "$1" used in a diagram (preferred: "$2")',
   ],

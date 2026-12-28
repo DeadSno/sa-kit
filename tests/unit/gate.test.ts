@@ -50,6 +50,7 @@ const baseReport = (
               consistency: 100,
               ambiguityRate: 5,
               duplicateRate: 0,
+              nfrCompleteness: null,
               ...over.metrics,
             },
           }),
