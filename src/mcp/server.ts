@@ -141,6 +141,30 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_trace_impact',
+    {
+      description: 'Транзитивный impact изменения узла графа требований (F-30.3)',
+      inputSchema: z.object({
+        id: z.string().describe('ID узла графа (например, FR-01)'),
+      }),
+    },
+    async (args) => runTool('sa_trace_impact', args, root),
+  );
+
+  server.registerTool(
+    'sa_trace_gaps',
+    {
+      description: 'Пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)',
+      inputSchema: z.object({
+        root: z.string().optional(),
+        includeDocs: z.boolean().optional(),
+        junitFiles: z.array(z.string()).optional(),
+      }),
+    },
+    async (args) => runTool('sa_trace_gaps', args, root),
+  );
+
+  server.registerTool(
     'sa_plan_fixes',
     {
       description:

@@ -204,6 +204,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Неопределённый временной срок «(.+?)»: укажите измеримый срок \(например «в течение 2 с»\)$/,
     'Indefinite temporal expression "$1": specify a measurable deadline (e.g. "within 2 s")',
   ],
+  [
+    /^NFR без измеримого порога: укажите метрику и границу \(например «не менее 99,9%»\) — «([\s\S]*?)»$/,
+    'NFR without a measurable threshold: specify a metric and a bound (e.g. "at least 99.9%") — "$1"',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -252,6 +256,8 @@ const RULE_TITLE_EN: Record<string, string> = {
     'Negative requirement statement ("shall not") instead of a positive measurable bound',
   'SA-STR-033':
     'Indefinite temporal expression without a numeric bound (e.g. "as soon as possible")',
+  'SA-STR-034': 'NFR without a measurable threshold (no number with unit, threshold or percent)',
+  'SA-STR-035': 'Registry entry: missing owner, overdue due date, or ADR without requirement links',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

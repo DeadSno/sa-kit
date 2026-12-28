@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   applyEnvOverrides,
+  applyRoleProfile,
   configToJsonSchema,
   DEFAULT_CONFIG,
   detectPresets,
@@ -265,6 +266,18 @@ describe('config', () => {
         pattern,
       ).toBe(pattern);
     }
+  });
+
+  it('F-32.1: ролевой профиль накладывает severity, явные правила конфига сильнее, неизвестная роль — ошибка', () => {
+    const base = parseConfig({}, 'x.json');
+    const qa = applyRoleProfile(base, 'qa');
+    expect(qa.rules['SA-STR-021']).toBe('error');
+    expect(qa.rules['SA-STR-024']).toBe('error');
+    const explicit = parseConfig({ rules: { 'SA-STR-021': 'off' } }, 'x.json');
+    expect(applyRoleProfile(explicit, 'qa').rules['SA-STR-021']).toBe('off');
+    const pm = applyRoleProfile(base, 'pm');
+    expect(pm.thresholds.failUnder).toBeGreaterThanOrEqual(85);
+    expect(() => applyRoleProfile(base, 'ceo')).toThrow(/Неизвестная роль/);
   });
 
   it('P2-19.4: изменение extends-файла инвалидирует кэш конфига в WorkspaceContext', () => {

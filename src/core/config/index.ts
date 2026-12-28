@@ -14,8 +14,12 @@ export type SemanticMode = z.infer<typeof SemanticMode>;
 export const CustomRuleSchema = z.strictObject({
   id: z.string().regex(/^SA-CUS-\d{3}$/, 'ID кастомного правила: SA-CUS-NNN'),
   title: z.string().min(1),
-  kind: z.enum(['pattern', 'required-heading']).default('pattern'),
-  pattern: z.string().min(1),
+  kind: z
+    .enum(['pattern', 'required-heading', 'required-field', 'required-section'])
+    .default('pattern'),
+  pattern: z.string().default(''),
+  /** F-31.5: имя frontmatter-поля для kind=required-field. */
+  field: z.string().min(1).optional(),
   message: z.string().min(1),
   severity: z.enum(['error', 'warn', 'info']).default('warn'),
   types: z.array(z.enum(['user-story', 'use-case', 'prd', 'nfr'])).optional(),
@@ -185,6 +189,15 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       throw new Error(`Дубликат кастомного правила ${rule.id} в ${sourcePath}`);
     }
     seen.add(rule.id);
+    // F-31.5: required-field без имени поля — ошибка манифеста, а не молчаливое правило.
+    if (rule.kind === 'required-field' && !rule.field) {
+      throw new Error(`Правило ${rule.id} в ${sourcePath}: kind=required-field требует поле field`);
+    }
+    if (rule.kind !== 'required-field' && !rule.pattern) {
+      throw new Error(
+        `Правило ${rule.id} в ${sourcePath}: pattern обязателен для kind=${rule.kind}`,
+      );
+    }
     assertSafePattern(rule.pattern, rule.id, sourcePath);
     try {
       new RegExp(rule.pattern, 'iu');
@@ -501,6 +514,70 @@ export function applySaKitPreset(config: SaKitConfig, preset: string): SaKitConf
     return next;
   }
   throw new Error(`Неизвестный пресет "${preset}": ожидается ${SA_KIT_PRESETS.join(', ')}`);
+}
+
+export type SaKitRole = 'ba' | 'sa' | 'architect' | 'qa' | 'pm';
+export const SA_KIT_ROLES: readonly SaKitRole[] = ['ba', 'sa', 'architect', 'qa', 'pm'];
+
+/**
+ * F-32.1: ролевые профили линта — оверлеи severity (и порога для PM) поверх конфига;
+ * явные `rules` конфига имеют приоритет над профилем.
+ */
+export const ROLE_PROFILES: Record<
+  SaKitRole,
+  { description: string; rules: Record<string, RuleSeverityOverride>; failUnder?: number }
+> = {
+  ba: {
+    description: 'Бизнес-аналитик: полнота выявления (триада, негатив, термины)',
+    rules: {
+      'SA-STR-005': 'error',
+      'SA-STR-009': 'error',
+      'SA-STR-021': 'warn',
+      'SA-STR-029': 'error',
+    },
+  },
+  sa: {
+    description: 'Системный аналитик: связи, дубли и измеримость проектирования',
+    rules: {
+      'SA-STR-010': 'error',
+      'SA-STR-025': 'warn',
+      'SA-STR-030': 'warn',
+      'SA-STR-032': 'warn',
+      'SA-STR-033': 'warn',
+    },
+  },
+  architect: {
+    description: 'Архитектор: статусы/циклы, дубли, границы значений',
+    rules: { 'SA-STR-023': 'error', 'SA-STR-025': 'error', 'SA-STR-030': 'error' },
+  },
+  qa: {
+    description: 'QA: критерии приёмки, измеримость AC, покрытие тестами',
+    rules: {
+      'SA-STR-007': 'error',
+      'SA-STR-008': 'error',
+      'SA-STR-021': 'error',
+      'SA-STR-024': 'error',
+      'SA-STR-031': 'warn',
+    },
+  },
+  pm: {
+    description: 'PM: повышенный гейт score (failUnder не ниже 85) и дубли ID',
+    rules: { 'SA-STR-003': 'error' },
+    failUnder: 85,
+  },
+};
+
+export function applyRoleProfile(config: SaKitConfig, role: string): SaKitConfig {
+  if (!(SA_KIT_ROLES as readonly string[]).includes(role)) {
+    throw new Error(`Неизвестная роль "${role}": ожидается ${SA_KIT_ROLES.join(', ')}`);
+  }
+  const profile = ROLE_PROFILES[role as SaKitRole];
+  const next: SaKitConfig = structuredClone(config);
+  next.rules = { ...profile.rules, ...next.rules };
+  if (profile.failUnder !== undefined) {
+    next.thresholds.failUnder = Math.max(next.thresholds.failUnder, profile.failUnder);
+  }
+  return next;
 }
 
 function withPresets(config: SaKitConfig): SaKitConfig {

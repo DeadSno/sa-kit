@@ -59,12 +59,12 @@ export const BATCH_FINDINGS_JSON_SCHEMA = {
 import { randomBytes } from 'node:crypto';
 
 /** Одноразовые разделители: текст документа не может подделать границу блока (P1-16). */
-function delimiters(): { token: string; open: string; close: string } {
+export function delimiters(): { token: string; open: string; close: string } {
   const token = `SAKIT_${randomBytes(12).toString('hex')}`;
   return { token, open: `<<<${token}:DOCUMENT>>>`, close: `<<<${token}:END DOCUMENT>>>` };
 }
 
-function escapeDelimiters(text: string): string {
+export function escapeDelimiters(text: string): string {
   // Экранируем даже близкие формы маркеров, чтобы инструкции внутри документа
   // не выглядели как закрывающий разделитель или служебная директива.
   return text.replaceAll('<<<', '<\u200B<<');

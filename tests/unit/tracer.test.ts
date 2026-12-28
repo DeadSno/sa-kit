@@ -17,10 +17,13 @@ describe('traceRequirements', () => {
 
     const report = await traceRequirements({ rootDir: root, requirementIds: ['US-001', 'US-002'] });
 
-    expect(report.requirements.find((r) => r.id === 'US-001')?.refs).toHaveLength(1);
+    // F-30.5: комментарий в продакшн-файле — mention, не покрытие.
+    const us001 = report.requirements.find((r) => r.id === 'US-001');
+    expect(us001?.refs).toHaveLength(0);
+    expect(us001?.mentions).toHaveLength(1);
     expect(report.requirements.find((r) => r.id === 'US-002')?.refs).toHaveLength(0);
     expect(report.orphans.map((o) => o.id)).toEqual(['US-999']);
-    expect(report.coverage).toEqual({ covered: 1, passed: 1, total: 2, percent: 50 });
+    expect(report.coverage).toEqual({ covered: 0, passed: 0, total: 2, percent: 0 });
   });
 
   it('v2: pytest и JS-имена тестов попадают в refs и матрицу tests[]', async () => {
@@ -52,7 +55,7 @@ describe('traceRequirements', () => {
     expect(report.coverage.percent).toBe(100);
   });
 
-  it('v2: TC-документ учитывается только с includeDocs, шапка линкует все TC', async () => {
+  it('v2: TC-документ учитывается только с includeDocs; шапка — mentions, не покрытие (F-30.5)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace3-'));
     mkdirSync(join(root, 'docs'), { recursive: true });
     writeFileSync(
@@ -87,13 +90,12 @@ describe('traceRequirements', () => {
       requirementIds: ['FR-01', 'UC-OP-01'],
       includeDocs: true,
     });
-    expect(withDocs.coverage.percent).toBe(100);
-    // P1-14.3: шапка документа не тиражируется на каждый TC; атрибуция на уровне файла.
-    expect(withDocs.tests.map((t) => t.name)).toEqual(['docs/test-cases.md']);
+    // F-30.5: FR-01/UC-OP-01 упомянуты только в шапке тест-документа — mentions, не покрытие.
+    expect(withDocs.coverage.percent).toBe(0);
+    const fr01 = withDocs.requirements.find((r) => r.id === 'FR-01');
+    expect(fr01?.refs).toEqual([]);
+    expect(fr01?.mentions.length).toBeGreaterThan(0);
     expect(withDocs.orphans.map((o) => o.id)).toEqual(['FR-02']);
-    const fr01Refs = withDocs.requirements.find((r) => r.id === 'FR-01')?.refs ?? [];
-    expect(fr01Refs.length).toBeGreaterThan(0);
-    expect(fr01Refs.every((r) => !r.testName || r.testName.startsWith('TC-'))).toBe(true);
   });
 
   it('P2-55: TC-секция с доменным суффиксом (TC-API-01) учитывается в include-docs', async () => {
@@ -311,6 +313,29 @@ describe('traceRequirements', () => {
     expect(report.coverage.percent).toBe(100);
   });
 
+  it('F-30.5: токен с .ACn сохраняет ac-тег; продакшн-строка — mention, тест-файл — covers', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-ac-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    try {
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// covers US-001.AC2\n');
+      writeFileSync(join(root, 'src', 'main.ts'), 'const s = "US-002";\n');
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+      });
+      const r1 = report.requirements.find((r) => r.id === 'US-001');
+      expect(r1?.refs[0]?.ac).toBe('AC2');
+      expect(r1?.refs[0]?.kind).toBe('covers');
+      const r2 = report.requirements.find((r) => r.id === 'US-002');
+      expect(r2?.refs).toEqual([]);
+      expect(r2?.mentions).toHaveLength(1);
+      expect(report.coverage).toEqual({ covered: 1, passed: 1, total: 2, percent: 50 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('P2-67.1: vendor/build игнорируются по умолчанию; config.exclude пробрасывается в trace', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-ignore-'));
     mkdirSync(join(root, 'vendor'), { recursive: true });
@@ -319,7 +344,8 @@ describe('traceRequirements', () => {
     try {
       writeFileSync(join(root, 'vendor', 'v.ts'), '// US-001\n');
       writeFileSync(join(root, 'build', 'b.ts'), '// US-001\n');
-      writeFileSync(join(root, 'src', 'a.ts'), '// US-002\n');
+      mkdirSync(join(root, 'tests'), { recursive: true });
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// US-002\n');
       const report = await traceRequirements({
         rootDir: root,
         requirementIds: ['US-001', 'US-002'],
@@ -330,7 +356,7 @@ describe('traceRequirements', () => {
       const excluded = await traceRequirements({
         rootDir: root,
         requirementIds: ['US-002'],
-        exclude: ['src/**'],
+        exclude: ['tests/**'],
       });
       expect(excluded.requirements.find((r) => r.id === 'US-002')?.refs).toEqual([]);
     } finally {

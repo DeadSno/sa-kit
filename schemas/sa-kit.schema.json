@@ -388,10 +388,16 @@
             "type": "string",
             "enum": [
               "pattern",
-              "required-heading"
+              "required-heading",
+              "required-field",
+              "required-section"
             ]
           },
           "pattern": {
+            "default": "",
+            "type": "string"
+          },
+          "field": {
             "type": "string",
             "minLength": 1
           },

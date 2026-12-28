@@ -244,6 +244,8 @@ describe('formatCsv / formatHtml (P2-22)', () => {
         testability: 50,
         traceability: null,
         consistency: 100,
+        ambiguityRate: 0,
+        duplicateRate: 0,
       },
     },
     exitCode: 0,

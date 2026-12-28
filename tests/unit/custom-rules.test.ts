@@ -53,6 +53,63 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(d?.severity).toBe('warn');
   });
 
+  it('F-31.5: required-field и required-section срабатывают и проходят; валидация манифеста', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-020',
+        title: 'Регуляторное основание',
+        kind: 'required-field',
+        field: 'regulatoryBasis',
+        pattern: '',
+        message: 'Нет реквизита {field}',
+        severity: 'error',
+      },
+      {
+        id: 'SA-CUS-021',
+        title: 'Раздел рисков с содержимым',
+        kind: 'required-section',
+        pattern: 'риск|risk',
+        message: 'Нет содержательного раздела рисков',
+        severity: 'warn',
+      },
+    ];
+    const bare = runStructural([{ path: 'a.md', source: wrap('Текст.') }], config);
+    const bareIds = (bare.files[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    expect(bareIds).toContain('SA-CUS-020');
+    expect(bareIds).toContain('SA-CUS-021');
+
+    const withField = wrap('## Риски\n\nПотеря данных при сбое.\n').replace(
+      'status: draft\n',
+      'status: draft\nregulatoryBasis: ГОСТ Р 34.12-2015\n',
+    );
+    const filled = runStructural([{ path: 'a.md', source: withField }], config);
+    const filledIds = (filled.files[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    expect(filledIds).not.toContain('SA-CUS-020');
+    expect(filledIds).not.toContain('SA-CUS-021');
+
+    // Пустой раздел не засчитывается.
+    const emptySection = wrap('## Риски\n');
+    const emptyReport = runStructural([{ path: 'a.md', source: emptySection }], config);
+    expect((emptyReport.files[0]?.diagnostics ?? []).map((d) => d.ruleId)).toContain('SA-CUS-021');
+
+    expect(() =>
+      validateCustomRules(
+        [
+          {
+            id: 'SA-CUS-029',
+            title: 't',
+            kind: 'required-field',
+            pattern: '',
+            message: 'm',
+            severity: 'warn',
+          },
+        ],
+        'pack.json',
+      ),
+    ).toThrow(/требует поле field/);
+  });
+
   it('required-heading: нет раздела — диагностика, раздел есть — чисто', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.customRules = [

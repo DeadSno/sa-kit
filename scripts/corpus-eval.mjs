@@ -38,6 +38,8 @@ const RULES = [
   'SA-STR-031',
   'SA-STR-032',
   'SA-STR-033',
+  'SA-STR-034',
+  'SA-STR-035',
 ];
 
 function expectedSet(item) {
@@ -48,14 +50,14 @@ function expectedSet(item) {
 function docFor(item) {
   const section = item.section ? `\n\n## ${item.section}\n` : '\n';
   const status = item.status ?? 'draft';
-  const fmExtra = `${item.supersedes ? `supersedes: ${item.supersedes}\n` : ''}`;
+  const fmExtra = `${item.supersedes ? `supersedes: ${item.supersedes}\n` : ''}${item.fm ? `${Object.entries(item.fm).map(([k, v]) => `${k}: ${v}\n`).join('')}` : ''}`;
   const triad =
     item.noTriad === true
       ? ''
       : 'Как пользователь, я хочу действие, чтобы была польза.\n\n';
   const ac = item.acceptance ?? '- AC1: Отвечает за 2 секунды.';
   // Триада — в преамбуле до первого подзаголовка (формулировочная область SA-STR-005).
-  return `---\nid: ${item.idOverride ?? 'US-900'}\ntype: user-story\ntitle: T\nstatus: ${status}\n${fmExtra}---\n\n# T\n\n${triad}${section}\n${item.text}\n\n## Критерии приёмки\n\n${ac}\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  return `---\nid: ${item.idOverride ?? 'US-900'}\ntype: ${item.type ?? 'user-story'}\ntitle: T\nstatus: ${status}\n${fmExtra}---\n\n# T\n\n${triad}${section}\n${item.text}\n\n## Критерии приёмки\n\n${ac}\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
 }
 
 function evaluate(stemmed) {

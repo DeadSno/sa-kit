@@ -308,7 +308,9 @@ export function runIncremental(
     report: rebuildReport(
       mergedFiles,
       config,
-      computeQualityMetrics(docs, mergedFiles),
+      computeQualityMetrics(docs, mergedFiles, {
+        traceRequirementIds: opts.traceRequirementIds,
+      }),
       rechecked.notice ?? previous.notice,
     ),
   };

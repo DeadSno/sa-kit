@@ -449,3 +449,7 @@
 {"id":"S396","text":"Система должна ответить немедленно, но не позднее чем через 2 секунды.","section":"Формулировка","expect":null,"source":"synthetic P1-55 (SA-STR-033): negative-ru-deadline"}
 {"id":"S397","text":"Система должна ответить немедленно.","section":"Формулировка","expect":"SA-STR-033","source":"synthetic P1-55 (SA-STR-033): positive-ru-no-deadline"}
 {"id":"S398","text":"The detector probability will be 95%.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic P2-60 (SA-STR-030): positive-percent-95"}
+{"id":"S399","text":"Система должна поддерживать работу в пиковые часы.","section":"Формулировка","expect":"SA-STR-034","source":"synthetic F-33.1 (SA-STR-034): positive-nfr-unmeasurable","type":"nfr","idOverride":"NFR-900"}
+{"id":"S400","text":"Система должна быть доступна не менее 99,9% времени.","section":"Формулировка","expect":null,"source":"synthetic F-33.1 (SA-STR-034): negative-nfr-threshold","type":"nfr","idOverride":"NFR-900"}
+{"id":"S401","text":"Допущение о сроках поставки вендора.","section":"Формулировка","expect":"SA-STR-035","source":"synthetic F-34.1 (SA-STR-035): positive-registry-overdue","fm":{"registry":"assumption","due":"2020-01-01"}}
+{"id":"S402","text":"Риск перегрузки команды.","section":"Формулировка","expect":null,"source":"synthetic F-34.1 (SA-STR-035): negative-registry-ok","fm":{"registry":"risk","owner":"anna","due":"2999-01-01"}}

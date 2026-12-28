@@ -5,10 +5,12 @@ import type { WorkspaceIndex } from '../ids/index.js';
 import {
   baseId,
   collectDeclaredIds,
+  extractAllReferences,
   findLineOfField,
   ID_TOKEN_REGEX,
   KNOWN_TYPES,
   patternForType,
+  resolveRelation,
   TYPE_PREFIX,
 } from '../ids/index.js';
 import { AC_HEADING_RE, acSectionRanges, locateInSegment, topRange } from '../parser/index.js';
@@ -555,18 +557,6 @@ export const RULES: RuleDef[] = [
       const typeByPrefix: Record<string, string> = Object.fromEntries(
         Object.entries(TYPE_PREFIX).map(([type, prefix]) => [prefix, type]),
       );
-      const relationPatterns: { relation: string; re: RegExp }[] = [
-        {
-          relation: 'implements',
-          re: /реализует|реализуют|реализуя|реализовать|implement|покрывает|покрывают|covers?/i,
-        },
-        { relation: 'supersedes', re: /заменяет|заменяют|заменить|supersed|вместо/i },
-        {
-          relation: 'depends-on',
-          re: /зависит от|требует|требуют|depends|requires|нуждается|нужен/i,
-        },
-        { relation: 'related', re: /связан|related|относится к|см\.|ссыла/i },
-      ];
       const allowedFor = (relation: string, sourcePrefix: string): string[] | undefined => {
         if (relation === 'implements') {
           return { US: ['FR', 'UC'], UC: ['FR'], FR: ['FR', 'UC'], NFR: ['FR'] }[sourcePrefix];
@@ -605,54 +595,21 @@ export const RULES: RuleDef[] = [
                   beforeId.lastIndexOf('\n'),
                 ) + 1;
               const windowText = beforeId.slice(sentenceStart);
-              // Явный маркер `implements:`/`supersedes:`/`depends-on:`/`related:`
-              // непосредственно перед ID — сильная связь (error); выведенная
-              // из прозы связь — только warn (P1-24.1).
-              const explicit = windowText.match(
-                /\b(implements|supersedes|depends-on|related)\s*:\s*$/i,
-              );
-              let relation = 'related';
-              let bestAt = -1;
-              if (explicit?.[1]) {
-                relation = explicit[1].toLowerCase();
-              } else {
-                for (const { relation: rel, re } of relationPatterns) {
-                  const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
-                  const last = matches[matches.length - 1];
-                  if (last?.index !== undefined && last.index > bestAt) {
-                    bestAt = last.index;
-                    relation = rel;
-                  }
-                }
-                // P2-61: постпозитивный глагол в том же предложении после ID
-                // («US-001 реализует NFR-01» в документе NFR-01) — ближайший к ID
-                // кандидат побеждает препозитивный; после упоминания собственного ID
-                // окно обрезается (глагол там относится уже не к этой ссылке).
-                let sentenceEnd = segment.text.length;
-                for (const sep of ['.', '!', '?', ';', '\n']) {
-                  const pos = segment.text.indexOf(sep, m.index + refId.length);
-                  if (pos !== -1 && pos < sentenceEnd) sentenceEnd = pos;
-                }
-                let afterText = segment.text.slice(m.index + refId.length, sentenceEnd);
-                if (ownBase) {
-                  const ownPos = afterText.indexOf(ownBase);
-                  if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
-                }
-                let afterDist = Number.POSITIVE_INFINITY;
-                let afterRelation: string | undefined;
-                for (const { relation: rel, re } of relationPatterns) {
-                  const found = new RegExp(re.source, 'i').exec(afterText);
-                  if (found?.index !== undefined && found.index < afterDist) {
-                    afterDist = found.index;
-                    afterRelation = rel;
-                  }
-                }
-                const beforeDist =
-                  bestAt >= 0 ? windowText.length - (bestAt + 1) : Number.POSITIVE_INFINITY;
-                if (afterRelation !== undefined && afterDist < beforeDist) {
-                  relation = afterRelation;
-                }
+              // P2-61/F-30.1: общий резолвер связи — явный маркер `implements:` перед ID
+              // (error), иначе ближайший глагол в пределах предложения до или после ID.
+              let sentenceEnd = segment.text.length;
+              for (const sep of ['.', '!', '?', ';', '\n']) {
+                const pos = segment.text.indexOf(sep, m.index + refId.length);
+                if (pos !== -1 && pos < sentenceEnd) sentenceEnd = pos;
               }
+              let afterText = segment.text.slice(m.index + refId.length, sentenceEnd);
+              if (ownBase) {
+                const ownPos = afterText.indexOf(ownBase);
+                if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
+              }
+              const resolved = resolveRelation(windowText, afterText);
+              const relation = resolved.relation;
+              const explicit = resolved.explicit;
               const allowed = allowedFor(relation, ownPrefix);
               if (allowed && targetPrefix && !allowed.includes(targetPrefix)) {
                 out.push(
@@ -697,42 +654,16 @@ export const RULES: RuleDef[] = [
             beforeLine.lastIndexOf(';'),
           ) + 1;
         const windowText = beforeLine.slice(lineSentenceStart);
-        const explicit = windowText.match(/\b(implements|supersedes|depends-on|related)\s*:\s*$/i);
-        let relation = 'related';
-        let bestAt = -1;
-        if (explicit?.[1]) {
-          relation = explicit[1].toLowerCase();
-        } else {
-          for (const { relation: rel, re } of relationPatterns) {
-            const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
-            const last = matches[matches.length - 1];
-            if (last?.index !== undefined && last.index > bestAt) {
-              bestAt = last.index;
-              relation = rel;
-            }
-          }
-          let afterText = lineText.slice(col + ref.id.length);
-          const dotPos = afterText.search(/[.!?;]/);
-          if (dotPos >= 0) afterText = afterText.slice(0, dotPos);
-          if (ownBase) {
-            const ownPos = afterText.indexOf(ownBase);
-            if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
-          }
-          let afterDist = Number.POSITIVE_INFINITY;
-          let afterRelation: string | undefined;
-          for (const { relation: rel, re } of relationPatterns) {
-            const found = new RegExp(re.source, 'i').exec(afterText);
-            if (found?.index !== undefined && found.index < afterDist) {
-              afterDist = found.index;
-              afterRelation = rel;
-            }
-          }
-          const beforeDist =
-            bestAt >= 0 ? windowText.length - (bestAt + 1) : Number.POSITIVE_INFINITY;
-          if (afterRelation !== undefined && afterDist < beforeDist) {
-            relation = afterRelation;
-          }
+        let afterText = lineText.slice(col + ref.id.length);
+        const dotPos = afterText.search(/[.!?;]/);
+        if (dotPos >= 0) afterText = afterText.slice(0, dotPos);
+        if (ownBase) {
+          const ownPos = afterText.indexOf(ownBase);
+          if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
         }
+        const resolved = resolveRelation(windowText, afterText);
+        const relation = resolved.relation;
+        const explicit = resolved.explicit;
         const allowed = allowedFor(relation, ownPrefix);
         if (allowed && targetPrefix && !allowed.includes(targetPrefix)) {
           out.push(
@@ -1677,6 +1608,115 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.1: NFR должен быть измеримым (VOLERE/INCOSE): нормативное предложение
+    // документа типа nfr — с числом+единицей, пороговым сравнением или %; иначе warn.
+    // Чек-лист атрибутов — в docs/INTEGRATION.md (Метрики/NFR).
+    id: 'SA-STR-034',
+    title: 'NFR без измеримого порога (нет числа с единицей, порога или процента)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const isNfr = doc.frontmatter?.type === 'nfr' || /^NFR-/.test(doc.frontmatter?.id ?? '');
+      if (!isNfr) return [];
+      const modalRe = new RegExp(
+        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        'i',
+      );
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = protectEarsDots(segment.text);
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
+          const lead = raw.length - raw.trimStart().length;
+          if (trimmed && modalRe.test(trimmed) && !isMeasurableAcItem(trimmed)) {
+            const foundTrimmed = trimmed;
+            const foundIndex = s.index + lead;
+            countCapped(cap, out, () =>
+              diag(
+                'SA-STR-034',
+                `NFR без измеримого порога: укажите метрику и границу (например «не менее 99,9%») — «${foundTrimmed.slice(0, 60)}»`,
+                locateInSegment(segment, foundIndex, foundTrimmed.length),
+              ),
+            );
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-034', topRange());
+      return out;
+    },
+  },
+  {
+    // F-34.1: реестровые документы (frontmatter `registry: assumption|risk|question|adr|stakeholder|constraint`):
+    // владелец обязателен для вопроса/риска/допущения, просроченный due при незакрытом статусе —
+    // warn, ADR без связей с требованиями — warn. Конвенция полей — docs/INTEGRATION.md.
+    id: 'SA-STR-035',
+    title: 'Реестр: нет владельца / просрочено / ADR без связей с требованиями',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const registry = doc.frontmatter?.registry;
+      if (typeof registry !== 'string' || registry.trim() === '') return [];
+      const kind = registry.trim().toLowerCase();
+      const out: Diagnostic[] = [];
+      const fm = doc.frontmatter ?? {};
+      const owner = fm.owner;
+      if (
+        (kind === 'question' || kind === 'risk' || kind === 'assumption') &&
+        !(typeof owner === 'string' && owner.trim())
+      ) {
+        out.push(
+          diag('SA-STR-035', `Реестр (${kind}): не указан владелец (поле owner)`, topRange()),
+        );
+      }
+      const due = fm.due;
+      if (typeof due === 'string' && due.trim()) {
+        const dueText = due.trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dueText) || Number.isNaN(Date.parse(dueText))) {
+          out.push(
+            diag(
+              'SA-STR-035',
+              `Реестр (${kind}): due должен быть датой ГГГГ-ММ-ДД, получено «${dueText}»`,
+              topRange(),
+            ),
+          );
+        } else {
+          const status = String(fm.status ?? '').toLowerCase();
+          const terminal =
+            /(resolved|closed|accepted|rejected|done|отклон|закрыт|решён|решен)/.test(status);
+          const today = new Date();
+          const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+          if (!terminal && dueText < todayText) {
+            out.push(
+              diag(
+                'SA-STR-035',
+                `Реестр (${kind}): срок due=${dueText} просрочен при незакрытом статусе`,
+                topRange(),
+              ),
+            );
+          }
+        }
+      }
+      if (kind === 'adr') {
+        const hasRelations = Array.isArray(fm.relations) && (fm.relations as unknown[]).length > 0;
+        if (!hasRelations && extractAllReferences(doc).length === 0) {
+          out.push(
+            diag(
+              'SA-STR-035',
+              'Реестр (adr): решение без связи с требованиями (нет ссылок или relations)',
+              topRange(),
+            ),
+          );
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {
@@ -1697,6 +1737,38 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
     return hasHeading(doc, new RegExp(rule.pattern, 'iu'))
       ? []
       : [diag(rule.id, rule.message, topRange(), rule.severity)];
+  }
+  // F-31.5: обязательное frontmatter-поле (реквизит доменного/регуляторного профиля).
+  if (rule.kind === 'required-field') {
+    const value = rule.field ? doc.frontmatter?.[rule.field] : undefined;
+    const present =
+      value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === '');
+    return present
+      ? []
+      : [
+          diag(
+            rule.id,
+            rule.message.replaceAll('{field}', rule.field ?? ''),
+            topRange(),
+            rule.severity,
+          ),
+        ];
+  }
+  // F-31.5: обязательный раздел с непустым содержимым (не только заголовок).
+  if (rule.kind === 'required-section') {
+    const re = new RegExp(rule.pattern, 'iu');
+    const heading = doc.headings.find((h) => re.test(h.text));
+    if (!heading) {
+      return [diag(rule.id, rule.message, topRange(), rule.severity)];
+    }
+    const lines = doc.source.split('\n');
+    const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
+    const toLine = Math.min(
+      next ? next.line - 1 : lines.length,
+      doc.collectionEndLine ?? lines.length,
+    );
+    const body = lines.slice(heading.line, toLine).join('\n').trim();
+    return body ? [] : [diag(rule.id, rule.message, heading.range, rule.severity)];
   }
   const out: Diagnostic[] = [];
   const cap = diagCap(ctx.config);

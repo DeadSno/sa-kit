@@ -39,6 +39,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'CLI agent argument (repeatable; default — semantic.args from config)',
   ],
   ['порог score для exit 1', 'score threshold for exit 1'],
+  [
+    'ролевой профиль (ba|sa|architect|qa|pm), F-32.1',
+    'role profile (ba|sa|architect|qa|pm), F-32.1',
+  ],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',

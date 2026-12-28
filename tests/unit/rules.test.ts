@@ -1548,6 +1548,89 @@ ${body}
   });
 });
 
+describe('F-33.1: SA-STR-034 измеримость NFR', () => {
+  const docNfr = (body: string): string => `---
+id: NFR-900
+type: nfr
+title: T
+status: draft
+---
+
+# T
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run034 = (body: string) =>
+    (
+      runStructural([{ path: 'nfr.md', source: docNfr(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-034');
+
+  it('NFR без порога — warn; с порогом/процентом — чисто; не-NFR не проверяется', () => {
+    expect(run034('Система должна поддерживать работу в пиковые часы.')).toHaveLength(1);
+    expect(run034('Система должна быть доступна не менее 99,9% времени.')).toHaveLength(0);
+    expect(run034('Система должна отвечать в течение 2 секунд.')).toHaveLength(0);
+    const usDoc = docNfr('Система должна поддерживать работу в пиковые часы.')
+      .replace('id: NFR-900', 'id: US-900')
+      .replace('type: nfr', 'type: user-story');
+    const report = runStructural(
+      [{ path: 'us.md', source: usDoc }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect((report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-034')).toEqual(
+      [],
+    );
+  });
+});
+
+describe('F-34.1: SA-STR-035 реестры', () => {
+  const regDoc = (fmExtra: string, body = 'Текст записи.'): string => `---
+id: US-960
+type: prd
+title: Запись реестра
+status: draft
+${fmExtra}---
+
+# Запись
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+
+## Негативный сценарий
+
+Ошибка.
+`;
+  const run035 = (src: string) =>
+    (
+      runStructural([{ path: 'reg.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-035');
+
+  it('нет владельца, просрочка, ADR без связей — warn; корректная запись — чисто', () => {
+    expect(run035(regDoc('registry: assumption\ndue: 2999-01-01\n'))).toHaveLength(1);
+    expect(run035(regDoc('registry: risk\nowner: anna\ndue: 2020-01-01\n'))).toHaveLength(1);
+    expect(run035(regDoc('registry: risk\nowner: anna\ndue: 2999-01-01\n'))).toHaveLength(0);
+    expect(run035(regDoc('registry: adr\nowner: anna\n'))).toHaveLength(1);
+    expect(run035(regDoc('registry: adr\nowner: anna\n', 'Решение связано с FR-01.'))).toHaveLength(
+      0,
+    );
+    expect(run035(regDoc('', 'Обычный документ без реестра.'))).toHaveLength(0);
+  });
+});
+
 describe('P2-69: все AC-разделы, minScore и testability=null', () => {
   const docTwoAc = `---
 id: US-950
@@ -1643,7 +1726,25 @@ describe('F-05: метрики качества', () => {
       testability: 100,
       traceability: null,
       consistency: 100,
+      ambiguityRate: 0,
+      duplicateRate: 0,
     });
+  });
+
+  it('F-37.1: traceability считается при заданном trace-контуре; ambiguity/duplicate rates', () => {
+    const dupDoc = (id: string): string =>
+      `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const docs = [
+      { path: 'a.md', source: dupDoc('US-950') },
+      { path: 'b.md', source: dupDoc('US-951') },
+    ];
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    const withoutTrace = runStructural(docs, cfg);
+    expect(withoutTrace.summary.metrics?.traceability).toBeNull();
+    const withTrace = runStructural(docs, cfg, { traceRequirementIds: ['US-950'] });
+    expect(withTrace.summary.metrics?.traceability).toBe(50);
+    expect(withTrace.summary.metrics?.ambiguityRate).toBe(0);
+    expect(withTrace.summary.metrics?.duplicateRate).toBe(100);
   });
 
   it('P1-25.2: testability — доля измеримых пунктов AC, а не «хоть один»', () => {

@@ -1,8 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
+import { findGraphCycles, type RequirementGraph } from '../graph/index.js';
 import { baseId, ID_TOKEN_REGEX, TC_HEADING_RE } from '../ids/index.js';
-import type { TraceRef, TraceRefStatus, TraceReport } from '../types/index.js';
+import { acSectionRanges } from '../parser/index.js';
+import type { ParsedDocument, TraceRef, TraceRefStatus, TraceReport } from '../types/index.js';
 
 export const CODE_EXTENSIONS = new Set([
   '.ts',
@@ -240,10 +242,25 @@ function detectTestName(line: string, ext: string, state: ScanState): string | u
   return state.currentTest;
 }
 
+/** F-30.5: путь тестового файла (не продакшн-код): tests/__tests__/e2e или *.test/spec, test_*, *_test. */
+export function isTestFilePath(rel: string): boolean {
+  const normalized = rel.replaceAll('\\', '/');
+  return (
+    /(?:^|\/)(?:tests?|__tests__|e2e)(?:\/|$)/i.test(normalized) ||
+    /(?:\.test\.|\.spec\.|_test\.|_spec\.)/i.test(normalized) ||
+    /(?:^|\/)test_[^/]*\.[a-z0-9]+$/i.test(normalized)
+  );
+}
+
+function acOf(token: string): string | undefined {
+  const m = /\.AC(\d+)$/.exec(token);
+  return m?.[1] ? `AC${m[1]}` : undefined;
+}
+
 function scanMdTestDoc(
   rel: string,
   text: string,
-  addRef: (id: string, ref: TraceRef) => void,
+  addRef: (id: string, ref: TraceRef, kind?: 'covers' | 'mention') => void,
 ): void {
   const lines = text.split('\n');
   const tcHeadings: string[] = [];
@@ -271,9 +288,9 @@ function scanMdTestDoc(
   });
   // Markdown без TC-разделов — не тест-кейсы: упоминания ID в прозе покрытием не считаем.
   if (tcHeadings.length === 0) return;
-  for (const p of pending) addRef(p.id, p.ref);
-  // Упоминания в шапке документа относятся к документу, а не к каждому TC сразу.
-  for (const [base, line] of docLevel) addRef(base, { file: rel, line });
+  for (const p of pending) addRef(p.id, p.ref, 'covers');
+  // F-30.5: упоминания в шапке документа — mentions (не покрытие и не по каждому TC).
+  for (const [base, line] of docLevel) addRef(base, { file: rel, line }, 'mention');
 }
 
 export interface CodeRefLocation {
@@ -351,12 +368,15 @@ export async function findCodeReferencesDetailed(
 export async function traceRequirements(opts: TraceOptions): Promise<TraceReport> {
   const wanted = new Set(opts.requirementIds.map(baseId));
   const byId = new Map<string, TraceRef[]>();
+  const mentionsById = new Map<string, TraceRef[]>();
   for (const id of wanted) byId.set(id, []);
 
-  const addRef = (id: string, ref: TraceRef): void => {
-    const list = byId.get(id) ?? [];
-    list.push(ref);
-    byId.set(id, list);
+  const addRef = (id: string, ref: TraceRef, kind: 'covers' | 'mention' = 'covers'): void => {
+    const stamped: TraceRef = { ...ref, kind };
+    const map = kind === 'mention' ? mentionsById : byId;
+    const list = map.get(id) ?? [];
+    list.push(stamped);
+    map.set(id, list);
   };
 
   const files = await fg('**/*', {
@@ -395,15 +415,22 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
       const state: ScanState = { pendingAnnotation: false };
       const lines = text.split('\n');
       const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      const testFile = isTestFilePath(rel);
       lines.forEach((line, i) => {
         const testName = detectTestName(line, ext, state);
+        // F-30.5: тест-контекст — обнаруженное имя теста или тестовый файл; вне его
+        // упоминание ID (комментарий/продакшн-код) — mention, а не покрытие.
+        const kind: 'covers' | 'mention' =
+          testName !== undefined || testFile ? 'covers' : 'mention';
         re.lastIndex = 0;
         for (const m of line.matchAll(re)) {
           // TC-токены — идентификаторы тест-кейсов, а не требований: не попадают в orphans.
           if (baseId(m[0]).startsWith('TC-')) continue;
           const ref: TraceRef = { file: rel, line: i + 1 };
           if (testName) ref.testName = testName;
-          addRef(baseId(m[0]), ref);
+          const ac = acOf(m[0]);
+          if (ac) ref.ac = ac;
+          addRef(baseId(m[0]), ref, kind);
         }
       });
     } catch {
@@ -437,21 +464,30 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     for (const tc of parseJUnitXml(xml)) {
       tokenRe.lastIndex = 0;
       for (const m of tc.text.matchAll(tokenRe)) {
-        addRef(baseId(m[0]), {
-          file: refFile,
-          line: tc.line,
-          testName: tc.testName,
-          status: tc.status,
-        });
+        const ac = acOf(m[0]);
+        addRef(
+          baseId(m[0]),
+          {
+            file: refFile,
+            line: tc.line,
+            testName: tc.testName,
+            status: tc.status,
+            ...(ac ? { ac } : {}),
+          },
+          'covers',
+        );
       }
     }
   }
 
-  const requirements = [...wanted].sort().map((id) => ({ id, refs: byId.get(id) ?? [] }));
-  const orphans = [...byId.entries()]
-    .filter(([id]) => !wanted.has(id))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, refs]) => ({ id, refs }));
+  const requirements = [...wanted]
+    .sort()
+    .map((id) => ({ id, refs: byId.get(id) ?? [], mentions: mentionsById.get(id) ?? [] }));
+  const orphanIds = new Set([...byId.keys(), ...mentionsById.keys()]);
+  const orphans = [...orphanIds]
+    .filter((id) => !wanted.has(id))
+    .sort((a, b) => a.localeCompare(b))
+    .map((id) => ({ id, refs: byId.get(id) ?? [], mentions: mentionsById.get(id) ?? [] }));
   // P2-54 политика: skipped-junit тест не запускался и покрытием не считается;
   // failed/error запускались (покрытие есть, зелёным не считается); ссылки из кода —
   // существование теста. passed — junit passed или ссылка из кода/md.
@@ -487,5 +523,40 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     coverage,
     tests,
     ...(skippedLarge.length > 0 ? { skippedLarge } : {}),
+  };
+}
+
+export interface TraceGaps {
+  uncovered: string[];
+  acWithoutTc: string[];
+  orphanTests: string[];
+  cycles: string[][];
+}
+
+/** F-30.3: пробелы покрытия из trace-отчёта и документов (CLI `trace --gaps`, MCP `sa_trace_gaps`). */
+export function computeTraceGaps(
+  report: TraceReport,
+  docs: ParsedDocument[],
+  graph?: RequirementGraph,
+): TraceGaps {
+  const isCovering = (ref: TraceRef): boolean => ref.status !== 'skipped';
+  const coveredIds = new Set(
+    report.requirements.filter((r) => r.refs.some(isCovering)).map((r) => r.id),
+  );
+  const acWithoutTc: string[] = [];
+  for (const doc of docs) {
+    const fmId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
+    if (!fmId || coveredIds.has(fmId)) continue;
+    const lines = doc.source.split('\n');
+    const hasAcItems = acSectionRanges(doc).some((range) =>
+      lines.slice(range.fromLine - 1, range.toLine).some((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l)),
+    );
+    if (hasAcItems) acWithoutTc.push(fmId);
+  }
+  return {
+    uncovered: report.requirements.filter((r) => !r.refs.some(isCovering)).map((r) => r.id),
+    acWithoutTc: [...new Set(acWithoutTc)].sort(),
+    orphanTests: report.orphans.filter((o) => o.refs.length > 0).map((o) => o.id),
+    cycles: graph ? findGraphCycles(graph, ['supersedes', 'depends-on', 'refines']) : [],
   };
 }

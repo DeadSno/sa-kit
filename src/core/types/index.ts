@@ -88,8 +88,10 @@ export interface FileReport {
  * clarity — 100 минус 2 балла за каждое слово-туман (SA-STR-006), среднее по документам;
  * testability — доля измеримых пунктов AC среди всех пунктов AC (тот же предикат,
  * что SA-STR-021: число с единицей, пороговое сравнение или HTTP-код);
- * traceability — покрытие тестами из tracer (в lint-отчёте null, заполняется в trace);
- * consistency — доля документов без ошибок.
+ * traceability — доля объявленных ID, покрытых тестами из tracer (F-37.1: считается,
+ *   когда trace-контур задан, иначе null);
+ * consistency — доля документов без ошибок;
+ * ambiguityRate/duplicateRate — доли документов с SA-STR-006/025 (F-37.1).
  */
 export interface QualityMetrics {
   completeness: number;
@@ -98,6 +100,10 @@ export interface QualityMetrics {
   testability: number | null;
   traceability: number | null;
   consistency: number;
+  /** F-37.1: доля документов с хотя бы одной диагностикой SA-STR-006, %. */
+  ambiguityRate: number;
+  /** F-37.1: доля документов с хотя бы одной диагностикой SA-STR-025, %. */
+  duplicateRate: number;
 }
 
 /** P2-69.3: структурированное уведомление уровня прогона (аддитивно к строковому notice). */
@@ -163,11 +169,18 @@ export interface TraceRef {
   testName?: string;
   /** Статус по JUnit XML (только для ссылок из junitFiles). */
   status?: TraceRefStatus;
+  /**
+   * F-30.5: `covers` — тест/тест-контекст (покрытие); `mention` — упоминание вне
+   * тест-контекста (комментарий/продакшн-код/шапка тест-документа): не покрытие.
+   */
+  kind?: 'covers' | 'mention';
+  /** F-30.5: суффикс критерия приёмки из токена (`.AC2` → `AC2`), если был. */
+  ac?: string;
 }
 
 export interface TraceReport {
-  requirements: { id: string; refs: TraceRef[] }[];
-  orphans: { id: string; refs: TraceRef[] }[];
+  requirements: { id: string; refs: TraceRef[]; mentions: TraceRef[] }[];
+  orphans: { id: string; refs: TraceRef[]; mentions: TraceRef[] }[];
   coverage: {
     /** Есть ссылка, кроме junit-skipped (тест не запускался — не покрытие). */
     covered: number;

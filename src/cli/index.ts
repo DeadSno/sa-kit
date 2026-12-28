@@ -7,6 +7,7 @@ import { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
 import {
   applyBaseline,
+  applyRoleProfile,
   applySaKitPreset,
   applySemanticReplacements,
   applySuggestionRangeFixes,
@@ -17,6 +18,7 @@ import {
   buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
+  computeTraceGaps,
   createAgentProvider,
   createAnthropicProvider,
   createBaseline,
@@ -34,6 +36,7 @@ import {
   formatReqif,
   type GraphFormat,
   generateTests,
+  graphImpact,
   type ImportFile,
   type IncrementalState,
   importDoorstop,
@@ -351,6 +354,7 @@ program
     (v: string, prev: string[] | undefined) => [...(prev ?? []), v],
   )
   .option('--fail-under <n>', 'порог score для exit 1', parseFailUnder)
+  .option('--role <role>', 'ролевой профиль (ba|sa|architect|qa|pm), F-32.1')
   .option('--no-cache', 'не использовать кэш семантики')
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
   .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
@@ -384,6 +388,10 @@ program
       let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
       for (const preset of (opts.preset as string[]) ?? [])
         config = applySaKitPreset(config, preset);
+      // F-32.1: ролевой профиль поверх пресетов; явный --fail-under сильнее профиля.
+      if (typeof opts.role === 'string' && opts.role) {
+        config = applyRoleProfile(config, opts.role);
+      }
       if (opts.collections) config.collections.enabled = true;
       if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;
       const files = collectFiles(paths, config, cwd, { warnUnmatched: true });
@@ -923,6 +931,9 @@ program
     parseFailUnder,
   )
   .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
+  .option('--gaps', 'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)')
+  .option('--impact <ID>', 'транзитивный impact изменения узла графа (F-30.3)')
+  .option('--matrix', 'матрица требование×тест (F-30.3)')
   .option(
     '--junit <path>',
     'JUnit XML отчёт реального прогона тестов (повторяемая)',
@@ -962,8 +973,59 @@ program
         junitFiles: ((opts.junit as string[]) ?? []).map((p) => resolve(cwd, p)),
       });
       const coverageThreshold = opts.failUnderCoverage as number | undefined;
+      // F-30.3: gaps/impact/matrix поверх типизированного графа и trace-отчёта.
+      const wantGaps = opts.gaps === true;
+      const wantMatrix = opts.matrix === true;
+      const impactId =
+        typeof opts.impact === 'string' && opts.impact ? (opts.impact as string) : undefined;
+      let gaps:
+        | {
+            uncovered: string[];
+            acWithoutTc: string[];
+            orphanTests: string[];
+            cycles: string[][];
+          }
+        | undefined;
+      let impact: { id: string; distance: number }[] | undefined;
+      let matrix: { tests: string[]; rows: { id: string; coveredBy: string[] }[] } | undefined;
+      if (wantGaps || wantMatrix || impactId !== undefined) {
+        const graphDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
+        const graph = buildRequirementGraph(graphDocs);
+        if (impactId !== undefined) {
+          if (!graph.nodes.some((n) => n.id === baseId(impactId))) {
+            fail(`Неизвестный узел графа для --impact: ${impactId}`);
+            return;
+          }
+          impact = graphImpact(graph, impactId);
+        }
+        if (wantGaps) {
+          gaps = computeTraceGaps(report, graphDocs, graph);
+        }
+        if (wantMatrix) {
+          matrix = {
+            tests: report.tests.map((t) => t.name),
+            rows: report.requirements.map((r) => ({
+              id: r.id,
+              coveredBy: report.tests
+                .filter((t) => t.requirements.includes(r.id))
+                .map((t) => t.name),
+            })),
+          };
+        }
+      }
       if (opts.format === 'json') {
-        cliLog(JSON.stringify(report, null, 2));
+        cliLog(
+          JSON.stringify(
+            {
+              ...report,
+              ...(gaps ? { gaps } : {}),
+              ...(impact ? { impact } : {}),
+              ...(matrix ? { matrix } : {}),
+            },
+            null,
+            2,
+          ),
+        );
       } else {
         cliLog(
           `Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total}), пройдено: ${report.coverage.passed}/${report.coverage.total}`,
@@ -973,15 +1035,47 @@ program
           `${x.file}:${x.line}${x.status ? ` [${x.status}]` : ''}`;
         for (const r of report.requirements) {
           const refs = r.refs.map(refLabel).join(', ');
-          cliLog(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}`);
+          // F-30.5: упоминания вне тест-контекста показываем отдельно от покрытия.
+          const mentions =
+            r.mentions.length > 0 ? ` (упоминания: ${r.mentions.map(refLabel).join(', ')})` : '';
+          cliLog(`${r.id}: ${refs || '— НЕ ПОКРЫТО —'}${mentions}`);
         }
         for (const o of report.orphans) {
-          cliLog(`ORPHAN ${o.id}: ${o.refs.map(refLabel).join(', ')}`);
+          const refs = o.refs.map(refLabel).join(', ');
+          const mentions =
+            o.mentions.length > 0 ? ` (упоминания: ${o.mentions.map(refLabel).join(', ')})` : '';
+          cliLog(`ORPHAN ${o.id}: ${refs || '— только упоминания —'}${mentions}`);
         }
         if (report.tests.length > 0) {
           cliLog('Тесты:');
           for (const t of report.tests) {
             cliLog(`  ${t.name}: ${t.requirements.join(', ')}`);
+          }
+        }
+        if (gaps) {
+          cliLog('Пробелы покрытия:');
+          cliLog(`  Без покрытия: ${gaps.uncovered.join(', ') || '—'}`);
+          cliLog(`  AC без TC: ${gaps.acWithoutTc.join(', ') || '—'}`);
+          cliLog(`  Orphan-тесты: ${gaps.orphanTests.join(', ') || '—'}`);
+          cliLog(
+            `  Циклы связей: ${gaps.cycles.length > 0 ? gaps.cycles.map((c) => c.join(' → ')).join('; ') : '—'}`,
+          );
+        }
+        if (impact) {
+          cliLog(`Impact ${impactId}:`);
+          for (const hit of impact) cliLog(`  ${hit.id} (расстояние ${hit.distance})`);
+          if (impact.length === 0) cliLog('  —');
+        }
+        if (matrix) {
+          cliLog('Матрица требование×тест:');
+          matrix.tests.forEach((name, idx) => {
+            cliLog(`  T${idx + 1}: ${name}`);
+          });
+          for (const row of matrix.rows) {
+            const cells = matrix.tests
+              .map((name) => (row.coveredBy.includes(name) ? '●' : '·'))
+              .join(' ');
+            cliLog(`  ${row.id}: ${cells}`);
           }
         }
         // P2-58: файлы за лимитом размера не участвовали в покрытии — озвучиваем.

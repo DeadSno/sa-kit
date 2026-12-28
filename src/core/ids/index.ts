@@ -69,6 +69,71 @@ export function baseId(id: string): string {
   return id.split('.')[0] ?? id;
 }
 
+/** F-30.1: словарь глаголов связей (единый для SA-STR-010 и графа). */
+export type RelationType =
+  | 'implements'
+  | 'supersedes'
+  | 'depends-on'
+  | 'related'
+  | 'covers'
+  | 'verifies'
+  | 'derives'
+  | 'conflicts-with'
+  | 'refines'
+  | 'references';
+
+export const RELATION_PATTERNS: { relation: RelationType; re: RegExp }[] = [
+  {
+    relation: 'implements',
+    re: /реализует|реализуют|реализуя|реализовать|implement|покрывает|покрывают|covers?/i,
+  },
+  { relation: 'supersedes', re: /заменяет|заменяют|заменить|supersed|вместо/i },
+  {
+    relation: 'depends-on',
+    re: /зависит от|требует|требуют|depends|requires|нуждается|нужен/i,
+  },
+  { relation: 'related', re: /связан|related|относится к|см\.|ссыла/i },
+];
+
+/**
+ * F-30.1: тип связи по окнам прозы вокруг упоминания ID (окно до ID в пределах
+ * предложения + окно после). Явный маркер `implements:` и т.п. в конце окна до ID —
+ * сильная связь; иначе побеждает ближайший глагол (пре- или постпозитивный).
+ */
+export function resolveRelation(
+  windowText: string,
+  afterText: string,
+): { relation: RelationType; explicit: boolean; matched: boolean } {
+  const explicit = windowText.match(/\b(implements|supersedes|depends-on|related)\s*:\s*$/i);
+  if (explicit?.[1]) {
+    return { relation: explicit[1].toLowerCase() as RelationType, explicit: true, matched: true };
+  }
+  let relation: RelationType = 'related';
+  let bestAt = -1;
+  for (const { relation: rel, re } of RELATION_PATTERNS) {
+    const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
+    const last = matches[matches.length - 1];
+    if (last?.index !== undefined && last.index > bestAt) {
+      bestAt = last.index;
+      relation = rel;
+    }
+  }
+  let afterDist = Number.POSITIVE_INFINITY;
+  let afterRelation: RelationType | undefined;
+  for (const { relation: rel, re } of RELATION_PATTERNS) {
+    const found = new RegExp(re.source, 'i').exec(afterText);
+    if (found?.index !== undefined && found.index < afterDist) {
+      afterDist = found.index;
+      afterRelation = rel;
+    }
+  }
+  const beforeDist = bestAt >= 0 ? windowText.length - (bestAt + 1) : Number.POSITIVE_INFINITY;
+  if (afterRelation !== undefined && afterDist < beforeDist) {
+    relation = afterRelation;
+  }
+  return { relation, explicit: false, matched: bestAt >= 0 || afterRelation !== undefined };
+}
+
 export function extractReferences(doc: ParsedDocument): IdReference[] {
   const refs: IdReference[] = [];
   for (const segment of doc.segments) {

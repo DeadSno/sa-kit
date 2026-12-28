@@ -5,9 +5,12 @@ import {
   applyBaseline,
   atomicWriteTextFileSync,
   BATCH_FINDINGS_JSON_SCHEMA,
+  baseId,
+  buildRequirementGraph,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
   buildWorkspaceIndex,
+  computeTraceGaps,
   configToJsonSchema,
   createBaseline,
   diagnosticsFromFindings,
@@ -15,6 +18,7 @@ import {
   FINDINGS_JSON_SCHEMA,
   fetchJsonGuarded,
   formatJira,
+  graphImpact,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -445,6 +449,41 @@ export async function callTool(
       // P2-58: пропущенные по размеру — и документы требований (512 КБ), и код/тесты (1 МБ).
       const skippedLarge = [...(trace.skippedLarge ?? []), ...ctx.lastSkippedLarge];
       return skippedLarge.length > 0 ? { ...trace, skippedLarge } : trace;
+    }
+    case 'sa_trace_impact': {
+      // F-30.3: транзитивный impact узла графа требований.
+      const targetId = typeof args.id === 'string' ? args.id : '';
+      if (!targetId) throw new Error('sa_trace_impact требует id');
+      const docs = docsOfInputs(workspaceFor(root).listInputs(), config);
+      const graph = buildRequirementGraph(docs);
+      if (!graph.nodes.some((n) => n.id === baseId(targetId))) {
+        throw new Error(`Неизвестный узел графа для sa_trace_impact: ${targetId}`);
+      }
+      return { id: baseId(targetId), impact: graphImpact(graph, targetId) };
+    }
+    case 'sa_trace_gaps': {
+      // F-30.3: пробелы покрытия (без тестов / AC без TC / orphan-тесты / циклы).
+      const codeRoot = typeof args.root === 'string' ? resolveConfined(root, args.root) : root;
+      const ctx = workspaceFor(root);
+      const mdInputs = ctx.listInputs();
+      const docs = docsOfInputs(mdInputs, config);
+      const ids = [...buildWorkspaceIndex(docs).keys()];
+      const includeDocs = args.includeDocs === true;
+      const junitFiles = Array.isArray(args.junitFiles)
+        ? args.junitFiles
+            .filter((p): p is string => typeof p === 'string')
+            .map((p) => resolveConfined(root, p))
+        : undefined;
+      const trace = await traceRequirements({
+        rootDir: codeRoot,
+        requirementIds: ids,
+        exclude: config.exclude,
+        includeDocs,
+        excludeDocs: includeDocs ? config.include : undefined,
+        junitFiles,
+      });
+      const graph = buildRequirementGraph(docs);
+      return { gaps: computeTraceGaps(trace, docs, graph), coverage: trace.coverage };
     }
     case 'sa_plan_fixes': {
       const doc = resolveDoc(root, args);

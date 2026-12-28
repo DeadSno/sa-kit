@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,6 +65,8 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'sa_semantic_submit_batch',
         'sa_list_rules',
         'sa_trace_requirements',
+        'sa_trace_impact',
+        'sa_trace_gaps',
         'sa_init_template',
       ]),
     );
@@ -622,6 +624,48 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         files: { diagnostics: { ruleId: string }[] }[];
       };
       expect(second.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-006');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-30.3: sa_trace_impact и sa_trace_gaps по локальному воркспейсу', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-tools-'));
+    try {
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['spec/**/*.md'] }),
+        'utf8',
+      );
+      mkdirSync(join(root, 'spec'), { recursive: true });
+      mkdirSync(join(root, 'tests'), { recursive: true });
+      const doc = (id: string, type: string, body: string): string =>
+        `---\nid: ${id}\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+      writeFileSync(
+        join(root, 'spec', 'us.md'),
+        doc('US-001', 'user-story', 'Реализует FR-01.'),
+        'utf8',
+      );
+      writeFileSync(join(root, 'spec', 'fr.md'), doc('FR-01', 'prd', 'Текст.'), 'utf8');
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// US-001\n');
+
+      const impact = (await callTool('sa_trace_impact', { id: 'FR-01' }, root)) as {
+        id: string;
+        impact: { id: string; distance: number }[];
+      };
+      expect(impact.id).toBe('FR-01');
+      expect(impact.impact).toEqual([{ id: 'US-001', distance: 1 }]);
+      await expect(callTool('sa_trace_impact', { id: 'XX-999' }, root)).rejects.toThrow(
+        /Неизвестный узел/,
+      );
+
+      const gapsRes = (await callTool('sa_trace_gaps', {}, root)) as {
+        gaps: { uncovered: string[]; acWithoutTc: string[] };
+        coverage: { covered: number; total: number };
+      };
+      expect(gapsRes.coverage).toMatchObject({ covered: 1, total: 2 });
+      expect(gapsRes.gaps.uncovered).toEqual(['FR-01']);
+      expect(gapsRes.gaps.acWithoutTc).toEqual(['FR-01']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

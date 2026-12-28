@@ -247,6 +247,20 @@
 
 Проверено: typecheck, build, unit/integration suite, corpus-eval, физические cli/lsp/action/semantic/mcp-http PASS (подробности — в коммите 4a22b6a и последующих).
 
+### Проход 2026-12-28 (33): F-30 (граф/mentions), F-31.5, F-32.1, F-33.1, F-34.1, F-36 (ядро), F-37.1
+
+- **F-37.1 (частично)**: `traceability` считается из trace-контура (`lint --with-trace`), метрики `ambiguityRate`/`duplicateRate`, определения всех метрик в `docs/INTEGRATION.md`.
+- **F-30.5 (частично)**: трейсер разделяет `covers` и `mentions` (комментарии/нетестовый код — mentions, не покрытие), `TraceRef.ac` сохраняет `.ACn`; CLI показывает упоминания отдельно.
+- **F-30.1 (частично)**: типизированный граф — `kind` узлов, `relation`+`source` рёбер (frontmatter `relations`/`supersedes`, inline-проза, explicit-маркеры), общий `resolveRelation` в ids для SA-STR-010 и графа.
+- **F-30.2/F-30.3 (частично)**: `graphImpact` (транзитивный по слоям) и `findGraphCycles` в ядре; CLI `trace --gaps/--impact/--matrix`; MCP `sa_trace_impact`/`sa_trace_gaps` поверх общего `computeTraceGaps`.
+- **F-32.1 (частично)**: `lint --role ba|sa|architect|qa|pm` — ролевые профили severity (`applyRoleProfile`), PM поднимает failUnder до ≥85.
+- **F-33.1 (частично)**: новое правило SA-STR-034 — NFR без измеримого порога warn; чек-лист атрибутов качества в INTEGRATION; +2 корпусных кейса (455; TP=301).
+- **F-34.1 (частично)**: реестры по конвенции frontmatter `registry` + правило SA-STR-035 (owner/due/ADR-связи); +2 корпусных кейса.
+- **F-31.5 (частично)**: кастомные правила видов `required-field` и `required-section` (валидация манифеста, JSON-схема перегенерирована, kinds в docs/PACKS.md).
+- **F-36.1/F-36.2 (частично)**: ядро `src/core/draft` — промпты черновиков с одноразовыми разделителями, валидация evidenceQuote-подстрокой источника (поля статуса отбрасываются), детерминированные Gherkin-TC из AC.
+
+Проверено: typecheck/lint/build, unit/integration suite, corpus-eval gate 100% (production TP=301), физические cli/lsp/mcp-http/rootdir PASS, temp-прогоны CLI trace/MCP SDK по новым поверхностям.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -1,4 +1,10 @@
-import { buildRequirementGraph, formatGraph, parseDocument } from '../../src/core/index.js';
+import {
+  buildRequirementGraph,
+  findGraphCycles,
+  formatGraph,
+  graphImpact,
+  parseDocument,
+} from '../../src/core/index.js';
 
 const wrap = (id: string, type: string, body: string): string => `---
 id: ${id}
@@ -31,9 +37,43 @@ describe('requirement graph (F-11)', () => {
     const graph = buildRequirementGraph(docs);
     expect(graph.nodes.map((n) => n.id)).toEqual(['FR-01', 'NFR-01', 'US-001']);
     expect(graph.edges).toEqual([
-      { from: 'FR-01', to: 'NFR-01' },
-      { from: 'US-001', to: 'FR-01' },
+      { from: 'FR-01', to: 'NFR-01', relation: 'depends-on', source: 'inline' },
+      { from: 'US-001', to: 'FR-01', relation: 'implements', source: 'inline' },
     ]);
+    expect(graph.nodes.find((n) => n.id === 'US-001')?.kind).toBe('user-story');
+    expect(graph.nodes.find((n) => n.id === 'FR-01')?.kind).toBe('functional-requirement');
+  });
+
+  it('F-30.1: frontmatter relations/supersedes и явный маркер дают типизированные рёбра', () => {
+    const relDocs = [
+      parseDocument(
+        'us.md',
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nrelations:\n  - relation: depends-on\n    target: FR-01\n    mandatory: true\n  - implements:FR-02\nsupersedes: FR-03\n---\n\n# T\n\nТекст без ссылок.\n',
+      ),
+      parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
+      parseDocument('fr2.md', wrap('FR-02', 'prd', 'Текст.')),
+      parseDocument('fr3.md', wrap('FR-03', 'prd', 'Текст.')),
+    ];
+    const graph = buildRequirementGraph(relDocs);
+    expect(graph.edges).toContainEqual({
+      from: 'US-001',
+      to: 'FR-01',
+      relation: 'depends-on',
+      source: 'frontmatter',
+      mandatory: true,
+    });
+    expect(graph.edges).toContainEqual({
+      from: 'US-001',
+      to: 'FR-02',
+      relation: 'implements',
+      source: 'frontmatter',
+    });
+    expect(graph.edges).toContainEqual({
+      from: 'US-001',
+      to: 'FR-03',
+      relation: 'supersedes',
+      source: 'frontmatter',
+    });
   });
 
   it('P2-63: inline-code ссылка даёт ребро графа', () => {
@@ -41,7 +81,25 @@ describe('requirement graph (F-11)', () => {
       parseDocument('us.md', wrap('US-001', 'user-story', 'Реализует `FR-01`.')),
       parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
     ];
-    expect(buildRequirementGraph(inlineDocs).edges).toEqual([{ from: 'US-001', to: 'FR-01' }]);
+    expect(buildRequirementGraph(inlineDocs).edges).toEqual([
+      { from: 'US-001', to: 'FR-01', relation: 'implements', source: 'inline' },
+    ]);
+  });
+
+  it('F-30.3: graphImpact транзитивен по слоям; findGraphCycles находит цикл supersedes', () => {
+    const cyclic = [
+      parseDocument('a.md', wrap('FR-01', 'prd', 'Заменяет FR-02.')),
+      parseDocument('b.md', wrap('FR-02', 'prd', 'Заменяет FR-01.')),
+      parseDocument('us.md', wrap('US-001', 'user-story', 'Реализует FR-01.')),
+    ];
+    const graph = buildRequirementGraph(cyclic);
+    expect(graphImpact(graph, 'FR-01')).toEqual([
+      { id: 'FR-02', distance: 1 },
+      { id: 'US-001', distance: 1 },
+    ]);
+    expect(graphImpact(graph, 'US-001')).toEqual([]);
+    const cycles = findGraphCycles(graph, ['supersedes']);
+    expect(cycles.some((c) => c.join(' ') === 'FR-01 FR-02 FR-01')).toBe(true);
   });
 
   it('форматы mermaid/dot/json', () => {

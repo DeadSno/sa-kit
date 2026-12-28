@@ -1,5 +1,10 @@
 import type { SaKitConfig } from '../config/index.js';
-import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
+import {
+  baseId,
+  buildWorkspaceIndex,
+  collectDeclaredIds,
+  type WorkspaceIndex,
+} from '../ids/index.js';
 import { acSectionRanges, docsOfInputs } from '../parser/index.js';
 import { indexDocCount, isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
@@ -31,6 +36,7 @@ function sortDiagnostics(diags: Diagnostic[]): Diagnostic[] {
 export function computeQualityMetrics(
   docs: ParsedDocument[],
   fileReports: FileReport[],
+  opts: { traceRequirementIds?: Iterable<string> } = {},
 ): QualityMetrics {
   const byPath = new Map(fileReports.map((f) => [f.path, f] as const));
   let completenessSum = 0;
@@ -40,6 +46,8 @@ export function computeQualityMetrics(
   let acMeasurable = 0;
   let acTotal = 0;
   let consistentCount = 0;
+  let ambiguousCount = 0;
+  let duplicateCount = 0;
   for (const doc of docs) {
     const fm = doc.frontmatter;
     const filled = ['id', 'type', 'title', 'status'].filter((k) => Boolean(fm?.[k])).length;
@@ -47,6 +55,8 @@ export function computeQualityMetrics(
     const report = byPath.get(doc.path);
     const diags = report?.diagnostics ?? [];
     const vague = diags.filter((d) => d.ruleId === 'SA-STR-006').length;
+    if (vague > 0) ambiguousCount++;
+    if (diags.some((d) => d.ruleId === 'SA-STR-025')) duplicateCount++;
     claritySum += Math.max(0, 100 - vague * 2);
     if (!diags.some((d) => d.severity === 'error')) consistentCount++;
     // P2-69.2: пункты считаются по всем AC-разделам документа.
@@ -62,13 +72,27 @@ export function computeQualityMetrics(
   }
   const n = Math.max(1, docs.length);
   const pct = (v: number): number => Math.round(v);
+  // F-37.1: traceability считается из trace-контура, когда он задан (lint --with-trace,
+  // MCP sa_trace_*-контур): доля объявленных ID требований, покрытых тестами.
+  let traceability: number | null = null;
+  if (opts.traceRequirementIds !== undefined) {
+    const covered = new Set([...opts.traceRequirementIds].map((id) => baseId(id)));
+    const declared = new Set<string>();
+    for (const doc of docs) {
+      for (const id of collectDeclaredIds(doc)) declared.add(baseId(id));
+    }
+    const hit = [...declared].filter((id) => covered.has(id)).length;
+    traceability = declared.size === 0 ? null : pct((hit / declared.size) * 100);
+  }
   return {
     completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
     clarity: docs.length === 0 ? 100 : pct(claritySum / n),
     // P2-69.2: нет AC-пунктов — null (как traceability), а не ложные 0%.
     testability: acTotal === 0 ? null : pct((acMeasurable / acTotal) * 100),
-    traceability: null,
+    traceability,
     consistency: pct((consistentCount / n) * 100),
+    ambiguityRate: docs.length === 0 ? 0 : pct((ambiguousCount / n) * 100),
+    duplicateRate: docs.length === 0 ? 0 : pct((duplicateCount / n) * 100),
   };
 }
 
@@ -173,7 +197,9 @@ export function runStructural(
       diagnostics,
     };
   });
-  const metrics = computeQualityMetrics(docs, fileReports);
+  const metrics = computeQualityMetrics(docs, fileReports, {
+    traceRequirementIds: opts.traceRequirementIds,
+  });
   const { exitCode, ...summary } = summarize(fileReports, config, metrics);
   // Отключение проверки дубликатов по лимиту озвучиваем явно (P1-27.4), а не молча.
   // P2-49: лимит считается по документам в индексе (виртуальные — отдельно), не по уникальным ID.
