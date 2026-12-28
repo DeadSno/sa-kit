@@ -2027,6 +2027,41 @@ describe('F-33.3: SA-STR-051 аспекты сценариев (opt-in)', () => 
   });
 });
 
+describe('F-33.3: SA-STR-054 обязательные позитивная/негативная ветки (opt-in)', () => {
+  const doc = (body: string, type = 'user-story', id = 'US-908'): string =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nКак пользователь, я хочу оплачивать, чтобы был результат.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+  const run054 = (src: string, enabled = true) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.requirements.requireScenarioBranches = enabled;
+    return (
+      runStructural([{ path: 'us.md', source: src }], config).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-054');
+  };
+  it('off по умолчанию; без явных веток перечисляет обе; с обеими ветками — чисто; не-US/UC не проверяется', () => {
+    const bare = doc('Обычный текст: ошибка ввода не описана отдельно.');
+    expect(run054(bare, false)).toHaveLength(0);
+    const flagged = run054(bare);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.message).toContain('позитивной ветки');
+    expect(flagged[0]?.message).toContain('негативной ветки');
+    const both = doc(
+      '## Основной сценарий\n\nПокупатель оплачивает, заказ оплачен.\n\n## Негативный сценарий\n\nОшибка оплаты: платёж отклоняется.',
+    );
+    expect(run054(both)).toHaveLength(0);
+    const onlyNegative = doc(
+      '## Негативный сценарий\n\nОшибка оплаты: платёж отклоняется.',
+      'use-case',
+      'UC-908',
+    );
+    const negOnly = run054(onlyNegative);
+    expect(negOnly).toHaveLength(1);
+    expect(negOnly[0]?.message).toContain('позитивной ветки');
+    expect(negOnly[0]?.message).not.toContain('негативной ветки —');
+    const fr = doc('Обычный текст без веток.', 'prd', 'FR-908');
+    expect(run054(fr)).toHaveLength(0);
+  });
+});
+
 describe('F-34.2: SA-STR-053 UML classDiagram', () => {
   const doc = (body = ''): string =>
     `---\nid: FR-908\ntype: prd\ntitle: Модель классов\nstatus: draft\n---\n\n# Модель классов\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
@@ -2112,6 +2147,42 @@ describe('F-34.2: SA-STR-052 UML sequenceDiagram', () => {
     );
     expect(diags.some((d) => d.message.includes('незакрытый блок'))).toBe(true);
   });
+
+  it('F-34.2 (остаток): жизненный цикл — deactivate без activate, сообщение после destroy, незакрытая активация', () => {
+    const ok = run052(
+      seq([
+        '  participant Buyer',
+        '  participant Shop',
+        '  Buyer->>+Shop: запрос',
+        '  Shop-->>Buyer: ответ',
+        '  Buyer->>-Shop: завершено',
+        '  activate Buyer',
+        '  Buyer->>Shop: ещё раз',
+        '  deactivate Buyer',
+      ]),
+    );
+    expect(ok).toHaveLength(0);
+    const bad = run052(
+      seq([
+        '  participant Buyer',
+        '  participant Shop',
+        '  deactivate Shop',
+        '  Buyer->>Shop: запрос',
+        '  destroy Shop',
+        '  destroy Shop',
+        '  Buyer->>Shop: после destroy',
+        '  activate Buyer',
+      ]),
+    );
+    expect(bad.some((d) => d.message.includes('без предшествующего activate'))).toBe(true);
+    expect(bad.some((d) => d.message.includes('сообщение уничтоженному участнику «Shop»'))).toBe(
+      true,
+    );
+    expect(bad.some((d) => d.message.includes('повторный destroy'))).toBe(true);
+    expect(bad.some((d) => d.message.includes('активация участника «Buyer» не закрыта'))).toBe(
+      true,
+    );
+  });
 });
 
 describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
@@ -2157,6 +2228,40 @@ describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
     expect(diags.some((d) => d.message.includes('узел «GHOST» в потоке не объявлен'))).toBe(true);
     expect(diags.some((d) => d.message.includes('узел «Orders» изолирован'))).toBe(true);
     expect(run049(dfd([]))[0]?.message).toContain('нет узлов');
+  });
+
+  it('F-34.2 (остаток): поток в сам себя и дублирующийся поток — warn; разные подписи — чисто', () => {
+    const self = run049(
+      dfd([
+        'EXTERNAL Customer',
+        'PROCESS 1.0 Обработка',
+        'Customer -> 1.0 : заказ',
+        '1.0 -> 1.0 : повтор',
+      ]),
+    );
+    expect(self.some((d) => d.message.includes('в сам себя'))).toBe(true);
+    const dup = run049(
+      dfd([
+        'EXTERNAL Customer',
+        'PROCESS 1.0 Обработка',
+        'STORE Orders',
+        'Customer -> 1.0 : заказ',
+        'Customer -> 1.0 : заказ',
+        '1.0 -> STORE Orders : запись',
+      ]),
+    );
+    expect(dup.some((d) => d.message.includes('дублирующийся поток'))).toBe(true);
+    const distinct = run049(
+      dfd([
+        'EXTERNAL Customer',
+        'PROCESS 1.0 Обработка',
+        'STORE Orders',
+        'Customer -> 1.0 : заказ',
+        '1.0 -> STORE Orders : запись',
+        '1.0 -> STORE Orders : журнал',
+      ]),
+    );
+    expect(distinct).toHaveLength(0);
   });
 });
 

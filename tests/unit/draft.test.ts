@@ -2,6 +2,8 @@ import {
   appendDraftProposals,
   buildDraftPrompt,
   buildInterviewQuestions,
+  draftAcFromStory,
+  draftMeetingSummary,
   draftTcFromAc,
   parseDocument,
   redactPii,
@@ -132,5 +134,38 @@ describe('F-36: draft guardrails', () => {
     const validated = validateDraftProposal({ items: drafts }, SOURCE);
     expect(validated.proposals).toHaveLength(2);
     expect(validated.dropped).toEqual([]);
+  });
+
+  it('F-36.1: draftAcFromStory — скелеты AC из модальных предложений формулировки, AC-раздел исключён', () => {
+    const src = `# T
+
+Система должна отвечать за 2 секунды. Просто текст без модальности.
+
+## Критерии приёмки
+
+- AC1: Система должна быть доступна круглосуточно.
+`;
+    const drafts = draftAcFromStory(parseDocument('a.md', src));
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.evidenceQuote).toContain('Система должна отвечать за 2 секунды');
+    expect(drafts[0]?.text).toContain('AC-скелет:');
+    const validated = validateDraftProposal({ items: drafts }, src);
+    expect(validated.proposals).toHaveLength(1);
+    expect(validated.dropped).toEqual([]);
+  });
+
+  it('F-36.1: draftMeetingSummary — только строки с маркерами решений, цитата — подстрока источника', () => {
+    const src = `# Встреча
+
+- Обсудили сроки релиза.
+- Решили выпустить версию в пятницу.
+- Договорились о встрече в понедельник.
+Обычный текст без решения.
+`;
+    const drafts = draftMeetingSummary(parseDocument('m.md', src));
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]?.text).toContain('Решили выпустить версию в пятницу');
+    for (const d of drafts) expect(src).toContain(d.evidenceQuote);
+    expect(validateDraftProposal({ items: drafts }, src).proposals).toHaveLength(2);
   });
 });

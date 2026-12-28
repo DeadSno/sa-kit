@@ -128,7 +128,8 @@
     "requirements": {
       "default": {
         "requireBusinessGoal": false,
-        "requireScenarioAspects": false
+        "requireScenarioAspects": false,
+        "requireScenarioBranches": false
       },
       "type": "object",
       "properties": {
@@ -139,11 +140,16 @@
         "requireScenarioAspects": {
           "default": false,
           "type": "boolean"
+        },
+        "requireScenarioBranches": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
         "requireBusinessGoal",
-        "requireScenarioAspects"
+        "requireScenarioAspects",
+        "requireScenarioBranches"
       ],
       "additionalProperties": false
     },

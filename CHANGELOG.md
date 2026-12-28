@@ -592,6 +592,57 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (85): прогоны на sa-portfolio — F-30.4 migrate и F-37.3 dashboard; обе закрыты
+
+- **F-30.4 (остаток закрыт)**: физический прогон `trace migrate --dry-run --json` собранным dist на клоне `DeadSno/sa-portfolio` (HEAD `9777663`): 0 предложений — все 26 рёбер графа `references/inline` (проза корпуса не даёт типизированных глаголов связи, `references` миграцией намеренно пропускаются); `git status` чист (только предсуществующие untracked `.sa-kit/`, `sa-kit.config.json`).
+- **F-37.3 (остаток закрыт)**: два `lint --history <tmp>` на том же клоне (score 86, exit 1 — ошибки корпуса) → `dashboard --format json`: trend runs=2, first/last=86, gatePassRate=0, stale=false; история писалась вне репозитория, дерево не изменено.
+
+Проверено: оба прогона — реальный процесс `dist/cli/index.js` на живом внешнем корпусе (2026-12-28); код не менялся.
+
+### Проход 2026-12-28 (84): F-37.1 time-to-approve по событиям утверждения; F-37.1 закрыта
+
+- **F-37.1 (остаток закрыт)**: события утверждения в истории — `lint --history-approved` пишет `approved: true` в запись (ts записи — момент утверждения); `summarizeHistoryTrend` считает завершённые циклы (от первого прогона цикла до утверждения): `approvals`, `timeToApproveHours[]`, `medianTimeToApproveHours`, `lastTimeToApproveHours`; HTML-дашборд показывает медиану time-to-approve. Цикл без прогонов перед утверждением не измеряется. EN-каталог CLI, docs/INTEGRATION.
+
+Проверено: unit-тесты в `tests/unit/dashboard.test.ts` (циклы 96ч/72ч → медиана 84, последнее 72; мгновенное утверждение без длительности; HTML содержит медиану); физический сценарий в `scripts/cli-physical-test.mjs` + temp-прогоны собранного CLI (`lint --history --history-approved` пишет approved-запись; dashboard по засеянной истории отдаёт approvals=2/median=84/last=72, живой проход approvals=1); build PASS.
+
+### Проход 2026-12-28 (83): F-36.1 детерминированные черновики ac-from-story/meeting-summary; F-36.1 закрыта
+
+- **F-36.1 (остаток закрыт)**: `draftAcFromStory` (AC-скелеты из модальных предложений формулировки вне AC-разделов, без frontmatter/fenced-блоков, цитата — предложение целиком) и `draftMeetingSummary` (строки с маркерами решений «решили/принято/договорились», цитата — исходная строка) в `src/core/draft/index.ts`; MCP `sa_draft_start` отдаёт `deterministicDraft` также для ac-from-story и meeting-summary (gap-questions — prompt-only: детерминированные вопросы живут в канале интервью F-36.3). Все цитаты проходят `validateDraftProposal` без dropped.
+
+Проверено: unit-тесты в `tests/unit/draft.test.ts` (AC-скелет только из формулировки, AC-раздел исключён; meeting-summary только по маркерам, цитаты — подстроки источника, validate=0 dropped) и `tests/integration/mcp.test.ts` PASS; физический прогон реального `dist/mcp/server.js` по stdio JSON-RPC (initialize + `sa_draft_start` ac-from-story/meeting-summary/gap-questions на временной фикстуре: deterministicDraft у первых двух, отсутствует у gap-questions) — PASS; build PASS.
+
+### Проход 2026-12-28 (82): P2-36.2 clone-группы корпуса и пересчёт цифр P2-36.1
+
+- **P2-36.2 (остаток частично)**: ядро `cloneGroupsOf` в `src/core/rules/provenance.ts` (группы нормализованно одинаковых текстов с id и expect-множествами, сортировка по размеру) + флаг `corpus-eval --clone-groups`; цифры P2-36.1 пересчитаны по фактическому корпусу: 487 кейсов (53 C*/constructed + 434 синтетических = 89,1%), 35 clone-групп/106 записей (крупнейшие — 23 записи «текст требования номер 1» SA-STR-021/null и 16 записей «текст требования» SA-STR-023), external-позитивы только у SA-STR-006/017/018/019/020. Ретроспективное переизмерение исторических донастроек честно помечено недостижимым в роадмапе (протокол — для будущих). docs/BENCHMARK.
+
+Проверено: unit-тест `cloneGroupsOf` в `tests/unit/provenance.test.ts` (нормализация, смешанные expect, одиночки исключены); физический прогон `node scripts/corpus-eval.mjs --clone-groups` на собранном dist — «групп=35, записей=106, кейсов всего=487», крупнейшие группы совпадают с ручным пересчётом; build PASS.
+
+### Проход 2026-12-28 (81): F-31.2/F-31.3 доменные негативные сценарии и связь с тестами/рисками; F-31.1/F-31.2/F-31.3 закрыты
+
+- **F-31.2 (остаток закрыт)**: новые декларативные правила профилей `bank` SA-CUS-914 (негативные сценарии платежей: отказ/оспаривание/chargeback), `insurance` SA-CUS-922 (отказ в покрытии, споры по убыткам), `ecommerce` SA-CUS-972 (негативные сценарии заказа/оплаты) — доменные заголовки с непустым содержимым; общий «Негативный сценарий» не засчитывается.
+- **F-31.3 (остаток закрыт)**: SA-CUS-933 (telecom: измерение SLA/мониторинг), SA-CUS-943 (aspice: верификация/трассировка требований к тестам и рискам), SA-CUS-952 (iec62304: риск-контроли ↔ верификация/тесты), SA-CUS-962 (gost: испытания/приёмка по нормативным ссылкам); базовые паттерны SA-CUS-931/941/951/961 уточнены (`^sla|доступност.*sla`, `безопасност|safety|hazard`, `^риск.*верификац|…`, `^нормативн|гост`), чтобы заголовки связи не удовлетворяли целевые разделы в golden/анти-кейсах.
+- Golden-шаблоны unit-тестов и `spec/corpus/domain-labeled.jsonl` дополнены новыми разделами; docs/PACKS.
+
+Проверено: unit-тесты (`domain-profiles.test.ts` — все 7 новых правил warn без раздела / чисто с разделом, golden-анти по всем доменам; `domain-metrics.test.ts` с банковским разделом); `rules --domain-metrics` на собранном CLI — 7 доменов P=100%/R=100%; физический сценарий в `scripts/cli-physical-test.mjs` (шаблоны всех профилей без SA-CUS-9, банк без раздела ловит SA-CUS-914) + temp-прогон `init --domain-template` ×7 → lint SA-CUS-9 count=0; build PASS.
+
+### Проход 2026-12-28 (80): F-34.2 жизненный цикл sequence и переходы DFD; F-34.2 закрыта
+
+- **F-34.2 (остаток закрыт)**: SA-STR-052 расширён на переходы жизненного цикла sequenceDiagram — `activate`/`deactivate` (включая `+`/`-` в стрелках сообщений) сбалансированы, `deactivate` без `activate`, незакрытая активация, сообщение уничтоженному участнику после `destroy` и повторный `destroy` дают warn; SA-STR-049 расширён на переходы DFD — поток из узла в сам себя и дублирующийся поток (те же концы+подпись). Многоузловые DFD-циклы (PROCESS↔STORE в валидных фикстурах) по-прежнему не флагаются. EN-переводы сообщений и заголовков; docs/INTEGRATION.
+
+Проверено: unit-тесты SA-STR-052/049 в `tests/unit/rules.test.ts` (сбалансированный жизненный цикл и `+/-` — чисто; deactivate без activate / после destroy / незакрытая активация / самопоток / дубль потока — warn; разные подписи потоков — чисто); `corpus-eval` production 100%/100% (049/052 TP=1, micro TP=317); физический сценарий в `scripts/cli-physical-test.mjs` + temp-прогон собранного CLI (плохие sequence/DFD ловятся, хорошая с `+/-` и циклом PROCESS↔STORE — чисто по 049/052); build PASS.
+
+### Проход 2026-12-28 (79): F-33.3 SA-STR-054 обязательные ветки сценария; F-33.3 закрыта
+
+- **F-33.3 (остаток закрыт)**: новое opt-in правило SA-STR-054 (`requirements.requireScenarioBranches`) — US/UC-документ обязан явно называть позитивную («основной/успешный сценарий», `happy path`) и негативную («негативный/альтернативный сценарий», `error path`) ветки отдельными разделами/фразами; строже SA-STR-009 и шире SA-STR-042, отсутствующие ветки перечисляются в одном warn. EN-переводы (title/message/phrases), диапазон `001…054` в README/README.en/ARCHITECTURE/сайте/spec-kit lint, JSON-схема конфига перегенерирована, docs/INTEGRATION, docs/BENCHMARK (487 кейсов, TP=317), +2 корпусных кейса (`requireScenarioBranches` в harness).
+
+Проверено: unit-тест SA-STR-054 в `tests/unit/rules.test.ts` (off по умолчанию, обе ветки отсутствуют/есть, только негативная, FR не проверяется); `corpus-eval` production 100%/100% (SA-STR-054 TP=1, micro TP=317); физический сценарий в `scripts/cli-physical-test.mjs` + temp-прогон собранного CLI (тонкий документ с «Негативным сценарием» и словом «ошибка» всё равно флагается за позитивную ветку, с обеими ветками — чисто, без opt-in — 0 диагностик 054); build PASS.
+
+### Проход 2026-12-28 (78): F-30.2 diff baseline графа; F-30.2 закрыта
+
+- **F-30.2 (остаток закрыт)**: `diffRequirementGraphs`/`parseRequirementGraph` в `src/core/graph/index.ts` — добавленные/удалённые узлы и рёбра, изменённые `mandatory`/`cardinality` у той же тройки (from,to,relation), новые/устранённые циклы (supersedes/depends-on/refines) с ротацион-инвариантным ключом; валидация baseline-JSON с русскими ошибками по полю. CLI `trace --baseline <graph.json>` (diff в text и JSON `graphDiff`) и `trace --baseline-update <graph.json>` (атомарная запись текущего графа, `graph --format json`-совместима); битый baseline — exit 2. EN-каталог CLI дополнен.
+
+Проверено: unit-тесты `tests/unit/graph.test.ts` (diff узлов/рёбер/changedEdges, ротация цикла не даёт ложный diff, resolved cycle, ошибки парсинга); физический сценарий в `scripts/cli-physical-test.mjs` (`--baseline-update` пишет файл, после правок diff находит FR-02, удалённое ребро FR-01→NFR-01 и новый цикл supersedes, schemaVersion 2 → exit 2); build PASS.
+
 ### Проход 2026-12-28 (77): цикл подзадач F-34.1, F-30.2, F-32.2, F-33.2, P2-36.3, F-34.3
 
 - **F-34.1 (закрыто)**: SA-STR-035 — словарь жизненного цикла статусов для 6 видов реестров (RU/EN синонимы), проверка неизвестного статуса и недопустимого перехода из `previousStatus` во frontmatter, таблицах, bullet- и section-записях; docs/INTEGRATION.

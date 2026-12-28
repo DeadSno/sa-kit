@@ -560,6 +560,171 @@ export function applyFrontmatterRelations(
   return lines.join('\n');
 }
 
+/** F-30.2 (остаток): diff текущего графа с baseline-графом прошлого прогона. */
+export interface RequirementGraphDiff {
+  addedNodes: GraphNode[];
+  removedNodes: GraphNode[];
+  addedEdges: GraphEdge[];
+  removedEdges: GraphEdge[];
+  /** Та же пара (from,to,relation), но изменились mandatory/cardinality. */
+  changedEdges: {
+    from: string;
+    to: string;
+    relation: GraphRelation;
+    before: GraphEdge;
+    after: GraphEdge;
+  }[];
+  newCycles: string[][];
+  resolvedCycles: string[][];
+}
+
+const DIFF_CYCLE_RELATIONS: GraphRelation[] = ['supersedes', 'depends-on', 'refines'];
+
+/** Ключ цикла без зависимости от точки старта обхода (вращения пути эквивалентны). */
+function cycleKey(cycle: string[]): string {
+  const body =
+    cycle.length > 1 && cycle[0] === cycle[cycle.length - 1] ? cycle.slice(0, -1) : cycle;
+  if (body.length === 0) return '';
+  let best = '';
+  for (let i = 0; i < body.length; i++) {
+    const rotated = [...body.slice(i), ...body.slice(0, i)].join('->');
+    if (i === 0 || rotated < best) best = rotated;
+  }
+  return best;
+}
+
+function edgeKey(e: { from: string; to: string; relation: string }): string {
+  return `${e.from}|${e.to}|${e.relation}`;
+}
+
+export function diffRequirementGraphs(
+  baseline: RequirementGraph,
+  current: RequirementGraph,
+): RequirementGraphDiff {
+  const baseNodes = new Map(baseline.nodes.map((n) => [n.id, n] as const));
+  const curNodes = new Map(current.nodes.map((n) => [n.id, n] as const));
+  const addedNodes = current.nodes.filter((n) => !baseNodes.has(n.id));
+  const removedNodes = baseline.nodes.filter((n) => !curNodes.has(n.id));
+
+  const baseEdges = new Map<string, GraphEdge>();
+  for (const e of baseline.edges) if (!baseEdges.has(edgeKey(e))) baseEdges.set(edgeKey(e), e);
+  const curEdges = new Map<string, GraphEdge>();
+  for (const e of current.edges) if (!curEdges.has(edgeKey(e))) curEdges.set(edgeKey(e), e);
+  const addedEdges: GraphEdge[] = [];
+  const changedEdges: RequirementGraphDiff['changedEdges'] = [];
+  for (const e of current.edges) {
+    const before = baseEdges.get(edgeKey(e));
+    if (!before) {
+      if (!addedEdges.some((x) => edgeKey(x) === edgeKey(e))) addedEdges.push(e);
+    } else if (before.mandatory !== e.mandatory || before.cardinality !== e.cardinality) {
+      if (!changedEdges.some((x) => edgeKey(x) === edgeKey(e))) {
+        changedEdges.push({ from: e.from, to: e.to, relation: e.relation, before, after: e });
+      }
+    }
+  }
+  const removedEdges = baseline.edges.filter(
+    (e, idx) =>
+      !curEdges.has(edgeKey(e)) &&
+      baseline.edges.findIndex((x) => edgeKey(x) === edgeKey(e)) === idx,
+  );
+
+  const baseCycles = findGraphCycles(baseline, DIFF_CYCLE_RELATIONS);
+  const curCycles = findGraphCycles(current, DIFF_CYCLE_RELATIONS);
+  const baseKeys = new Map(baseCycles.map((c) => [cycleKey(c), c] as const));
+  const curKeys = new Map(curCycles.map((c) => [cycleKey(c), c] as const));
+  const newCycles = curCycles.filter((c) => !baseKeys.has(cycleKey(c)));
+  const resolvedCycles = baseCycles.filter((c) => !curKeys.has(cycleKey(c)));
+
+  const byNode = (a: GraphNode, b: GraphNode): number => a.id.localeCompare(b.id);
+  const byEdge = (a: GraphEdge, b: GraphEdge): number => edgeKey(a).localeCompare(edgeKey(b));
+  return {
+    addedNodes: [...addedNodes].sort(byNode),
+    removedNodes: [...removedNodes].sort(byNode),
+    addedEdges: [...addedEdges].sort(byEdge),
+    removedEdges: [...removedEdges].sort(byEdge),
+    changedEdges: changedEdges.sort((a, b) => edgeKey(a).localeCompare(edgeKey(b))),
+    newCycles: newCycles.sort((a, b) => cycleKey(a).localeCompare(cycleKey(b))),
+    resolvedCycles: resolvedCycles.sort((a, b) => cycleKey(a).localeCompare(cycleKey(b))),
+  };
+}
+
+/**
+ * F-30.2 (остаток): разбор baseline-графа из JSON (`graph --format json`).
+ * Невалидная структура — ошибка с указанием источника, а не молча пустой граф.
+ */
+export function parseRequirementGraph(raw: unknown, source = 'baseline-граф'): RequirementGraph {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`${source}: ожидается JSON-объект графа с полями nodes и edges`);
+  }
+  const rec = raw as Record<string, unknown>;
+  if (rec.schemaVersion !== undefined && rec.schemaVersion !== 1) {
+    throw new Error(
+      `${source}: неподдерживаемая schemaVersion ${String(rec.schemaVersion)} (ожидается 1)`,
+    );
+  }
+  if (!Array.isArray(rec.nodes)) throw new Error(`${source}: отсутствует массив nodes`);
+  if (!Array.isArray(rec.edges)) throw new Error(`${source}: отсутствует массив edges`);
+  const kinds = new Set<string>([
+    'actor',
+    'goal',
+    'use-case',
+    'user-story',
+    'functional-requirement',
+    'nfr',
+    'business-rule',
+    'acceptance',
+    'test-case',
+    'defect',
+    'release',
+    'adr',
+    'term',
+    'assumption',
+    'risk',
+    'requirement',
+  ]);
+  const nodes: GraphNode[] = [];
+  for (const [idx, n] of rec.nodes.entries()) {
+    if (!n || typeof n !== 'object')
+      throw new Error(`${source}: nodes[${idx}] не является объектом`);
+    const nodeRec = n as Record<string, unknown>;
+    const id = typeof nodeRec.id === 'string' ? nodeRec.id.trim() : '';
+    if (!id) throw new Error(`${source}: nodes[${idx}] без поля id`);
+    const kindRaw = typeof nodeRec.kind === 'string' ? nodeRec.kind : 'requirement';
+    const kind = (kinds.has(kindRaw) ? kindRaw : 'requirement') as GraphNodeKind;
+    nodes.push({
+      id,
+      kind,
+      path: typeof nodeRec.path === 'string' ? nodeRec.path : '',
+      ...(typeof nodeRec.type === 'string' ? { type: nodeRec.type } : {}),
+    });
+  }
+  const sources = new Set(['frontmatter', 'inline', 'explicit-marker']);
+  const edges: GraphEdge[] = [];
+  for (const [idx, e] of rec.edges.entries()) {
+    if (!e || typeof e !== 'object')
+      throw new Error(`${source}: edges[${idx}] не является объектом`);
+    const edgeRec = e as Record<string, unknown>;
+    const from = typeof edgeRec.from === 'string' ? edgeRec.from.trim() : '';
+    const to = typeof edgeRec.to === 'string' ? edgeRec.to.trim() : '';
+    if (!from || !to) throw new Error(`${source}: edges[${idx}] без полей from/to`);
+    const relation = normalizeRelation(
+      typeof edgeRec.relation === 'string' ? edgeRec.relation : 'references',
+    );
+    const srcRaw = typeof edgeRec.source === 'string' ? edgeRec.source : 'inline';
+    edges.push({
+      from,
+      to,
+      relation,
+      source: (sources.has(srcRaw) ? srcRaw : 'inline') as GraphEdge['source'],
+      ...(edgeRec.mandatory === true ? { mandatory: true } : {}),
+      ...(typeof edgeRec.cardinality === 'string' && edgeRec.cardinality.trim()
+        ? { cardinality: edgeRec.cardinality.trim() }
+        : {}),
+    });
+  }
+  return { schemaVersion: 1, nodes, edges };
+}
+
 function mermaidId(id: string): string {
   return `n_${id.replace(/[^A-Za-z0-9]/g, '')}`;
 }

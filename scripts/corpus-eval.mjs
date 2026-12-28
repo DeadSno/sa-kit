@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG, holdoutSplit, runStructural } from '../dist/index.js';
+import { cloneGroupsOf, DEFAULT_CONFIG, holdoutSplit, runStructural } from '../dist/index.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const corpusPath = join(repoRoot, 'spec', 'corpus', 'labeled.jsonl');
@@ -56,6 +56,7 @@ const RULES = [
   'SA-STR-051',
   'SA-STR-052',
   'SA-STR-053',
+  'SA-STR-054',
 ];
 
 function expectedSet(item) {
@@ -87,6 +88,7 @@ function evaluate(stemmed) {
     if (item.glossary) config.glossary = item.glossary;
     if (item.requireBusinessGoal) config.requirements.requireBusinessGoal = true;
     if (item.requireScenarioAspects) config.requirements.requireScenarioAspects = true;
+    if (item.requireScenarioBranches) config.requirements.requireScenarioBranches = true;
     const report = runStructural([{ path: 'corpus.md', source: docFor(item) }], config);
     const predicted = new Set(
       (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId).filter((r) => RULES.includes(r)),
@@ -120,6 +122,24 @@ function fmtPercent(num, den) {
 }
 
 const args = process.argv.slice(2);
+function hasFlag(name) {
+  return args.includes(name);
+}
+
+// P2-36.2 (остаток): группы одинаковых текстов — не независимые наблюдения корпуса.
+if (hasFlag('--clone-groups')) {
+  const groups = cloneGroupsOf(items);
+  const records = groups.reduce((sum, g) => sum + g.ids.length, 0);
+  console.log(
+    `## Clone groups (P2-36.2): групп=${groups.length}, записей=${records}, кейсов всего=${items.length}`,
+  );
+  for (const g of groups) {
+    console.log(
+      `- n=${g.ids.length} ids=${g.ids.join(',')} expects=[${g.expects.join(', ')}] text=${JSON.stringify(g.text.slice(0, 80))}`,
+    );
+  }
+  console.log('');
+}
 function flagValue(name) {
   const idx = args.indexOf(name);
   return idx >= 0 && args[idx + 1] !== undefined ? Number(args[idx + 1]) : undefined;

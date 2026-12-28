@@ -42,6 +42,7 @@ import {
   detectImportFormat,
   diagnosticsFromFindings,
   diffBaseline,
+  diffRequirementGraphs,
   docsOfInputs,
   domainTemplateDoc,
   evaluateGatePolicy,
@@ -86,6 +87,7 @@ import {
   parseDocument,
   parseHistory,
   parseReqif,
+  parseRequirementGraph,
   planFixes,
   type ReportFormat,
   renderDashboardHtml,
@@ -416,6 +418,10 @@ program
   .option('--history <path>', 'JSONL-история score/metrics для тренда (F-14)')
   .option('--history-version <version>', 'метка версии для записи истории (тренды по версиям)')
   .option('--history-team <team>', 'метка команды для записи истории (тренды по командам)')
+  .option(
+    '--history-approved',
+    'пометить запись истории как утверждение (тренд time-to-approve, F-37.1)',
+  )
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .option(
@@ -972,6 +978,7 @@ program
           ...(typeof opts.historyTeam === 'string' && opts.historyTeam
             ? { team: opts.historyTeam }
             : {}),
+          ...(opts.historyApproved === true ? { approved: true } : {}),
           exitCode: report.exitCode,
           ...(typeof opts.gate === 'string' && opts.gate ? { gate: opts.gate } : {}),
           ...(typeof opts.role === 'string' && opts.role ? { role: opts.role } : {}),
@@ -1019,6 +1026,14 @@ const traceCommand = program
   )
   .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
   .option('--gaps', 'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)')
+  .option(
+    '--baseline <graph.json>',
+    'baseline-граф (graph --format json) для diff узлов/рёбер/циклов (F-30.2)',
+  )
+  .option(
+    '--baseline-update <graph.json>',
+    'записать текущий граф как baseline для будущих diff (F-30.2)',
+  )
   .option('--impact <ID>', 'транзитивный impact изменения узла графа (F-30.3)')
   .option('--since <ref>', 'impact для требований, изменённых с git-рефа (F-30.3)')
   .option('--matrix', 'матрица требование×тест (F-30.3)')
@@ -1092,9 +1107,52 @@ const traceCommand = program
             ac: { id: string; ac: string; coveredBy: string[]; covered: boolean }[];
           }
         | undefined;
-      if (wantGaps || wantMatrix || impactId !== undefined || sinceRef !== undefined) {
+      const baselineGraphPath =
+        typeof opts.baseline === 'string' && opts.baseline ? (opts.baseline as string) : undefined;
+      const baselineUpdatePath =
+        typeof opts.baselineUpdate === 'string' && opts.baselineUpdate
+          ? (opts.baselineUpdate as string)
+          : undefined;
+      let graphDiff: ReturnType<typeof diffRequirementGraphs> | undefined;
+      if (
+        wantGaps ||
+        wantMatrix ||
+        impactId !== undefined ||
+        sinceRef !== undefined ||
+        baselineGraphPath !== undefined ||
+        baselineUpdatePath !== undefined
+      ) {
         const graphDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
         const graph = buildRequirementGraph(graphDocs);
+        // F-30.2 (остаток): diff графа с baseline и запись нового baseline (атомарно).
+        if (baselineGraphPath !== undefined) {
+          let baselineRaw: unknown;
+          try {
+            baselineRaw = JSON.parse(
+              readFileSync(resolve(cwd, baselineGraphPath), 'utf8'),
+            ) as unknown;
+          } catch (err) {
+            fail(
+              `Не читается baseline-граф ${baselineGraphPath}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          try {
+            graphDiff = diffRequirementGraphs(
+              parseRequirementGraph(baselineRaw, `baseline-граф ${baselineGraphPath}`),
+              graph,
+            );
+          } catch (err) {
+            fail(err instanceof Error ? err.message : String(err));
+            return;
+          }
+        }
+        if (baselineUpdatePath !== undefined) {
+          const outPath = resolve(cwd, baselineUpdatePath);
+          mkdirSync(dirname(outPath), { recursive: true });
+          atomicWriteTextFileSync(outPath, `${formatGraph(graph, 'json')}\n`);
+          cliErr(`sa-kit: baseline-граф записан (${baselineUpdatePath})`);
+        }
         if (sinceRef !== undefined) {
           // F-30.3: `--since <ref>` — git diff изменённых файлов с рефа → ID требований → impact.
           const diff = spawnSync('git', ['diff', '--name-only', sinceRef, '--', '.'], {
@@ -1253,6 +1311,7 @@ const traceCommand = program
             {
               ...report,
               ...(gaps ? { gaps } : {}),
+              ...(graphDiff ? { graphDiff } : {}),
               ...(impact ? { impact } : {}),
               ...(since ? { since } : {}),
               ...(matrix ? { matrix } : {}),
@@ -1294,6 +1353,24 @@ const traceCommand = program
           cliLog(`  Orphan-тесты: ${gaps.orphanTests.join(', ') || '—'}`);
           cliLog(
             `  Циклы связей: ${gaps.cycles.length > 0 ? gaps.cycles.map((c) => c.join(' → ')).join('; ') : '—'}`,
+          );
+        }
+        if (graphDiff) {
+          const edgeLabel = (e: (typeof graphDiff.addedEdges)[number]): string =>
+            `${e.from} -> ${e.to} (${e.relation})`;
+          cliLog('Diff baseline графа:');
+          cliLog(`  Добавлено узлов: ${graphDiff.addedNodes.map((n) => n.id).join(', ') || '—'}`);
+          cliLog(`  Удалено узлов: ${graphDiff.removedNodes.map((n) => n.id).join(', ') || '—'}`);
+          cliLog(`  Добавлено рёбер: ${graphDiff.addedEdges.map(edgeLabel).join('; ') || '—'}`);
+          cliLog(`  Удалено рёбер: ${graphDiff.removedEdges.map(edgeLabel).join('; ') || '—'}`);
+          cliLog(
+            `  Изменено рёбер: ${graphDiff.changedEdges.map((c) => `${c.from} -> ${c.to} (${c.relation})`).join('; ') || '—'}`,
+          );
+          cliLog(
+            `  Новые циклы: ${graphDiff.newCycles.length > 0 ? graphDiff.newCycles.map((c) => c.join(' → ')).join('; ') : '—'}`,
+          );
+          cliLog(
+            `  Устранённые циклы: ${graphDiff.resolvedCycles.length > 0 ? graphDiff.resolvedCycles.map((c) => c.join(' → ')).join('; ') : '—'}`,
           );
         }
         if (impact) {

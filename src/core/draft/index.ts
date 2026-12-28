@@ -285,6 +285,71 @@ export function draftTcFromAc(doc: ParsedDocument): DraftProposal[] {
   }));
 }
 
+/** Строчный проход тела документа без frontmatter и fenced-блоков (для детерминированных черновиков). */
+function bodyLinesOf(doc: ParsedDocument): { lineNo: number; text: string }[] {
+  const lines = doc.source.split('\n');
+  const out: { lineNo: number; text: string }[] = [];
+  let inFrontmatter = (lines[0] ?? '').trim() === '---';
+  let inFence = false;
+  lines.forEach((raw, idx) => {
+    const text = raw.trim();
+    if (inFrontmatter) {
+      if (idx > 0 && text === '---') inFrontmatter = false;
+      return;
+    }
+    if (text.startsWith('```')) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
+    out.push({ lineNo: idx + 1, text });
+  });
+  return out;
+}
+
+/**
+ * F-36.1 (остаток): детерминированный скелет AC из формулировки (без LLM) —
+ * нормативные предложения с модальностью вне AC-разделов; цитата — само предложение.
+ */
+export function draftAcFromStory(doc: ParsedDocument): DraftProposal[] {
+  const acRanges = acSectionRanges(doc);
+  const inAc = (lineNo: number): boolean =>
+    acRanges.some((r) => lineNo >= r.fromLine && lineNo <= r.toLine);
+  const modalRe = /должен|должна|должно|должны|обязан|shall|must|should/i;
+  const out: DraftProposal[] = [];
+  for (const { lineNo, text } of bodyLinesOf(doc)) {
+    if (inAc(lineNo) || !text || text.startsWith('#') || text.startsWith('|')) continue;
+    const cleaned = text.replace(/^[-*]\s+/, '').replace(/^\d+[.)]\s+/, '');
+    const sentences = cleaned.split(/(?<=[.!?])\s+(?=[A-ZА-ЯЁ0-9"])|\n/);
+    for (const sentenceRaw of sentences) {
+      const sentence = sentenceRaw.trim();
+      if (sentence.length < 10 || !modalRe.test(sentence)) continue;
+      out.push({
+        text: `AC-скелет: ${sentence}\n  Given предусловия выполнены\n  When выполняется действие из формулировки\n  Then ${sentence} (проверить по формулировке)`,
+        evidenceQuote: sentence,
+      });
+      if (out.length >= MAX_ITEMS) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * F-36.1 (остаток): детерминированное резюме встречи — строки с маркерами решений;
+ * цитата — исходная строка целиком (подстрока источника для guardrails F-36.2).
+ */
+export function draftMeetingSummary(doc: ParsedDocument): DraftProposal[] {
+  const decisionRe = /решил|принято|договорились|утверждено|decision|agreed/i;
+  const out: DraftProposal[] = [];
+  for (const { text } of bodyLinesOf(doc)) {
+    if (text.length < 8 || text.startsWith('#') || !decisionRe.test(text)) continue;
+    const stripped = text.replace(/^[-*>]\s+/, '').replace(/^\d+[.)]\s+/, '');
+    out.push({ text: stripped, evidenceQuote: text });
+    if (out.length >= MAX_ITEMS) break;
+  }
+  return out;
+}
+
 /**
  * F-36.2: применение одобренных черновиков — добавление пунктов списком в конец
  * документа (или в конец раздела AC, если он есть). Файл не пишется: возвращается

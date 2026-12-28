@@ -3206,8 +3206,9 @@ export const RULES: RuleDef[] = [
     // F-34.2: DFD-диаграммы (```dfd): узлы EXTERNAL/PROCESS/STORE объявляются
     // явными строками, потоки — `Источник -> Приёмник : подпись`. Проверяются
     // дубли узлов, висячие концы потоков, потоки без подписи и изолированные узлы.
+    // F-34.2 (остаток): переходы — поток из узла в сам себя и дублирующийся поток.
     id: 'SA-STR-049',
-    title: 'DFD-диаграмма: висячий поток, дубль узла или изолированный узел',
+    title: 'DFD-диаграмма: висячий поток, дубль узла, изолированный узел или поток в сам себя',
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const out: Diagnostic[] = [];
@@ -3263,7 +3264,9 @@ export const RULES: RuleDef[] = [
         if (nodes.size === 0 && flows.length === 0) {
           push('DFD: в блоке нет узлов (EXTERNAL/PROCESS/STORE)', i + 1);
         }
+        const seenFlows = new Set<string>();
         for (const flow of flows) {
+          const resolved: ({ name: string } | undefined)[] = [];
           for (const rawEndpoint of [flow.from, flow.to]) {
             // В потоках узел можно писать с префиксом типа (`STORE Orders`).
             const endpoint = rawEndpoint.replace(
@@ -3271,6 +3274,7 @@ export const RULES: RuleDef[] = [
               '',
             );
             const node = nodes.get(normName(endpoint));
+            resolved.push(node);
             if (!node) {
               push(`DFD: узел «${endpoint}» в потоке не объявлен`, flow.line);
             } else {
@@ -3278,6 +3282,21 @@ export const RULES: RuleDef[] = [
             }
           }
           if (!flow.label) push('DFD: поток без подписи', flow.line);
+          // F-34.2 (остаток): переходы DFD — поток в сам себя и дублирующиеся потоки.
+          // (Циклы из нескольких узлов легитимны: PROCESS↔STORE в валидных примерах.)
+          const fromNode = resolved[0];
+          const toNode = resolved[1];
+          if (fromNode && toNode) {
+            if (fromNode === toNode) {
+              push(`DFD: поток из узла «${fromNode.name}» в сам себя`, flow.line);
+            }
+            const flowKey = `${normName(fromNode.name)}|${normName(toNode.name)}|${normName(flow.label)}`;
+            if (seenFlows.has(flowKey)) {
+              push(`DFD: дублирующийся поток «${fromNode.name}» -> «${toNode.name}»`, flow.line);
+            } else {
+              seenFlows.add(flowKey);
+            }
+          }
         }
         for (const node of new Set(nodes.values())) {
           if (node.flows === 0)
@@ -3441,8 +3460,10 @@ export const RULES: RuleDef[] = [
     // (participant/actor/create), тогда концы сообщений обязаны быть объявлены;
     // дубли участников, сообщения без подписи и незакрытые блоки loop/alt/opt/par.
     // Без явных объявлений Mermaid-участники неявны — висячими они не считаются.
+    // F-34.2 (остаток): переходы жизненного цикла — activate/deactivate (и +/- в стрелках)
+    // сбалансированы, destroy завершает участнику: сообщений после destroy нет.
     id: 'SA-STR-052',
-    title: 'UML sequence: висячий участник, дубль участника или незакрытый блок',
+    title: 'UML sequence: висячий участник, дубль участника, незакрытый блок или жизненный цикл',
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const out: Diagnostic[] = [];
@@ -3486,6 +3507,20 @@ export const RULES: RuleDef[] = [
         const messages: { from: string; to: string; label: string; line: number }[] = [];
         let openBlocks = 0;
         let firstBlockLine = 0;
+        // F-34.2 (остаток): стек активаций по участнику и уничтоженные участники (destroy).
+        const activations = new Map<string, { count: number; line: number; name: string }>();
+        const destroyed = new Map<string, number>();
+        const bumpActivation = (name: string, delta: 1 | -1, line: number): void => {
+          const key = name.toLowerCase();
+          const cur = activations.get(key) ?? { count: 0, line, name };
+          if (delta === -1 && cur.count === 0) {
+            push(`UML: deactivate участника «${name}» без предшествующего activate`, line);
+            return;
+          }
+          cur.count += delta;
+          cur.line = delta === 1 ? line : cur.line;
+          activations.set(key, cur);
+        };
         for (let j = headerIdx + 1; j < end; j++) {
           const lineNo = j + 1;
           const text = (lines[j] ?? '').trim();
@@ -3510,14 +3545,51 @@ export const RULES: RuleDef[] = [
             openBlocks = Math.max(0, openBlocks - 1);
             continue;
           }
+          const lifecycle = new RegExp(`^(activate|deactivate|destroy)\\s+(${tokenSrc})`, 'i').exec(
+            text,
+          );
+          if (lifecycle?.[1] && lifecycle[2]) {
+            const verb = lifecycle[1].toLowerCase();
+            const name = lifecycle[2];
+            const key = name.toLowerCase();
+            if (verb === 'activate') {
+              bumpActivation(name, 1, lineNo);
+            } else if (verb === 'deactivate') {
+              bumpActivation(name, -1, lineNo);
+            } else {
+              if (destroyed.has(key)) {
+                push(`UML: участник «${name}» уже уничтожен (повторный destroy)`, lineNo);
+              }
+              destroyed.set(key, lineNo);
+              const cur = activations.get(key);
+              if (cur) cur.count = 0;
+            }
+            continue;
+          }
           const msg = msgRe2.exec(text);
           if (msg?.[1] && msg?.[2]) {
+            const rawTo = msg[2];
+            const sign = rawTo.startsWith('+') ? '+' : rawTo.startsWith('-') ? '-' : '';
+            const toName = rawTo.replace(/^[+-]/, '');
             messages.push({
               from: msg[1],
-              to: msg[2].replace(/^[+-]/, ''),
+              to: toName,
               label: (msg[3] ?? '').trim(),
               line: lineNo,
             });
+            // F-34.2 (остаток): уничтоженный участник (destroy) больше не участвует в сообщениях;
+            // +/- в стрелке — activate/deactivate получателя.
+            if (destroyed.has(toName.toLowerCase())) {
+              push(`UML: сообщение уничтоженному участнику «${toName}» после destroy`, lineNo);
+            }
+            if (
+              msg[1].toLowerCase() !== toName.toLowerCase() &&
+              destroyed.has(msg[1].toLowerCase())
+            ) {
+              push(`UML: уничтоженный участник «${msg[1]}» отправляет сообщение`, lineNo);
+            }
+            if (sign === '+') bumpActivation(toName, 1, lineNo);
+            if (sign === '-') bumpActivation(toName, -1, lineNo);
             continue;
           }
           if (knownLineRe.test(text)) continue;
@@ -3528,6 +3600,11 @@ export const RULES: RuleDef[] = [
             'UML: незакрытый блок (loop/alt/opt/par/rect/box без end)',
             firstBlockLine || headerIdx + 1,
           );
+        }
+        for (const act of activations.values()) {
+          if (act.count > 0) {
+            push(`UML: активация участника «${act.name}» не закрыта (нет deactivate)`, act.line);
+          }
         }
         if (declared.size > 0) {
           for (const msg of messages) {
@@ -3668,6 +3745,44 @@ export const RULES: RuleDef[] = [
       }
       finishDiagCap(cap, out, 'SA-STR-053', topRange());
       return out;
+    },
+  },
+  {
+    // F-33.3 (остаток): позитивная и негативная ветки — отдельные обязательные ветки
+    // сценария (opt-in: requirements.requireScenarioBranches). Сверх SA-STR-009
+    // (негатив в целом по документу) и SA-STR-042 (только UC): US/UC-документ обязан
+    // явно называть обе ветки — «основной/успешный сценарий» и «негативный/альтернативный
+    // сценарий» (заголовок или фраза); одного упоминания ошибки недостаточно.
+    id: 'SA-STR-054',
+    title: 'Сценарий без позитивной или негативной ветки',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.requirements?.requireScenarioBranches) return [];
+      const type = doc.frontmatter?.type;
+      const id = doc.frontmatter?.id;
+      const isScenarioDoc =
+        type === 'user-story' || type === 'use-case' || /^(?:US|UC)-/.test(id ?? '');
+      if (!isScenarioDoc) return [];
+      const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
+      const branches: { label: string; re: RegExp }[] = [
+        {
+          label: 'позитивной ветки',
+          re: /(?:основн[A-Za-zА-Яа-яЁё]*|позитивн[A-Za-zА-Яа-яЁё]*|успешн[A-Za-zА-Яа-яЁё]*|положительн[A-Za-zА-Яа-яЁё]*)\s+(?:сценари[A-Za-zА-Яа-яЁё]*|поток[A-Za-zА-Яа-яЁё]*|путь[A-Za-zА-Яа-яЁё]*|исход[A-Za-zА-Яа-яЁё]*)|happy\s*path|main\s+(?:scenario|flow)|primary\s+flow|success\s+(?:scenario|path|case)/i,
+        },
+        {
+          label: 'негативной ветки',
+          re: /(?:негативн[A-Za-zА-Яа-яЁё]*|альтернативн[A-Za-zА-Яа-яЁё]*|ошибочн[A-Za-zА-Яа-яЁё]*|отказн[A-Za-zА-Яа-яЁё]*|исключительн[A-Za-zА-Яа-яЁё]*)\s+(?:сценари[A-Za-zА-Яа-яЁё]*|поток[A-Za-zА-Яа-яЁё]*|путь[A-Za-zА-Яа-яЁё]*|ветк[A-Za-zА-Яа-яЁё]*|исход[A-Za-zА-Яа-яЁё]*|случай[A-Za-zА-Яа-яЁё]*)|сценари[A-Za-zА-Яа-яЁё]*\s+ошибк|ветк[A-Za-zА-Яа-яЁё]*\s+ошибк|negative\s+(?:scenario|case|path)|alternative\s+(?:flow|scenario|path)|error\s+(?:scenario|path|case|handling)|failure\s+(?:scenario|path|case)/i,
+        },
+      ];
+      const missing = branches.filter((b) => !b.re.test(haystack)).map((b) => b.label);
+      if (missing.length === 0) return [];
+      return [
+        diag(
+          'SA-STR-054',
+          `Сценарий без обязательной ветки: нет ${missing.join(' и ')} — назовите основной/успешный и негативный/альтернативный сценарии отдельными разделами`,
+          topRange(),
+        ),
+      ];
     },
   },
 ];

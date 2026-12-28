@@ -1,4 +1,9 @@
-import { buildRuleProvenance, formatRuleProvenance, holdoutSplit } from '../../src/core/index.js';
+import {
+  buildRuleProvenance,
+  cloneGroupsOf,
+  formatRuleProvenance,
+  holdoutSplit,
+} from '../../src/core/index.js';
 
 const CORPUS = [
   JSON.stringify({ id: 'S1', expect: 'SA-STR-001', source: 'synthetic F-25: positive' }),
@@ -29,6 +34,21 @@ describe('P2-36.2: hold-out разбиение корпуса', () => {
     const secondRow = rows[1] ?? { id: 'S1', text: 'y' };
     const dup = holdoutSplit([firstRow, firstRow, secondRow], 0.7);
     expect(dup.dev.length + dup.test.length).toBe(3);
+  });
+});
+
+describe('P2-36.2: группы одинаковых текстов корпуса (clone groups)', () => {
+  it('группирует нормализованно одинаковые тексты, сортирует по размеру и не берёт одиночки', () => {
+    const groups = cloneGroupsOf([
+      { id: 'S1', text: 'Система платит.', expect: 'SA-STR-021' },
+      { id: 'S2', text: '  система   платит. ', expect: null },
+      { id: 'S3', text: 'Система платит.', expect: 'SA-STR-021' },
+      { id: 'S4', text: 'Другой текст.', expect: null },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.ids).toEqual(['S1', 'S2', 'S3']);
+    expect(groups[0]?.expects).toEqual(['"SA-STR-021"', 'null']);
+    expect(cloneGroupsOf([{ text: 'один' }])).toEqual([]);
   });
 });
 

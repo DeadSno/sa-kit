@@ -442,13 +442,19 @@ export const SaKitConfigSchema = z.strictObject({
       requireDefinitions: z.boolean().default(false),
     })
     .default(() => ({ terms: [], requireDefinitions: false })),
-  // F-30.2/F-33.3: opt-in требования к полноте (SA-STR-047 бизнес-цель, SA-STR-051 аспекты сценариев).
+  // F-30.2/F-33.3: opt-in требования к полноте (SA-STR-047 бизнес-цель, SA-STR-051 аспекты сценариев,
+  // SA-STR-054 позитивная/негативная ветки сценария).
   requirements: z
     .strictObject({
       requireBusinessGoal: z.boolean().default(false),
       requireScenarioAspects: z.boolean().default(false),
+      requireScenarioBranches: z.boolean().default(false),
     })
-    .default(() => ({ requireBusinessGoal: false, requireScenarioAspects: false })),
+    .default(() => ({
+      requireBusinessGoal: false,
+      requireScenarioAspects: false,
+      requireScenarioBranches: false,
+    })),
   ids: z
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),
@@ -812,6 +818,17 @@ export const DOMAIN_PROFILES: Record<
         message: 'Нет мер идемпотентности, 2FA/SCA (раздел «Идемпотентность и 2FA/SCA»)',
         severity: 'warn',
       },
+      {
+        // F-31.2 (остаток): негативные доменные сценарии платёжных операций.
+        id: 'SA-CUS-914',
+        title: 'Негативные сценарии платежей: отказ и оспаривание (банк)',
+        kind: 'required-section',
+        pattern:
+          '(негативн|ошибк|отказ|оспариван|chargeback).*(плат[её]ж|перевод|транзакц|операц)|(плат[её]ж|перевод|транзакц|операц).*(негативн|ошибк|отказ|оспариван|chargeback)',
+        message:
+          'Нет раздела негативных сценариев платёжных операций: отказ платежа, оспаривание/chargeback, возврат средств (требование F-31.2)',
+        severity: 'warn',
+      },
     ],
     failUnder: 80,
   },
@@ -839,6 +856,17 @@ export const DOMAIN_PROFILES: Record<
         message: 'Нет раздела исключений покрытия (требование F-31.2)',
         severity: 'warn',
       },
+      {
+        // F-31.2 (остаток): негативные доменные сценарии страхования.
+        id: 'SA-CUS-922',
+        title: 'Отказ в покрытии и споры по убыткам (страхование)',
+        kind: 'required-section',
+        pattern:
+          '(негативн|ошибк|отказ|спор).*(покрыт|страхов|убытк|выплат)|(покрыт|страхов|убытк|выплат).*(негативн|ошибк|отказ|спор)',
+        message:
+          'Нет раздела негативных сценариев страхования: отказ в покрытии, спор по убытку/выплате (требование F-31.2)',
+        severity: 'warn',
+      },
     ],
   },
   telecom: {
@@ -861,7 +889,8 @@ export const DOMAIN_PROFILES: Record<
         id: 'SA-CUS-931',
         title: 'SLA/доступность (телеком)',
         kind: 'required-section',
-        pattern: 'sla|доступност|availability',
+        // F-31.3: заголовок именно про целевое SLA (не про его измерение — это SA-CUS-933).
+        pattern: '^sla|доступност.*sla|availability',
         message: 'Нет раздела SLA/доступности (требование F-31.3)',
         severity: 'warn',
       },
@@ -872,6 +901,17 @@ export const DOMAIN_PROFILES: Record<
         pattern: 'трафик|протокол|интерфейс|время задерж|latency|throughput|protocol',
         message:
           'Нет раздела трафика/протоколов/интерфейсов с временными характеристиками (F-31.3)',
+        severity: 'warn',
+      },
+      {
+        // F-31.3 (остаток): связь SLA с измерениями/тестами.
+        id: 'SA-CUS-933',
+        title: 'Измерение SLA и мониторинг доступности (телеком)',
+        kind: 'required-section',
+        pattern:
+          '(sla|доступност).*(измер|мониторинг|тест|верификац)|(измер|мониторинг|тест|верификац).*(sla|доступност)',
+        message:
+          'Нет раздела измерения/мониторинга SLA и доступности (связь целевого SLA с измерениями и тестами, F-31.3)',
         severity: 'warn',
       },
     ],
@@ -904,8 +944,20 @@ export const DOMAIN_PROFILES: Record<
         id: 'SA-CUS-941',
         title: 'Безопасность/риски (ASPICE)',
         kind: 'required-section',
-        pattern: 'безопасност|safety|риск|hazard',
+        // F-31.3: риск-верификационная связь — SA-CUS-943/952, здесь нужен раздел безопасности.
+        pattern: 'безопасност|safety|hazard',
         message: 'Нет раздела безопасности/рисков (требование F-31.3)',
+        severity: 'warn',
+      },
+      {
+        // F-31.3 (остаток): связь требований с тестами/верификацией и рисками.
+        id: 'SA-CUS-943',
+        title: 'Верификация и трассировка требований к тестам (ASPICE)',
+        kind: 'required-section',
+        pattern:
+          '(верификац|тестирован|трассиров).*(тест|требован|риск)|(тест).*(верификац|трассиров)',
+        message:
+          'Нет раздела верификации/тестирования и трассировки требований к тестам и рискам (F-31.3)',
         severity: 'warn',
       },
     ],
@@ -931,8 +983,18 @@ export const DOMAIN_PROFILES: Record<
         id: 'SA-CUS-951',
         title: 'Риск-контроли/верификация (IEC 62304)',
         kind: 'required-section',
-        pattern: 'риск|risk|верификац|verification',
+        // F-31.3: связь риск-контролей с тестами — SA-CUS-952; здесь раздел рисков/верификации.
+        pattern: '^риск.*верификац|верификац.*риск|^risk|risk.*verification|verification.*risk',
         message: 'Нет раздела рисков/верификации (требование F-31.3)',
+        severity: 'warn',
+      },
+      {
+        // F-31.3 (остаток): риск-контроли связаны с тестами/верификацией.
+        id: 'SA-CUS-952',
+        title: 'Связь риск-контролей с верификацией и тестами (IEC 62304)',
+        kind: 'required-section',
+        pattern: '(риск).*(контрол|тест|верификац)|(контрол|тест|верификац).*(риск)',
+        message: 'Нет раздела связи риск-контролей с верификацией и тестами (F-31.3)',
         severity: 'warn',
       },
     ],
@@ -958,8 +1020,19 @@ export const DOMAIN_PROFILES: Record<
         id: 'SA-CUS-961',
         title: 'Нормативные ссылки (ГОСТ)',
         kind: 'required-section',
-        pattern: 'нормативн|гост|ссылки',
+        // F-31.3: испытания по ссылкам — SA-CUS-962; здесь сам раздел нормативных ссылок.
+        pattern: '^нормативн|гост',
         message: 'Нет раздела нормативных ссылок (требование F-31.3)',
+        severity: 'warn',
+      },
+      {
+        // F-31.3 (остаток): испытания/приёмка связаны с нормативными ссылками.
+        id: 'SA-CUS-962',
+        title: 'Испытания и приёмка по нормативным ссылкам (ГОСТ)',
+        kind: 'required-section',
+        pattern:
+          '(нормативн|гост).*(испытан|приёмк|приемк|верификац|тест)|(испытан|приёмк|приемк).*(нормативн|гост)',
+        message: 'Нет раздела испытаний/приёмки, связанного с нормативными ссылками (F-31.3)',
         severity: 'warn',
       },
     ],
@@ -986,6 +1059,17 @@ export const DOMAIN_PROFILES: Record<
         kind: 'required-section',
         pattern: 'возврат|return',
         message: 'Нет раздела возвратов/возврата средств (требование F-31.2)',
+        severity: 'warn',
+      },
+      {
+        // F-31.2 (остаток): негативные доменные сценарии e-commerce.
+        id: 'SA-CUS-972',
+        title: 'Негативные сценарии заказа и оплаты (e-commerce)',
+        kind: 'required-section',
+        pattern:
+          '(негативн|ошибк|отказ|недоступ|отсутств).*(товар|заказ|оплат|доставк|возврат)|(товар|заказ|оплат|доставк|возврат).*(негативн|ошибк|отказ|недоступ|отсутств)',
+        message:
+          'Нет раздела негативных сценариев заказа/оплаты: недоступность товара, неуспешная оплата, отказ в возврате (требование F-31.2)',
         severity: 'warn',
       },
     ],

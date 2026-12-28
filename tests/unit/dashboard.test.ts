@@ -40,6 +40,33 @@ describe('F-37.1: трендовые метрики истории', () => {
     expect(html).toContain('макс. просадка: 15');
     expect(html).toContain('gate пройден: 67%');
   });
+
+  it('F-37.1 (остаток): time-to-approve по циклам утверждений (approved:true), медиана и последний цикл', () => {
+    const entries = [
+      { ts: '2026-01-01T00:00:00Z', score: 80 },
+      { ts: '2026-01-03T00:00:00Z', score: 90 },
+      { ts: '2026-01-05T00:00:00Z', score: 95, approved: true },
+      { ts: '2026-01-06T00:00:00Z', score: 85 },
+      { ts: '2026-01-09T00:00:00Z', score: 100, approved: true },
+      { ts: '2026-01-20T00:00:00Z', score: 88 },
+    ];
+    const trend = summarizeHistoryTrend(entries, new Date('2026-03-01T00:00:00Z'));
+    // Цикл 1: 01.01 → 05.01 = 96 ч; цикл 2: 06.01 → 09.01 = 72 ч; третий цикл не завершён.
+    expect(trend).toMatchObject({
+      approvals: 2,
+      timeToApproveHours: [96, 72],
+      medianTimeToApproveHours: 84,
+      lastTimeToApproveHours: 72,
+    });
+    expect(renderDashboardHtml(entries)).toContain('медиана time-to-approve: 84 ч');
+    // Утверждение первым прогоном цикла длительность не даёт, но счётчик утверждений растёт.
+    const immediate = summarizeHistoryTrend(
+      [{ ts: '2026-01-01T00:00:00Z', score: 90, approved: true }],
+      new Date('2026-03-01T00:00:00Z'),
+    );
+    expect(immediate.approvals).toBe(1);
+    expect(immediate.timeToApproveHours).toBeUndefined();
+  });
 });
 
 describe('F-37.2: dashboard', () => {

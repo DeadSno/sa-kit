@@ -16,6 +16,8 @@ export interface HistoryEntry {
   gate?: string;
   role?: string;
   domain?: string;
+  /** F-37.1 (остаток): запись помечена как утверждение (`lint --history-approved`); ts — время утверждения. */
+  approved?: boolean;
 }
 
 export interface HistoryTrendSummary {
@@ -37,13 +39,20 @@ export interface HistoryTrendSummary {
   ageDays?: number;
   /** Последний прогон старше 30 дней. */
   stale?: boolean;
+  /** F-37.1 (остаток): записей с `approved: true`. */
+  approvals?: number;
+  /** Длительности завершённых циклов утверждения в часах (от первого прогона цикла до утверждения), по порядку. */
+  timeToApproveHours?: number[];
+  medianTimeToApproveHours?: number;
+  lastTimeToApproveHours?: number;
 }
 
 /**
  * F-37.1: трендовые метрики истории — крайние/лучшее score, максимальная просадка
  * и доля снижений между соседними прогонами, gate pass rate по exitCode записей,
- * возраст последнего прогона (stale > 30 дней). Время до утверждения (time-to-approve)
- * из JSONL не вычисляется: в истории нет событий утверждения.
+ * возраст последнего прогона (stale > 30 дней). Time-to-approve (остаток): циклы между
+ * утверждениями (`approved: true`) — от первого прогона цикла до записи утверждения;
+ * цикл без прогонов перед утверждением или без валидных ts не измеряется.
  */
 export function summarizeHistoryTrend(
   entries: HistoryEntry[],
@@ -63,6 +72,38 @@ export function summarizeHistoryTrend(
   }
   const gateEntries = entries.filter((e) => e.exitCode !== undefined);
   const gatePass = gateEntries.filter((e) => e.exitCode === 0).length;
+  // F-37.1 (остаток): циклы утверждения — старт цикла: ts первого прогона после прошлого утверждения.
+  const approvals = entries.filter((e) => e.approved === true).length;
+  const durations: number[] = [];
+  let cycleStartIdx = 0;
+  const tsOf = (i: number): number => {
+    const ts = entries[i]?.ts;
+    return ts ? Date.parse(ts) : Number.NaN;
+  };
+  let cycleStartTs = tsOf(0);
+  entries.forEach((e, idx) => {
+    if (e.approved !== true) return;
+    const approvalTs = e.ts ? Date.parse(e.ts) : Number.NaN;
+    if (
+      idx > cycleStartIdx &&
+      Number.isFinite(cycleStartTs) &&
+      Number.isFinite(approvalTs) &&
+      approvalTs >= cycleStartTs
+    ) {
+      durations.push(Math.round(((approvalTs - cycleStartTs) / 3_600_000) * 10) / 10);
+    }
+    cycleStartIdx = idx + 1;
+    cycleStartTs = tsOf(idx + 1);
+  });
+  const medianOf = (xs: number[]): number => {
+    const sorted = [...xs].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const value =
+      sorted.length % 2 === 1
+        ? (sorted[mid] ?? 0)
+        : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+    return Math.round(value * 10) / 10;
+  };
   const lastTime = last?.ts ? Date.parse(last.ts) : Number.NaN;
   const ageDays = Number.isFinite(lastTime)
     ? Math.max(0, Math.floor((now.getTime() - lastTime) / 86_400_000))
@@ -88,6 +129,14 @@ export function summarizeHistoryTrend(
       : {}),
     ...(last?.ts ? { lastTs: last.ts } : {}),
     ...(ageDays !== undefined ? { ageDays, stale: ageDays > 30 } : {}),
+    ...(approvals > 0 ? { approvals } : {}),
+    ...(durations.length > 0
+      ? {
+          timeToApproveHours: durations,
+          medianTimeToApproveHours: medianOf(durations),
+          lastTimeToApproveHours: durations[durations.length - 1],
+        }
+      : {}),
   };
 }
 
@@ -353,6 +402,11 @@ export function renderDashboardHtml(
     trend.ageDays !== undefined
       ? `последний прогон: ${trend.ageDays} дн. назад${trend.stale ? ' (stale >30 дн.)' : ''}`
       : '',
+    trend.medianTimeToApproveHours !== undefined
+      ? `медиана time-to-approve: ${trend.medianTimeToApproveHours} ч (утверждений: ${trend.approvals ?? 0})`
+      : trend.approvals !== undefined
+        ? `утверждений: ${trend.approvals} (time-to-approve не измерен)`
+        : '',
   ].filter(Boolean);
   const trendLine = trendParts.length > 0 ? `<p>${escapeHtml(trendParts.join(', '))}</p>` : '';
   const trendsBlock = [

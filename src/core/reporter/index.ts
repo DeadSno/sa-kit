@@ -76,6 +76,8 @@ const EN_PHRASES: [string, string][] = [
   ['ожидается', 'expected'],
   ['исчерпан бюджет времени', 'time budget exhausted'],
   ['исчерпан бюджет вызовов', 'call budget exhausted'],
+  ['позитивной ветки', 'positive branch'],
+  ['негативной ветки', 'negative branch'],
 ];
 
 /** Динамические шаблоны сообщений правил (F-19.2a): покрывают все шаблоны SA-STR-*. */
@@ -296,6 +298,10 @@ const EN_PATTERNS: [RegExp, string][] = [
     'Decision table: identical conditions give different outcomes (rows $1 and $2)',
   ],
   [/^Сценарий «(.+)» не покрывает аспекты: (.+)$/, 'Scenario "$1" does not cover aspects: $2'],
+  [
+    /^Сценарий без обязательной ветки: нет (.+) — назовите основной\/успешный и негативный\/альтернативный сценарии отдельными разделами$/,
+    'Scenario without a required branch: missing $1 — name the main/success and negative/alternative scenarios as separate sections',
+  ],
   [/^UML: дублируется участник «(.+)»$/, 'UML: duplicate participant "$1"'],
   [
     /^UML: участник «(.+)» в сообщении не объявлен$/,
@@ -310,6 +316,28 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^UML: нераспознанная строка sequenceDiagram «(.+)»$/,
     'UML: unrecognized sequenceDiagram line "$1"',
   ],
+  [
+    /^UML: deactivate участника «(.+)» без предшествующего activate$/,
+    'UML: deactivate of participant "$1" without a preceding activate',
+  ],
+  [
+    /^UML: участник «(.+)» уже уничтожен \(повторный destroy\)$/,
+    'UML: participant "$1" is already destroyed (duplicate destroy)',
+  ],
+  [
+    /^UML: сообщение уничтоженному участнику «(.+)» после destroy$/,
+    'UML: message to destroyed participant "$1" after destroy',
+  ],
+  [
+    /^UML: уничтоженный участник «(.+)» отправляет сообщение$/,
+    'UML: destroyed participant "$1" sends a message',
+  ],
+  [
+    /^UML: активация участника «(.+)» не закрыта \(нет deactivate\)$/,
+    'UML: activation of participant "$1" is not closed (no deactivate)',
+  ],
+  [/^DFD: поток из узла «(.+)» в сам себя$/, 'DFD: flow from node "$1" to itself'],
+  [/^DFD: дублирующийся поток «(.+)» -> «(.+)»$/, 'DFD: duplicate flow "$1" -> "$2"'],
   [
     /^Модель данных: диаграмма объявляет сущность «(.+)», которой нет в dataModel\.entities$/,
     'Data model: diagram declares entity "$1" that is absent from dataModel.entities',
@@ -397,15 +425,16 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-047': 'Requirement without a business goal or source',
   'SA-STR-048':
     'ER data model: undeclared entity in a relationship, duplicate entity/attribute, or empty invariant',
-  'SA-STR-049': 'DFD diagram: dangling flow, duplicate node, or isolated node',
+  'SA-STR-049': 'DFD diagram: dangling flow, duplicate node, isolated node, or self-flow',
   'SA-STR-050':
     'Decision table: empty cells or contradictory rows (same conditions, different outcome)',
   'SA-STR-051':
     'Scenario aspects missing: boundaries, authorization, concurrency, pre/postconditions',
   'SA-STR-052':
-    'UML sequence diagram: dangling participant, duplicate participant, or unclosed block',
+    'UML sequence diagram: dangling participant, duplicate participant, unclosed block, or lifecycle',
   'SA-STR-053':
     'UML class diagram: dangling class in a relationship, duplicate member, or unclosed class block',
+  'SA-STR-054': 'Scenario without a positive or negative branch',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

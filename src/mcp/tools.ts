@@ -22,6 +22,8 @@ import {
   DRAFT_PROMPT_VERSION,
   diagnosticsFromFindings,
   docsOfInputs,
+  draftAcFromStory,
+  draftMeetingSummary,
   draftTcFromAc,
   FINDINGS_JSON_SCHEMA,
   fetchJsonGuarded,
@@ -320,7 +322,13 @@ export async function callTool(
           path: doc.path,
         }),
         outputSchema: DRAFT_JSON_SCHEMA,
-        ...(kind === 'tc-from-ac' ? { deterministicDraft: draftTcFromAc(parsed) } : {}),
+        ...(kind === 'tc-from-ac'
+          ? { deterministicDraft: draftTcFromAc(parsed) }
+          : kind === 'ac-from-story'
+            ? { deterministicDraft: draftAcFromStory(parsed) }
+            : kind === 'meeting-summary'
+              ? { deterministicDraft: draftMeetingSummary(parsed) }
+              : {}),
         privacyNote:
           'sa-kit не отправляет документ в сеть в этом режиме; решает модель вашего MCP-клиента.',
       };

@@ -1,10 +1,12 @@
 import {
   applyFrontmatterRelations,
   buildRequirementGraph,
+  diffRequirementGraphs,
   findGraphCycles,
   formatGraph,
   graphImpact,
   parseDocument,
+  parseRequirementGraph,
   suggestFrontmatterRelations,
 } from '../../src/core/index.js';
 
@@ -207,6 +209,91 @@ describe('requirement graph (F-11)', () => {
     expect(graphImpact(graph, 'US-001')).toEqual([]);
     const cycles = findGraphCycles(graph, ['supersedes']);
     expect(cycles.some((c) => c.join(' ') === 'FR-01 FR-02 FR-01')).toBe(true);
+  });
+
+  it('F-30.2: diff baseline графа — узлы/рёбра/изменённые рёбра и циклы без зависимости от точки старта', () => {
+    const baseline = parseRequirementGraph({
+      schemaVersion: 1,
+      nodes: [
+        { id: 'FR-01', kind: 'functional-requirement', path: 'a.md' },
+        { id: 'FR-02', kind: 'functional-requirement', path: 'b.md' },
+        { id: 'US-001', kind: 'user-story', path: 'us.md' },
+      ],
+      edges: [
+        { from: 'FR-01', to: 'FR-02', relation: 'supersedes', source: 'frontmatter' },
+        { from: 'FR-02', to: 'FR-01', relation: 'supersedes', source: 'frontmatter' },
+        { from: 'US-001', to: 'FR-01', relation: 'implements', source: 'inline' },
+      ],
+    });
+    const current = parseRequirementGraph({
+      schemaVersion: 1,
+      nodes: [
+        { id: 'FR-02', kind: 'functional-requirement', path: 'b.md' },
+        { id: 'FR-01', kind: 'functional-requirement', path: 'a.md' },
+        { id: 'NFR-01', kind: 'nfr', path: 'nfr.md' },
+      ],
+      edges: [
+        // Тот же цикл supersedes, но обход начнётся с FR-02 — новым цикл не считается.
+        { from: 'FR-02', to: 'FR-01', relation: 'supersedes', source: 'frontmatter' },
+        { from: 'FR-01', to: 'FR-02', relation: 'supersedes', source: 'frontmatter' },
+        { from: 'FR-02', to: 'NFR-01', relation: 'depends-on', source: 'inline', mandatory: true },
+      ],
+    });
+    const diff = diffRequirementGraphs(baseline, current);
+    expect(diff.addedNodes.map((n) => n.id)).toEqual(['NFR-01']);
+    expect(diff.removedNodes.map((n) => n.id)).toEqual(['US-001']);
+    expect(diff.addedEdges).toEqual([
+      {
+        from: 'FR-02',
+        to: 'NFR-01',
+        relation: 'depends-on',
+        source: 'inline',
+        mandatory: true,
+      },
+    ]);
+    expect(diff.removedEdges).toEqual([
+      { from: 'US-001', to: 'FR-01', relation: 'implements', source: 'inline' },
+    ]);
+    expect(diff.changedEdges).toEqual([]);
+    expect(diff.newCycles).toEqual([]);
+    expect(diff.resolvedCycles).toEqual([]);
+
+    // Изменение mandatory у той же тройки (from,to,relation) — changedEdges, не add/remove.
+    const flipped = parseRequirementGraph({
+      schemaVersion: 1,
+      nodes: current.nodes,
+      edges: current.edges.map((e) =>
+        e.from === 'FR-02' && e.to === 'NFR-01' ? { ...e, mandatory: false } : e,
+      ),
+    });
+    const flipDiff = diffRequirementGraphs(current, flipped);
+    expect(flipDiff.addedEdges).toEqual([]);
+    expect(flipDiff.removedEdges).toEqual([]);
+    expect(flipDiff.changedEdges).toHaveLength(1);
+    expect(flipDiff.changedEdges[0]?.before.mandatory).toBe(true);
+    expect(flipDiff.changedEdges[0]?.after.mandatory).toBeUndefined();
+
+    // Убранное ребро цикла — resolved cycle.
+    const acyclic = parseRequirementGraph({
+      schemaVersion: 1,
+      nodes: baseline.nodes,
+      edges: baseline.edges.filter((e) => !(e.from === 'FR-02' && e.to === 'FR-01')),
+    });
+    const cycleDiff = diffRequirementGraphs(baseline, acyclic);
+    expect(cycleDiff.resolvedCycles).toHaveLength(1);
+    expect(cycleDiff.newCycles).toEqual([]);
+  });
+
+  it('F-30.2: parseRequirementGraph отклоняет битую структуру с понятной ошибкой', () => {
+    expect(() => parseRequirementGraph({ schemaVersion: 2, nodes: [], edges: [] })).toThrow(
+      /schemaVersion 2/,
+    );
+    expect(() => parseRequirementGraph({ edges: [] })).toThrow(/nodes/);
+    expect(() => parseRequirementGraph({ nodes: [{ kind: 'nfr' }], edges: [] })).toThrow(/id/);
+    expect(() =>
+      parseRequirementGraph({ nodes: [], edges: [{ from: 'FR-01', relation: 'depends-on' }] }),
+    ).toThrow(/from\/to/);
+    expect(() => parseRequirementGraph(null)).toThrow(/nodes и edges/);
   });
 
   it('форматы mermaid/dot/json', () => {

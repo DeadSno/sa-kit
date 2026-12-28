@@ -34,6 +34,38 @@ function asRules(expect: unknown): string[] {
   );
 }
 
+export interface CorpusCloneGroup {
+  /** Нормализованный текст (trim, схлопнутые пробелы, lower-case) — ключ группы. */
+  text: string;
+  ids: string[];
+  /** Разные expect-значения группы (JSON-строка), отсортированы. */
+  expects: string[];
+}
+
+/**
+ * P2-36.2 (остаток): группы кейсов с одинаковым нормализованным текстом.
+ * Одинаковый текст при разных разметках/шаблонных добавках harness — не независимые
+ * наблюдения: группы публикуются отдельно (scripts/corpus-eval.mjs --clone-groups),
+ * чтобы цифры корпуса не выдавались за независимые кейсы.
+ */
+export function cloneGroupsOf(
+  items: readonly { id?: unknown; text: string; expect?: unknown }[],
+): CorpusCloneGroup[] {
+  const byText = new Map<string, CorpusCloneGroup>();
+  for (const [idx, item] of items.entries()) {
+    const key = item.text.trim().replace(/\s+/g, ' ').toLowerCase();
+    const group = byText.get(key) ?? { text: key, ids: [], expects: [] };
+    group.ids.push(typeof item.id === 'string' && item.id ? item.id : `#${idx + 1}`);
+    const expectKey = JSON.stringify(item.expect ?? null);
+    if (!group.expects.includes(expectKey)) group.expects.push(expectKey);
+    byText.set(key, group);
+  }
+  return [...byText.values()]
+    .filter((g) => g.ids.length > 1)
+    .map((g) => ({ ...g, expects: [...g.expects].sort() }))
+    .sort((a, b) => b.ids.length - a.ids.length || (a.ids[0] ?? '').localeCompare(b.ids[0] ?? ''));
+}
+
 /** Подсчёт provenance по строкам JSONL размеченного корпуса. */
 export function buildRuleProvenance(labeledJsonl: string): ProvenanceReport {
   const byRule: Record<string, RuleProvenance> = {};

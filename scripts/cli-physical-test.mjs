@@ -1469,6 +1469,59 @@ try {
     `init=${domTplInit.status} lint=${domTplLint.status} domDiags=${domTplDiags.length}`,
   );
 
+  // F-31.2/F-31.3: скелеты всех доменов проходят новые правила; без раздела — warn SA-CUS-914
+  const domTplAllBad = [];
+  for (const domName of ['insurance', 'telecom', 'aspice', 'iec62304', 'gost', 'ecommerce']) {
+    const p = join(tmp, `domain-template-${domName}-proj`);
+    mkdirSync(p, { recursive: true });
+    const initRun = await runCli(['init', '--domain-template', domName], p);
+    writeFileSync(
+      join(p, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], domain: domName }),
+      'utf8',
+    );
+    const lintRun = await runCli(['lint', '--format', 'json'], p);
+    let lintJson = null;
+    try {
+      lintJson = JSON.parse(lintRun.stdout);
+    } catch {
+      lintJson = null;
+    }
+    const domDiags = (lintJson?.files?.[0]?.diagnostics ?? []).filter((d) =>
+      d.ruleId.startsWith('SA-CUS-9'),
+    );
+    if (initRun.status !== 0 || lintRun.status !== 0 || domDiags.length > 0) {
+      domTplAllBad.push(`${domName}:${domDiags.map((d) => d.ruleId).join(',')}`);
+    }
+  }
+  const bankNegProj = join(tmp, 'domain-bank-neg-proj');
+  mkdirSync(join(bankNegProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(bankNegProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }),
+    'utf8',
+  );
+  writeFileSync(
+    join(bankNegProj, 'spec', 'a.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Платёж\nstatus: draft\nregulatoryBasis: 152-ФЗ\n---\n\n# Платёж\n\nСистема должна проводить платёж за 2 секунды.\n\n## Аудит операций\n\nЖурнал хранится 30 дней.\n\n## Идемпотентность и 2FA/SCA\n\nПовтор не создаёт платёж.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const bankNegRun = await runCli(['lint', '--format', 'json'], bankNegProj);
+  let bankNegJson = null;
+  try {
+    bankNegJson = JSON.parse(bankNegRun.stdout);
+  } catch {
+    bankNegJson = null;
+  }
+  const bankNeg914 = (bankNegJson?.files?.[0]?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-CUS-914',
+  );
+  check(
+    'F-31.2/F-31.3: domain-template всех профилей чист по SA-CUS-9; банк без негативных сценариев платежей ловит SA-CUS-914',
+    domTplAllBad.length === 0 && bankNeg914.length === 1,
+    `bad=${domTplAllBad.join(';')} 914=${bankNeg914.length}`,
+  );
+
   // F-34.3: запрещённый термин глоссария в диаграмме (SA-STR-038)
   const tdProj = join(tmp, 'term-diagram-proj');
   mkdirSync(join(tdProj, 'spec'), { recursive: true });
@@ -1636,6 +1689,105 @@ try {
     `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
   );
 
+  // F-33.3 (остаток): SA-STR-054 opt-in обязательные позитивная/негативная ветки
+  const brProj = join(tmp, 'branches-proj');
+  mkdirSync(join(brProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(brProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], requirements: { requireScenarioBranches: true } }),
+    'utf8',
+  );
+  const brDoc = (id, body) =>
+    `---\nid: ${id}\ntype: user-story\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nКак пользователь, я хочу оплачивать, чтобы был результат.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+  writeFileSync(
+    join(brProj, 'spec', 'thin.md'),
+    brDoc('US-051', 'Покупатель оплачивает заказ; при ошибке ввода платёж отклоняется.\n\n## Негативный сценарий\n\nОшибка.'),
+    'utf8',
+  );
+  writeFileSync(
+    join(brProj, 'spec', 'both.md'),
+    brDoc('US-052', '## Основной сценарий\n\nПокупатель оплачивает, заказ оплачен.\n\n## Негативный сценарий\n\nПлатёж отклоняется с ошибкой.'),
+    'utf8',
+  );
+  const brRun = await runCli(['lint', '--format', 'json'], brProj);
+  let brReport = null;
+  try {
+    brReport = JSON.parse(brRun.stdout);
+  } catch {
+    brReport = null;
+  }
+  const brThin = (brReport?.files?.find((f) => f.path.includes('thin.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-054',
+  );
+  const brBoth = (brReport?.files?.find((f) => f.path.includes('both.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-054',
+  );
+  check(
+    'F-33.3: SA-STR-054 при opt-in требует явно названную позитивную ветку сверх SA-STR-009',
+    brRun.status === 0 &&
+      brThin.length === 1 &&
+      brThin[0].message.includes('позитивной ветки') &&
+      !brThin[0].message.includes('негативной ветки и') &&
+      brBoth.length === 0,
+    `status=${brRun.status} thin=${brThin.length} both=${brBoth.length}`,
+  );
+
+  // F-34.2 (остаток): SA-STR-052 жизненный цикл участников, SA-STR-049 потоки в сам себя/дубли
+  const seqProj = join(tmp, 'seq-lifecycle-proj');
+  mkdirSync(join(seqProj, 'spec'), { recursive: true });
+  writeFileSync(join(seqProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const seqDoc = (id, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nСистема должна отвечать за 2 секунды.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(seqProj, 'spec', 'bad.md'),
+    seqDoc(
+      'FR-051',
+      '```mermaid\nsequenceDiagram\n  participant Buyer\n  participant Shop\n  deactivate Shop\n  Buyer->>Shop: запрос\n  destroy Shop\n  Buyer->>Shop: после destroy\n  activate Buyer\n```',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(seqProj, 'spec', 'good.md'),
+    seqDoc(
+      'FR-052',
+      '```mermaid\nsequenceDiagram\n  participant Buyer\n  participant Shop\n  Buyer->>+Shop: запрос\n  Shop-->>Buyer: ответ\n  Buyer->>-Shop: завершено\n```\n\n```dfd\nEXTERNAL Customer\nPROCESS 1.0 Обработка заказа\nSTORE Orders\nCustomer -> 1.0 : заказ\n1.0 -> STORE Orders : запись заказа\nSTORE Orders -> 1.0 : чтение заказа\n1.0 -> Customer : подтверждение\n```',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(seqProj, 'spec', 'dfd-bad.md'),
+    seqDoc(
+      'FR-053',
+      '```dfd\nEXTERNAL Customer\nPROCESS 1.0 Обработка\nSTORE Orders\nCustomer -> 1.0 : заказ\nCustomer -> 1.0 : заказ\n1.0 -> 1.0 : повтор\n1.0 -> STORE Orders : запись\n```',
+    ),
+    'utf8',
+  );
+  const seqRun = await runCli(['lint', '--format', 'json'], seqProj);
+  let seqReport = null;
+  try {
+    seqReport = JSON.parse(seqRun.stdout);
+  } catch {
+    seqReport = null;
+  }
+  const seqDiags = (name, ruleId) =>
+    (seqReport?.files?.find((f) => f.path.includes(name))?.diagnostics ?? []).filter(
+      (d) => d.ruleId === ruleId,
+    );
+  const seqBad = seqDiags('bad.md', 'SA-STR-052');
+  const seqDfdBad = seqDiags('dfd-bad.md', 'SA-STR-049');
+  check(
+    'F-34.2: SA-STR-052 ловит deactivate без activate, сообщение после destroy и незакрытую активацию; SA-STR-049 — поток в сам себя и дубль потока',
+    seqRun.status === 0 &&
+      seqBad.some((d) => d.message.includes('без предшествующего activate')) &&
+      seqBad.some((d) => d.message.includes('после destroy')) &&
+      seqBad.some((d) => d.message.includes('не закрыта')) &&
+      seqDfdBad.some((d) => d.message.includes('в сам себя')) &&
+      seqDfdBad.some((d) => d.message.includes('дублирующийся поток')) &&
+      seqDiags('good.md', 'SA-STR-052').length === 0 &&
+      seqDiags('good.md', 'SA-STR-049').length === 0,
+    `bad=${seqBad.length} dfdBad=${seqDfdBad.length}`,
+  );
+
   // F-33.4: SA-STR-029 запрещает заменённый термин (replaces онтологии) в прозе
   const repProj = join(tmp, 'replaces-proj');
   mkdirSync(join(repProj, 'spec'), { recursive: true });
@@ -1684,6 +1836,38 @@ try {
       domMetJson.byDomain.every((d) => d.precision === 100 && d.recall === 100) &&
       domMetJson.note.includes('не является сертификацией'),
     `status=${domMet.status} domains=${domMetJson?.byDomain?.length}`,
+  );
+
+  // F-30.2 (остаток): trace --baseline/--baseline-update — diff графа с прошлым прогоном
+  const f30Proj = join(tmp, 'f30-baseline-proj');
+  mkdirSync(join(f30Proj, 'spec'), { recursive: true });
+  writeFileSync(join(f30Proj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const f30Doc = (id, type, title, body) =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: ${title}\nstatus: draft\n---\n\n# ${title}\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(join(f30Proj, 'spec', 'us.md'), f30Doc('US-001', 'user-story', 'Оплата', 'Реализует FR-01.'), 'utf8');
+  writeFileSync(join(f30Proj, 'spec', 'fr.md'), f30Doc('FR-01', 'prd', 'Платёж', 'Зависит от NFR-01.'), 'utf8');
+  writeFileSync(join(f30Proj, 'spec', 'nfr.md'), f30Doc('NFR-01', 'nfr', 'Скорость', 'Система должна отвечать за 2 секунды.'), 'utf8');
+  await runCli(['trace', '--baseline-update', 'baseline.json', '--format', 'json'], f30Proj);
+  writeFileSync(join(f30Proj, 'spec', 'fr.md'), f30Doc('FR-01', 'prd', 'Платёж', 'Заменяет FR-02.'), 'utf8');
+  writeFileSync(join(f30Proj, 'spec', 'fr2.md'), f30Doc('FR-02', 'prd', 'Старый платёж', 'Заменяет FR-01.'), 'utf8');
+  const f30Run = await runCli(['trace', '--baseline', 'baseline.json', '--format', 'json'], f30Proj);
+  let f30Json = null;
+  try {
+    f30Json = JSON.parse(f30Run.stdout);
+  } catch {
+    f30Json = null;
+  }
+  writeFileSync(join(f30Proj, 'bad.json'), '{"schemaVersion":2,"nodes":[],"edges":[]}', 'utf8');
+  const f30Bad = await runCli(['trace', '--baseline', 'bad.json', '--format', 'json'], f30Proj);
+  check(
+    'F-30.2: trace --baseline-update/--baseline отдаёт diff графа (узлы/рёбра/новый цикл), битый baseline — exit 2',
+    existsSync(join(f30Proj, 'baseline.json')) &&
+      f30Json?.graphDiff?.addedNodes?.map((n) => n.id).join(',') === 'FR-02' &&
+      f30Json?.graphDiff?.removedEdges?.some((e) => e.from === 'FR-01' && e.to === 'NFR-01') === true &&
+      f30Json?.graphDiff?.newCycles?.length === 1 &&
+      f30Bad.status === 2 &&
+      f30Bad.stderr.includes('schemaVersion 2'),
+    `diff=${JSON.stringify(f30Json?.graphDiff)} badStatus=${f30Bad.status}`,
   );
 
   // F-31.3: SA-CUS-932/942 трафик/протоколы и интерфейсы/время (telecom/aspice)
@@ -1870,6 +2054,47 @@ try {
       typeof trendJson?.trend?.maxDrop === 'number' &&
       trendJson?.trend?.stale === false,
     `hist=${JSON.stringify(trendHist.map((e) => [e.score, e.exitCode, e.gate, e.role]))} trend=${JSON.stringify(trendJson?.trend)}`,
+  );
+
+  // F-37.1 (остаток): time-to-approve — --history-approved пишет approved, dashboard считает медиану циклов
+  const approveSeeded = [
+    { ts: '2026-01-01T00:00:00Z', score: 80, exitCode: 0 },
+    { ts: '2026-01-03T00:00:00Z', score: 90, exitCode: 0 },
+    { ts: '2026-01-05T00:00:00Z', score: 95, exitCode: 0, approved: true },
+    { ts: '2026-01-06T00:00:00Z', score: 85, exitCode: 0 },
+    { ts: '2026-01-09T00:00:00Z', score: 100, exitCode: 0, approved: true },
+    { ts: '2026-01-20T00:00:00Z', score: 88, exitCode: 0 },
+  ];
+  writeFileSync(
+    join(trendProj, 'seeded-history.jsonl'),
+    `${approveSeeded.map((e) => JSON.stringify(e)).join('\n')}\n`,
+    'utf8',
+  );
+  const approveDash = await runCli(['dashboard', '--format', 'json', 'seeded-history.jsonl'], trendProj);
+  let approveJson = null;
+  try {
+    approveJson = JSON.parse(approveDash.stdout);
+  } catch {
+    approveJson = null;
+  }
+  const approveLive = await runCli(
+    ['lint', '--history', 'history.jsonl', '--history-approved', '--gate', 'review', '--role', 'qa'],
+    trendProj,
+  );
+  const approveHist = readFileSync(join(trendProj, 'history.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  check(
+    'F-37.1: time-to-approve — dashboard по засеянной истории даёт median=84ч, lint --history-approved пишет approved:true',
+    approveJson?.trend?.approvals === 2 &&
+      approveJson?.trend?.medianTimeToApproveHours === 84 &&
+      approveJson?.trend?.lastTimeToApproveHours === 72 &&
+      approveLive.status === 0 &&
+      approveHist.length === 3 &&
+      approveHist[2]?.approved === true,
+    `trend=${JSON.stringify(approveJson?.trend)} liveApproved=${approveHist[2]?.approved}`,
   );
 
   // F-34.1/F-30.2: словарь статусов реестра/переходы и opt-in SA-STR-047 бизнес-цели
