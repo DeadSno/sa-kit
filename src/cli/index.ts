@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -24,6 +24,7 @@ import {
   buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
+  collectDeclaredIds,
   computeTraceGaps,
   createAgentProvider,
   createAnthropicProvider,
@@ -973,6 +974,7 @@ const traceCommand = program
   .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
   .option('--gaps', 'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)')
   .option('--impact <ID>', 'транзитивный impact изменения узла графа (F-30.3)')
+  .option('--since <ref>', 'impact для требований, изменённых с git-рефа (F-30.3)')
   .option('--matrix', 'матрица требование×тест (F-30.3)')
   .option(
     '--junit <path>',
@@ -1027,6 +1029,16 @@ const traceCommand = program
           }
         | undefined;
       let impact: { id: string; distance: number }[] | undefined;
+      const sinceRef =
+        typeof opts.since === 'string' && opts.since ? (opts.since as string) : undefined;
+      let since:
+        | {
+            ref: string;
+            changedFiles: string[];
+            changedIds: string[];
+            impact: { id: string; distance: number }[];
+          }
+        | undefined;
       let matrix:
         | {
             tests: string[];
@@ -1034,9 +1046,53 @@ const traceCommand = program
             ac: { id: string; ac: string; coveredBy: string[]; covered: boolean }[];
           }
         | undefined;
-      if (wantGaps || wantMatrix || impactId !== undefined) {
+      if (wantGaps || wantMatrix || impactId !== undefined || sinceRef !== undefined) {
         const graphDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
         const graph = buildRequirementGraph(graphDocs);
+        if (sinceRef !== undefined) {
+          // F-30.3: `--since <ref>` — git diff изменённых файлов с рефа → ID требований → impact.
+          const diff = spawnSync('git', ['diff', '--name-only', sinceRef, '--', '.'], {
+            cwd,
+            encoding: 'utf8',
+          });
+          if (diff.status !== 0) {
+            fail(
+              `git diff --name-only ${sinceRef} не выполнился: ${(diff.stderr || diff.stdout || '').trim() || 'git недоступен'}`,
+            );
+            return;
+          }
+          const changedFiles = diff.stdout
+            .split(/\r?\n/)
+            .map((l) => l.trim().replaceAll('\\', '/'))
+            .filter(Boolean);
+          const changedSet = new Set(changedFiles);
+          const changedIds = [
+            ...new Set(
+              graphDocs
+                .filter((d) =>
+                  changedSet.has((d.path.split('#')[0] ?? d.path).replaceAll('\\', '/')),
+                )
+                .flatMap((d) => collectDeclaredIds(d).map((id) => baseId(id))),
+            ),
+          ].sort();
+          const merged = new Map<string, number>();
+          for (const id of changedIds) {
+            if (!merged.has(id)) merged.set(id, 0);
+            for (const hit of graphImpact(graph, id)) {
+              const prev = merged.get(hit.id);
+              const dist = hit.distance;
+              if (prev === undefined || dist < prev) merged.set(hit.id, dist);
+            }
+          }
+          since = {
+            ref: sinceRef,
+            changedFiles,
+            changedIds,
+            impact: [...merged.entries()]
+              .map(([id, distance]) => ({ id, distance }))
+              .sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)),
+          };
+        }
         if (impactId !== undefined) {
           if (!graph.nodes.some((n) => n.id === baseId(impactId))) {
             fail(`Неизвестный узел графа для --impact: ${impactId}`);
@@ -1074,6 +1130,7 @@ const traceCommand = program
               ...report,
               ...(gaps ? { gaps } : {}),
               ...(impact ? { impact } : {}),
+              ...(since ? { since } : {}),
               ...(matrix ? { matrix } : {}),
             },
             null,
@@ -1119,6 +1176,16 @@ const traceCommand = program
           cliLog(`Impact ${impactId}:`);
           for (const hit of impact) cliLog(`  ${hit.id} (расстояние ${hit.distance})`);
           if (impact.length === 0) cliLog('  —');
+        }
+        if (since) {
+          cliLog(
+            `Изменено с ${since.ref}: файлов ${since.changedFiles.length}, требований ${since.changedIds.join(', ') || '—'}`,
+          );
+          cliLog('Impact изменённых требований:');
+          for (const hit of since.impact) {
+            cliLog(`  ${hit.id} (расстояние ${hit.distance})`);
+          }
+          if (since.impact.length === 0) cliLog('  —');
         }
         if (matrix) {
           cliLog('Матрица требование×тест:');

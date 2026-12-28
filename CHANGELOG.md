@@ -355,6 +355,12 @@
 
 Проверено: unit-тест (7 доменов), typecheck/lint/build, полный набор тестов и физические скрипты PASS.
 
+### Проход 2026-12-28 (49): F-30.3 `trace --since <ref>` — задача F-30.3 закрыта
+
+- **F-30.3**: `trace --since <ref>` — `git diff --name-only <ref>` → ID требований из изменённых файлов → транзитивный impact по графу (JSON-поле `since`, текст-вывод); ошибка git-рефа — exit 2.
+
+Проверено: физический сценарий в `scripts/cli-physical-test.mjs` (git-репо, правка FR-01 → `since.changedIds=['FR-01']`, impact содержит US-001 distance 1); typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

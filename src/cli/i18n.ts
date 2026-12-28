@@ -51,6 +51,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'lifecycle-гейт (discovery|review|design|test|acceptance|maintenance), F-32.2',
     'lifecycle gate (discovery|review|design|test|acceptance|maintenance), F-32.2',
   ],
+  [
+    'impact для требований, изменённых с git-рефа (F-30.3)',
+    'impact for requirements changed since a git ref (F-30.3)',
+  ],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',

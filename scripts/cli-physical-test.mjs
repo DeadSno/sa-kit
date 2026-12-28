@@ -871,6 +871,30 @@ try {
       `createdId=${createdId ?? '(нет)'} status=${initRun.status} dup=${dupDiags.length} id002=${id002Diags.length}`,
     );
   }
+  // F-30.3: trace --since <ref> — git diff изменённых требований → транзитивный impact
+  const sinceProj = join(tmp, 'since-proj');
+  mkdirSync(join(sinceProj, 'spec'), { recursive: true });
+  writeFileSync(join(sinceProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const doc = (id, type, body) => `---\nid: ${id}\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+  writeFileSync(join(sinceProj, 'spec', 'us.md'), doc('US-001', 'user-story', 'Реализует FR-01.'), 'utf8');
+  writeFileSync(join(sinceProj, 'spec', 'fr.md'), doc('FR-01', 'prd', 'Текст варианта один.'), 'utf8');
+  const git = (args) => spawnSync('git', args, { cwd: sinceProj, encoding: 'utf8' });
+  git(['init', '-q']);
+  git(['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'add', '.']);
+  git(['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init']);
+  writeFileSync(join(sinceProj, 'spec', 'fr.md'), doc('FR-01', 'prd', 'Текст варианта два.'), 'utf8');
+  const sinceRun = await runCli(
+    ['trace', '--since', 'HEAD', '--format', 'json', '--fail-under-coverage', '0'],
+    sinceProj,
+  );
+  const sinceJson = JSON.parse(sinceRun.stdout || '{}');
+  check(
+    'F-30.3: trace --since HEAD даёт impact требований из изменённых файлов',
+    sinceRun.status === 0 &&
+      sinceJson.since?.changedIds?.includes('FR-01') &&
+      sinceJson.since?.impact?.some((h) => h.id === 'US-001' && h.distance === 1),
+    `status=${sinceRun.status} since=${JSON.stringify(sinceJson.since ?? null)}`,
+  );
   // F-37.3: эталонный dashboard-сценарий — lint --history дважды + dashboard с --report
   const dashProj = join(tmp, 'dashboard-proj');
   mkdirSync(join(dashProj, 'spec'), { recursive: true });
