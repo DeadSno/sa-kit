@@ -275,6 +275,13 @@
 
 Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/mcp-http/rootdir PASS; temp-прогоны: `--domain bank` на FR без regulatoryBasis → SA-CUS-910 error/exit 1, неизвестный домен → exit 2; dashboard по истории из 2 прогонов пишет HTML с трендом +15.
 
+### Проход 2026-12-28 (36): F-34.2 Mermaid (SA-STR-037), F-32.2 lifecycle-гейты
+
+- **F-34.2 (частично)**: новое правило SA-STR-037 — Mermaid-блоки: тип диаграммы на первой строке, баланс скобок/кавычек, ID-токены узлов обязаны быть объявлены в воркспейсе; диапазон правил до `SA-STR-001…037`, +2 корпусных кейса (457; TP=302).
+- **F-32.2 (частично)**: `lint --gate discovery|review|design|test|acceptance|maintenance` (`applyLifecycleGate`): stage-оверлеи severity поверх роли/домена, maintenance поднимает failUnder до ≥80; неизвестный гейт — ошибка конфига.
+
+Проверено: typecheck/lint/build, unit/integration suite, corpus-eval gate 100%, физические cli/lsp/mcp-http/rootdir PASS; temp-прогоны: висячий FR-99 в Mermaid → SA-STR-037; `--gate test` даёт SA-STR-036 warn, `--gate acceptance` — error/exit 1.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

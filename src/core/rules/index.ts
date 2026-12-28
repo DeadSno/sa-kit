@@ -1761,6 +1761,84 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-34.2: Mermaid-блоки — тип диаграммы на первой строке, баланс скобок/кавычек
+    // и ID-токены, не объявленные в воркспейсе (висячие узлы диаграммы).
+    id: 'SA-STR-037',
+    title: 'Диаграмма Mermaid: нет типа/небаланс скобок/висячий ID',
+    defaultSeverity: 'warn',
+    check: ({ doc, config, index }) => {
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const lineRange = (line: number): SourceRange => ({
+        start: { line, column: 1 },
+        end: { line, column: 1 },
+      });
+      const push = (message: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-037', message, lineRange(line)));
+      };
+      const diagramTypes =
+        /^(graph|flowchart|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram|mindmap|timeline|pie|gantt|gitGraph|journey|quadrantChart|sankey-beta|xychart-beta|kanban|architecture-beta)\b/;
+      let i = 0;
+      while (i < lines.length) {
+        if (!/^```mermaid\s*$/.test((lines[i] ?? '').trim())) {
+          i++;
+          continue;
+        }
+        const startLine = i + 1; // 1-based строка fences
+        const blockLines: string[] = [];
+        i++;
+        while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
+          blockLines.push(lines[i] ?? '');
+          i++;
+        }
+        i++; // закрывающий fence
+        const firstMeaningful = blockLines.find(
+          (l) => l.trim() !== '' && !l.trim().startsWith('%%'),
+        );
+        if (!firstMeaningful || !diagramTypes.test(firstMeaningful.trim())) {
+          push('Диаграмма Mermaid: первая строка не задаёт тип диаграммы', startLine);
+        }
+        const joined = blockLines.join('\n');
+        for (const [open, close] of [
+          ['[', ']'],
+          ['{', '}'],
+          ['(', ')'],
+        ] as const) {
+          const opens = joined.split(open).length - 1;
+          const closes = joined.split(close).length - 1;
+          if (opens !== closes) {
+            push(
+              `Диаграмма Mermaid: небаланс «${open}…${close}» (${opens} открывающих, ${closes} закрывающих)`,
+              startLine,
+            );
+            break;
+          }
+        }
+        if (joined.split('"').length % 2 === 0) {
+          push('Диаграмма Mermaid: непарная двойная кавычка', startLine);
+        }
+        const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+        blockLines.forEach((blockLine, offset) => {
+          tokenRe.lastIndex = 0;
+          for (const m of blockLine.matchAll(tokenRe)) {
+            const base = baseId(m[0]);
+            if (!/^(?:US|UC|FR|NFR|TC)-/.test(base)) continue;
+            const targets = index.get(base);
+            if (!targets || targets.length === 0) {
+              push(
+                `Диаграмма Mermaid: ID ${m[0]} не объявлен в воркспейсе`,
+                startLine + 1 + offset,
+              );
+            }
+          }
+        });
+      }
+      finishDiagCap(cap, out, 'SA-STR-037', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

@@ -259,6 +259,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-034': 'NFR without a measurable threshold (no number with unit, threshold or percent)',
   'SA-STR-035': 'Registry entry: missing owner, overdue due date, or ADR without requirement links',
   'SA-STR-036': 'Acceptance-criteria item without test coverage (only with tracing)',
+  'SA-STR-037': 'Mermaid diagram: missing diagram type, unbalanced brackets, or dangling ID',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

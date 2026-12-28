@@ -571,6 +571,82 @@ export const ROLE_PROFILES: Record<
   },
 };
 
+export type SaKitGate = 'discovery' | 'review' | 'design' | 'test' | 'acceptance' | 'maintenance';
+export const SA_KIT_GATES: readonly SaKitGate[] = [
+  'discovery',
+  'review',
+  'design',
+  'test',
+  'acceptance',
+  'maintenance',
+];
+
+/** F-32.2: lifecycle-гейты этапов — severity-оверлеи поверх конфига/роли (явные rules сильнее). */
+export const LIFECYCLE_GATES: Record<
+  SaKitGate,
+  { description: string; rules: Record<string, RuleSeverityOverride>; failUnder?: number }
+> = {
+  discovery: {
+    description: 'Выявление: триада, негатив, термины — пробелы видны сразу',
+    rules: { 'SA-STR-005': 'error', 'SA-STR-009': 'error', 'SA-STR-029': 'error' },
+  },
+  review: {
+    description: 'Согласование: связи, дубли, термины, измеримость NFR',
+    rules: {
+      'SA-STR-010': 'error',
+      'SA-STR-025': 'warn',
+      'SA-STR-029': 'error',
+      'SA-STR-034': 'warn',
+    },
+  },
+  design: {
+    description: 'Проектирование: статусы/циклы, дубли, границы, NFR-пороги',
+    rules: {
+      'SA-STR-023': 'error',
+      'SA-STR-025': 'error',
+      'SA-STR-030': 'error',
+      'SA-STR-034': 'error',
+    },
+  },
+  test: {
+    description: 'Тестирование: критерии, измеримость, покрытие AC/TC',
+    rules: {
+      'SA-STR-007': 'error',
+      'SA-STR-008': 'error',
+      'SA-STR-021': 'error',
+      'SA-STR-024': 'error',
+      'SA-STR-036': 'warn',
+    },
+  },
+  acceptance: {
+    description: 'Приёмка: измеримость и полное покрытие AC тестами',
+    rules: {
+      'SA-STR-007': 'error',
+      'SA-STR-021': 'error',
+      'SA-STR-024': 'error',
+      'SA-STR-036': 'error',
+    },
+  },
+  maintenance: {
+    description: 'Сопровождение: дубли ID, supersedes-циклы, дубликаты; failUnder ≥ 80',
+    rules: { 'SA-STR-003': 'error', 'SA-STR-023': 'error', 'SA-STR-025': 'warn' },
+    failUnder: 80,
+  },
+};
+
+export function applyLifecycleGate(config: SaKitConfig, gate: string): SaKitConfig {
+  if (!(SA_KIT_GATES as readonly string[]).includes(gate)) {
+    throw new Error(`Неизвестный гейт "${gate}": ожидается ${SA_KIT_GATES.join(', ')}`);
+  }
+  const profile = LIFECYCLE_GATES[gate as SaKitGate];
+  const next: SaKitConfig = structuredClone(config);
+  next.rules = { ...profile.rules, ...next.rules };
+  if (profile.failUnder !== undefined) {
+    next.thresholds.failUnder = Math.max(next.thresholds.failUnder, profile.failUnder);
+  }
+  return next;
+}
+
 export function applyRoleProfile(config: SaKitConfig, role: string): SaKitConfig {
   if (!(SA_KIT_ROLES as readonly string[]).includes(role)) {
     throw new Error(`Неизвестная роль "${role}": ожидается ${SA_KIT_ROLES.join(', ')}`);

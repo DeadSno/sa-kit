@@ -453,3 +453,5 @@
 {"id":"S400","text":"Система должна быть доступна не менее 99,9% времени.","section":"Формулировка","expect":null,"source":"synthetic F-33.1 (SA-STR-034): negative-nfr-threshold","type":"nfr","idOverride":"NFR-900"}
 {"id":"S401","text":"Допущение о сроках поставки вендора.","section":"Формулировка","expect":"SA-STR-035","source":"synthetic F-34.1 (SA-STR-035): positive-registry-overdue","fm":{"registry":"assumption","due":"2020-01-01"}}
 {"id":"S402","text":"Риск перегрузки команды.","section":"Формулировка","expect":null,"source":"synthetic F-34.1 (SA-STR-035): negative-registry-ok","fm":{"registry":"risk","owner":"anna","due":"2999-01-01"}}
+{"id":"S403","text":"Схема потоков:\n\n```mermaid\ngraph TD\n A[FR-99]\n```","section":"Формулировка","expect":"SA-STR-037","source":"synthetic F-34.2 (SA-STR-037): positive-mermaid-dangling"}
+{"id":"S404","text":"Схема потоков:\n\n```mermaid\ngraph TD\n A[US-900] --> B\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-037): negative-mermaid-ok"}

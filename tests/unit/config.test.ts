@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   applyDomainProfile,
   applyEnvOverrides,
+  applyLifecycleGate,
   applyRoleProfile,
   configToJsonSchema,
   DEFAULT_CONFIG,
@@ -296,6 +297,14 @@ describe('config', () => {
     writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ domain: 'bank' }), 'utf8');
     const loaded = loadConfig(root);
     expect(loaded.config.customRules.some((r) => r.id === 'SA-CUS-910')).toBe(true);
+  });
+
+  it('F-32.2: lifecycle-гейты acceptance/test накладывают severity; неизвестный гейт — ошибка', () => {
+    const base = parseConfig({}, 'x.json');
+    expect(applyLifecycleGate(base, 'acceptance').rules['SA-STR-036']).toBe('error');
+    expect(applyLifecycleGate(base, 'test').rules['SA-STR-036']).toBe('warn');
+    expect(applyLifecycleGate(base, 'maintenance').thresholds.failUnder).toBeGreaterThanOrEqual(80);
+    expect(() => applyLifecycleGate(base, 'release')).toThrow(/Неизвестный гейт/);
   });
 
   it('P2-19.4: изменение extends-файла инвалидирует кэш конфига в WorkspaceContext', () => {

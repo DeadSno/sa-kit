@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import {
   applyBaseline,
   applyDomainProfile,
+  applyLifecycleGate,
   applyRoleProfile,
   applySaKitPreset,
   applySemanticReplacements,
@@ -362,6 +363,10 @@ program
     '--domain <name>',
     'доменный профиль (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
   )
+  .option(
+    '--gate <stage>',
+    'lifecycle-гейт (discovery|review|design|test|acceptance|maintenance), F-32.2',
+  )
   .option('--no-cache', 'не использовать кэш семантики')
   .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
   .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
@@ -402,6 +407,10 @@ program
       // F-31.1: доменный профиль поверх ролевого; поле domain конфига уже применено при загрузке.
       if (typeof opts.domain === 'string' && opts.domain) {
         config = applyDomainProfile(config, opts.domain);
+      }
+      // F-32.2: lifecycle-гейт поверх домена; явный --fail-under ниже сильнее.
+      if (typeof opts.gate === 'string' && opts.gate) {
+        config = applyLifecycleGate(config, opts.gate);
       }
       if (opts.collections) config.collections.enabled = true;
       if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;

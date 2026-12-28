@@ -47,6 +47,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'доменный профиль (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
     'domain profile (bank|insurance|telecom|aspice|iec62304|gost|ecommerce), F-31.1',
   ],
+  [
+    'lifecycle-гейт (discovery|review|design|test|acceptance|maintenance), F-32.2',
+    'lifecycle gate (discovery|review|design|test|acceptance|maintenance), F-32.2',
+  ],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',

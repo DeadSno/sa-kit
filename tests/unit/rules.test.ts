@@ -1630,6 +1630,43 @@ status: draft
   });
 });
 
+describe('F-34.2: SA-STR-037 Mermaid', () => {
+  const doc037 = (block: string): string => `---
+id: US-980
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+${block}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+
+## Негативный сценарий
+
+Ошибка.
+`;
+  const run037 = (block: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc037(block) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-037');
+
+  it('висячий ID и небаланс — warn; валидная диаграмма со своим ID — чисто', () => {
+    expect(run037('```mermaid\ngraph TD\n A[FR-99]\n```')).toHaveLength(1);
+    expect(run037('```mermaid\ngraph TD\n A[US-980] --> B\n```')).toHaveLength(0);
+    expect(run037('```mermaid\nA --> B\n```')).toHaveLength(1);
+    expect(run037('```mermaid\ngraph TD\n A[broken --> B\n```')).toHaveLength(1);
+    expect(run037('Обычный текст без диаграммы.')).toHaveLength(0);
+  });
+});
+
 describe('F-34.1: SA-STR-035 реестры', () => {
   const regDoc = (fmExtra: string, body = 'Текст записи.'): string => `---
 id: US-960
