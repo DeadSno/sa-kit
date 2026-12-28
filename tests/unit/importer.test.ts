@@ -1,16 +1,74 @@
+import { deflateRawSync } from 'node:zlib';
 import {
   DEFAULT_CONFIG,
   detectImportFormat,
   formatReqif,
+  importDocx,
   importDoorstop,
   importOpenApi,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  importXlsx,
   parseDocument,
   parseReqif,
   runStructural,
 } from '../../src/core/index.js';
+
+/** Минимальный ZIP-writer (deflate) для тестовых DOCX/XLSX-контейнеров. */
+function makeZip(files: Record<string, string>): Buffer {
+  const chunks: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc32 = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (const b of buf) c = (crcTable[(c ^ b) & 0xff] ?? 0) ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const data = Buffer.from(text, 'utf8');
+    const comp = deflateRawSync(data);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(comp.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, comp);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt16LE(0x800, 8);
+    c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(crc, 16);
+    c.writeUInt32LE(comp.length, 20);
+    c.writeUInt32LE(data.length, 24);
+    c.writeUInt16LE(nameBuf.length, 28);
+    c.writeUInt32LE(offset, 42);
+    central.push(c, nameBuf);
+    offset += local.length + nameBuf.length + comp.length;
+  }
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  const count = Object.keys(files).length;
+  eocd.writeUInt16LE(count, 8);
+  eocd.writeUInt16LE(count, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, cd, eocd]);
+}
 
 const lintErrors = (docs: { file: string; content: string }[]): string[] => {
   const report = runStructural(
@@ -182,6 +240,63 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(detectImportFormat('openapi.yaml')).toBe('openapi');
     expect(detectImportFormat('requirements.reqif')).toBe('reqif');
     expect(detectImportFormat('export.xml')).toBe('reqif');
+    expect(detectImportFormat('spec.docx')).toBe('docx');
+    expect(detectImportFormat('spec.xlsx')).toBe('xlsx');
+  });
+
+  it('F-35.2: DOCX импортируется с провенансом (секции по Heading1, fallback по модальности)', () => {
+    const para = (text: string, style?: string): string =>
+      `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+    const xml = `<w:document><w:body>${para('FR-001 Оплата заказа', 'Heading1')}${para('Система должна обрабатывать заказ за 2 секунды.')}${para('Дополнительный контекст.', 'Heading2')}${para('Детали контекста.')}${para('FR-002 Возврат', 'Heading1')}${para('Система должна возвращать средства за 5 дней.')}</w:body></w:document>`;
+    const docs = importDocx(makeZip({ 'word/document.xml': xml }), 'spec.docx');
+    expect(docs.map((d) => d.file)).toEqual(['FR-001.md', 'FR-002.md']);
+    expect(docs[0]?.content).toContain('title: "FR-001 Оплата заказа"');
+    expect(docs[0]?.content).toContain('Система должна обрабатывать заказ за 2 секунды.');
+    expect(docs[0]?.content).toContain('### Дополнительный контекст.');
+    expect(docs[0]?.content).toContain('Источник: spec.docx');
+    expect(docs[1]?.content).toContain('возвращать средства за 5 дней');
+    expect(lintErrors(docs)).toEqual([]);
+
+    // Без заголовков: требования — абзацы с модальностью.
+    const plain = `<w:document><w:body>${para('Система должна отвечать за 2 секунды.')}${para('Вводный абзац без модальности.')}${para('Система должна хранить журнал 30 дней.')}</w:body></w:document>`;
+    const plainDocs = importDocx(makeZip({ 'word/document.xml': plain }), 'plain.docx');
+    expect(plainDocs).toHaveLength(2);
+    expect(plainDocs[0]?.content).toContain('отвечать за 2 секунды');
+    expect(plainDocs[1]?.content).toContain('хранить журнал 30 дней');
+    // Не DOCX — понятная ошибка.
+    expect(() => importDocx(Buffer.from('not a zip'))).toThrow(/Не ZIP-архив/);
+  });
+
+  it('F-35.2: XLSX импортируется с провенансом (лист/строка), статусы и типы нормализуются', () => {
+    const shared = [
+      '<sst>',
+      '<si><t>ID</t></si><si><t>Название</t></si><si><t>Описание</t></si>',
+      '<si><t>Статус</t></si><si><t>US-001</t></si><si><t>Вход</t></si>',
+      '<si><t>Как пользователь, я хочу входить за 2 секунды.</t></si>',
+      '<si><t>implemented</t></si>',
+      '</sst>',
+    ].join('');
+    const sheet = [
+      '<worksheet><sheetData>',
+      '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>',
+      '<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="s"><v>5</v></c><c r="C2" t="s"><v>6</v></c><c r="D2" t="s"><v>7</v></c></row>',
+      '</sheetData></worksheet>',
+    ].join('');
+    const zip = makeZip({
+      'xl/sharedStrings.xml': shared,
+      'xl/workbook.xml':
+        '<workbook><sheets><sheet name="Требования" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels':
+        '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      'xl/worksheets/sheet1.xml': sheet,
+    });
+    const docs = importXlsx(zip, 'spec.xlsx');
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.file).toBe('US-001.md');
+    expect(docs[0]?.content).toContain('title: "Вход"');
+    expect(docs[0]?.content).toContain('status: approved');
+    expect(docs[0]?.content).toContain('Источник: spec.xlsx › лист «Требования», строка 2');
+    expect(lintErrors(docs)).toEqual([]);
   });
 
   it('P2-52.1: OpenAPI summary true/[x]/null/123/двоеточие/решётка — строковый YAML title', () => {

@@ -422,6 +422,12 @@
 
 Проверено: интеграционный MCP-тест (динамический ID, чтобы тест-файл не засчитывался как покрытие): `[TRACE] ...AC1 не покрыт тестом`, оба `[REGISTRY]`-вопроса; typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (60): F-35.2 импорт DOCX/XLSX
+
+- **F-35.2 (частично)**: минимальный ZIP-ридер (`readZipEntries`, zlib inflateRaw), `importDocx` (Heading1-секции / абзацы с модальностью), `importXlsx` (shared strings, workbook rels, колонки id/title/description/type/status), provenance в теле, `detectImportFormat` + CLI `import --format docx|xlsx` (автоопределение), docs/INTEGRATION.
+
+Проверено: unit-тесты с ZIP-билдером (DOCX-секции, fallback по модальности, XLSX с листом «Требования»/строкой 2, статус implemented → approved, lint 0 ошибок, не-ZIP → ошибка); temp-CLI: `import spec.docx` → FR-001.md, `import spec.xlsx` → US-001.md, lint files=2 errors=0; typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

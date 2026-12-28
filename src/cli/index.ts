@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
@@ -51,11 +51,13 @@ import {
   graphImpact,
   type ImportFile,
   type IncrementalState,
+  importDocx,
   importDoorstop,
   importOpenApi,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  importXlsx,
   isArtifactTemplate,
   isTargetTemplateType,
   isTemplateType,
@@ -1550,12 +1552,12 @@ program
 program
   .command('import')
   .description(
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif (формат определяется по --format или расширению)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (формат определяется по --format или расширению)',
   )
   .argument('<file>', 'path к файлу/каталогу источника')
   .option(
     '--format <format>',
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (по умолчанию — автоопределение)',
   )
   .option('--output <dir>', 'каталог вывода', 'spec')
   .option('--force', 'перезаписывать существующие импортированные документы')
@@ -1565,10 +1567,12 @@ program
       let format = (opts.format as string | undefined)?.toLowerCase();
       if (
         format !== undefined &&
-        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs', 'reqif'].includes(format)
+        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs', 'reqif', 'docx', 'xlsx'].includes(
+          format,
+        )
       ) {
         fail(
-          `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif`,
+          `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx`,
         );
         return;
       }
@@ -1611,6 +1615,17 @@ program
           return;
         }
         docs = importReqif(parseReqif(source));
+      } else if (format === 'docx' || format === 'xlsx') {
+        let buf: Buffer;
+        try {
+          buf = readFileSync(abs);
+        } catch (err) {
+          fail(
+            `Не читается ${format.toUpperCase()} ${file}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        docs = format === 'docx' ? importDocx(buf, basename(abs)) : importXlsx(buf, basename(abs));
       } else {
         let spec: unknown;
         try {

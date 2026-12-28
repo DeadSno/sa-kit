@@ -1,5 +1,8 @@
 import { parse as parseYaml } from 'yaml';
 import type { ReqifItem } from '../exporter/index.js';
+import { extractDocxParagraphs, extractXlsxRows } from './office.js';
+
+export { readZipEntries } from './office.js';
 
 export interface ImportedMarkdownDoc {
   file: string;
@@ -134,10 +137,15 @@ function buildDoc(opts: {
   originalUid?: string;
   links?: string[];
   status?: string;
+  /** F-35.2: провенанс импорта (файл/лист/строка) — попадает в тело документа. */
+  provenance?: string;
 }): ImportedMarkdownDoc {
   const title = oneLine(opts.title) || opts.id;
   const normalizedStatus = normalizeImportStatus(opts.status);
   const bodyParts = [clean(opts.body)];
+  if (opts.provenance) {
+    bodyParts.push(`Источник: ${oneLine(opts.provenance)}.`);
+  }
   if (opts.originalUid && opts.originalUid !== opts.id) {
     bodyParts.push(`Исходный UID: ${oneLine(opts.originalUid)}.`);
   }
@@ -389,16 +397,181 @@ export function importReqif(items: ReqifItem[]): ImportedMarkdownDoc[] {
   return docs;
 }
 
-/** Автоопределение формата импорта по имени/расширению (F-22.3, F-29: ReqIF). */
+/** Уровень заголовка Word по стилю параграфа (Heading1/Title → 1, Heading2 → 2…). */
+function docxHeadingLevel(style: string): number | undefined {
+  const s = style.trim();
+  if (!s) return undefined;
+  const m = /^heading\s*(\d+)$/i.exec(s) ?? /^заголовок\s*(\d+)$/i.exec(s);
+  if (m?.[1]) return Math.min(6, Math.max(1, Number(m[1])));
+  if (/^title$/i.test(s)) return 1;
+  if (/^[1-6]$/.test(s)) return Number(s);
+  return undefined;
+}
+
+/**
+ * F-35.2: DOCX → markdown-документы. Секции по Heading1 (подзаголовки → ##),
+ * без заголовков — по абзацам с модальностью (должен/shall/must), иначе один
+ * документ на файл. Провенанс (файл/абзац) сохраняется в теле.
+ */
+export function importDocx(buffer: Buffer, fileName = 'document.docx'): ImportedMarkdownDoc[] {
+  const paragraphs = extractDocxParagraphs(buffer);
+  const used = new Set<string>();
+  const docs: ImportedMarkdownDoc[] = [];
+  if (paragraphs.length === 0) return docs;
+  const headings = paragraphs
+    .map((p, idx) => ({ idx, level: docxHeadingLevel(p.style) }))
+    .filter((h): h is { idx: number; level: number } => h.level === 1);
+  if (headings.length > 0) {
+    let docIndex = 0;
+    for (let h = 0; h < headings.length; h++) {
+      const start = headings[h]?.idx ?? 0;
+      const end = headings[h + 1]?.idx ?? paragraphs.length;
+      const title = paragraphs[start]?.text ?? '';
+      const bodyLines: string[] = [];
+      for (let i = start + 1; i < end; i++) {
+        const p = paragraphs[i];
+        if (!p) continue;
+        const lvl = docxHeadingLevel(p.style);
+        bodyLines.push(lvl && lvl >= 2 ? `${'#'.repeat(Math.min(6, lvl + 1))} ${p.text}` : p.text);
+      }
+      docIndex++;
+      const rawId = /^([A-Z]{2,}(?:-[A-Z]{2,4})?-\d{2,6})\b/.exec(title)?.[1] ?? `REQ-${docIndex}`;
+      const type = typeFromUid(rawId, 'prd');
+      const id = normalizeId(rawId, type, used);
+      docs.push(
+        buildDoc({
+          id,
+          type,
+          title: title.slice(0, 120),
+          body: bodyLines.join('\n\n'),
+          status: 'draft',
+          provenance: `${fileName} (§ ${docIndex}, абзац ${start + 1})`,
+        }),
+      );
+    }
+    return docs;
+  }
+  // Без H1: требования ищем по модальности; если не нашли — один документ из файла.
+  const reqRe = /(?:должен|должна|должно|должны|обязан[а]?|shall|must)(?![A-Za-zА-Яа-яЁё])/i;
+  const reqParas = paragraphs.filter((p) => reqRe.test(p.text));
+  if (reqParas.length > 0) {
+    reqParas.forEach((p, i) => {
+      const type = 'prd';
+      const id = normalizeId(`REQ-${i + 1}`, type, used);
+      docs.push(
+        buildDoc({
+          id,
+          type,
+          title: p.text.slice(0, 120),
+          body: p.text,
+          status: 'draft',
+          provenance: `${fileName} (абзац ${paragraphs.indexOf(p) + 1})`,
+        }),
+      );
+    });
+    return docs;
+  }
+  const type = 'prd';
+  const id = normalizeId('REQ-1', type, used);
+  docs.push(
+    buildDoc({
+      id,
+      type,
+      title: paragraphs[0]?.text.slice(0, 120) || fileName,
+      body: paragraphs.map((p) => p.text).join('\n\n'),
+      status: 'draft',
+      provenance: `${fileName} (весь документ, абзацев: ${paragraphs.length})`,
+    }),
+  );
+  return docs;
+}
+
+/** Заголовок колонки XLSX → роль (id/title/description/type/status). */
+function xlsxColumnRole(header: string): string | undefined {
+  const h = header.trim().toLowerCase().replace(/ё/g, 'е');
+  if (!h) return undefined;
+  if (/^(id|идентификатор|код|№|номер|uid)$/.test(h)) return 'id';
+  if (/^(title|название|наименование|заголовок|тема|summary)$/.test(h)) return 'title';
+  if (
+    /^(description|описание|текст|требование|requirement|statement|формулировка|текст требования)$/.test(
+      h,
+    )
+  ) {
+    return 'description';
+  }
+  if (/^(type|тип)$/.test(h)) return 'type';
+  if (/^(status|статус)$/.test(h)) return 'status';
+  if (/^(priority|приоритет)$/.test(h)) return 'priority';
+  return undefined;
+}
+
+/**
+ * F-35.2: XLSX → markdown-документы (первый лист: заголовок колонок id/title/
+ * description/type/status, иначе колонки 0/1/2). Провенанс: файл/лист/строка.
+ */
+export function importXlsx(buffer: Buffer, fileName = 'table.xlsx'): ImportedMarkdownDoc[] {
+  const rows = extractXlsxRows(buffer);
+  if (rows.length === 0) return [];
+  const sheetName = rows[0]?.sheet ?? 'Sheet1';
+  const sheetRows = rows
+    .filter((r) => r.sheet === sheetName)
+    .sort((a, b) => a.rowNumber - b.rowNumber);
+  const used = new Set<string>();
+  const docs: ImportedMarkdownDoc[] = [];
+  const header = sheetRows[0]?.cells ?? [];
+  const roles = header.map((h) => xlsxColumnRole(h));
+  const hasHeader = roles.some((r) => r === 'description' || r === 'title' || r === 'id');
+  const colIndex = (role: string): number => roles.indexOf(role);
+  const dataRows = hasHeader ? sheetRows.slice(1) : sheetRows;
+  const getCell = (cells: string[], role: string, fallbackIdx?: number): string => {
+    if (hasHeader) {
+      const idx = colIndex(role);
+      return idx >= 0 ? (cells[idx] ?? '').trim() : '';
+    }
+    return (cells[fallbackIdx ?? 0] ?? '').trim();
+  };
+  let docIndex = 0;
+  for (const row of dataRows) {
+    if (row.cells.every((c) => c.trim() === '')) continue;
+    const rawId = getCell(row.cells, 'id', 0);
+    const rawType = getCell(row.cells, 'type');
+    const type = typeFromUid(rawId, toType(rawType || 'requirement'));
+    const title = getCell(row.cells, 'title', 1);
+    const description = getCell(row.cells, 'description', 2);
+    const status = getCell(row.cells, 'status');
+    const priority = getCell(row.cells, 'priority');
+    docIndex++;
+    const id = normalizeId(rawId || `REQ-${docIndex}`, type, used);
+    const bodyParts = [description];
+    if (priority) bodyParts.push(`Приоритет: ${priority}.`);
+    docs.push(
+      buildDoc({
+        id,
+        type,
+        title:
+          title || description.split('\n')[0]?.slice(0, 80) || `${sheetName} r${row.rowNumber}`,
+        body: bodyParts.filter(Boolean).join('\n\n'),
+        originalUid: rawId || undefined,
+        status: status || 'draft',
+        provenance: `${fileName} › лист «${sheetName}», строка ${row.rowNumber}`,
+      }),
+    );
+  }
+  return docs;
+}
+
+/** Автоопределение формата импорта по имени/расширению (F-22.3, F-29: ReqIF, F-35.2: DOCX/XLSX). */
 export function detectImportFormat(
   input: string,
   isDirectory = false,
-): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' {
+): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' | 'docx' | 'xlsx' {
   const lower = input.toLowerCase();
   if (isDirectory || /(?:^|[\\/])(?:doorstop\.ya?ml|\.doorstop\.yml)$/.test(lower))
     return 'doorstop';
   if (lower.endsWith('.sdoc')) return 'strictdoc';
   if (/(?:^|[\\/])needs\.json$/.test(lower)) return 'sphinx-needs';
+  if (lower.endsWith('.docx')) return 'docx';
+  if (lower.endsWith('.xlsx')) return 'xlsx';
   if (lower.endsWith('.reqif') || lower.endsWith('.xml')) return 'reqif';
   return 'openapi';
 }
