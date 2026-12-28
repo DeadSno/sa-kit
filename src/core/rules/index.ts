@@ -2143,6 +2143,175 @@ export const RULES: RuleDef[] = [
       ];
     },
   },
+  {
+    // F-33.2: кросс-документное противоречие числовых параметров — одинаковая нормативная
+    // формулировка с разными значениями/единицами (2 с vs 5 с, 99,9% vs 99,5%);
+    // единицы нормализуются (мс/с/мин/ч, байты/КБ/МБ/ГБ, %, валюты, запросы/с).
+    id: 'SA-STR-043',
+    title: 'Противоречие между документами: разные числовые значения одного параметра',
+    defaultSeverity: 'warn',
+    check: ({ doc, index, config }) => {
+      const cap = diagCap(config);
+      const out: Diagnostic[] = [];
+      const NEG_RE =
+        /(?<![A-Za-zА-Яа-яЁё])(не\s+(?:должен|должна|должно|должны|обязан|обязана)|shall\s+not|must\s+not|should\s+not|shalln'?t|shouldn'?t|mustn'?t)(?![A-Za-zА-Яа-яЁё])/i;
+      const POS_RE =
+        /(?<![A-Za-zА-Яа-яЁё])(должен|должна|должно|должны|обязан|обязана|обязаны|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const NUM_SRC =
+        '(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(%|процент(?:а|ов)?|percent(?:s)?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|hours?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps)(?![A-Za-zА-Яа-яЁё0-9])';
+      const unitInfo = (rawUnit: string): { dim: string; factor: number } | undefined => {
+        const u = rawUnit.toLowerCase().replaceAll('ё', 'е').replace(/\./g, '').trim();
+        if (u === '%' || /^процент/.test(u) || /^percent/.test(u))
+          return { dim: 'percent', factor: 1 };
+        if (u === 'мс' || u === 'ms' || /^миллисекунд/.test(u) || /^millisecond/.test(u))
+          return { dim: 'time', factor: 0.001 };
+        if (u === 'с' || u === 's' || /^сек/.test(u) || /^sec/.test(u))
+          return { dim: 'time', factor: 1 };
+        if (/^мин/.test(u) || /^min/.test(u)) return { dim: 'time', factor: 60 };
+        if (u === 'ч' || u === 'h' || /^час/.test(u) || /^hour/.test(u))
+          return { dim: 'time', factor: 3600 };
+        if (/^(?:дн|день|дня|дней|сут|day)/.test(u)) return { dim: 'time', factor: 86400 };
+        if (/^(?:байт|byte)/.test(u)) return { dim: 'bytes', factor: 1 };
+        if (u === 'кб' || u === 'kb' || /^килобайт/.test(u)) return { dim: 'bytes', factor: 1024 };
+        if (u === 'мб' || u === 'mb' || /^мегабайт/.test(u))
+          return { dim: 'bytes', factor: 1024 ** 2 };
+        if (u === 'гб' || u === 'gb' || /^гигабайт/.test(u))
+          return { dim: 'bytes', factor: 1024 ** 3 };
+        if (u === 'тб' || u === 'tb' || /^терабайт/.test(u))
+          return { dim: 'bytes', factor: 1024 ** 4 };
+        if (u === '₽' || u === 'rub' || /^руб/.test(u)) return { dim: 'rub', factor: 1 };
+        if (u === '$' || u === 'usd') return { dim: 'usd', factor: 1 };
+        if (u === '€' || u === 'eur') return { dim: 'eur', factor: 1 };
+        if (u === 'rps' || u === 'qps' || u === 'tps' || /в\s+секунду/.test(u))
+          return { dim: 'rps', factor: 1 };
+        return undefined;
+      };
+      interface NumHit {
+        dim: string;
+        value: number;
+        raw: string;
+        offset: number;
+        length: number;
+      }
+      interface NumSentence {
+        key: string;
+        display: string;
+        hits: NumHit[];
+        line: number;
+        range: SourceRange;
+      }
+      const extract = (d: ParsedDocument): NumSentence[] => {
+        const items: NumSentence[] = [];
+        for (const segment of d.segments) {
+          const section = sectionHeadingAt(d, segment.range.start.line);
+          if (section && !isNormativeSection(section.text)) continue;
+          // Точки в десятичных дробях защищены от сплита предложений (как в SA-STR-034).
+          const text = protectEarsDots(segment.text);
+          const sentenceRe = /[^.!?…\n]+/g;
+          let s = sentenceRe.exec(text);
+          while (s !== null) {
+            const rawSentence = s[0];
+            if (rawSentence.trim()) {
+              const neg = NEG_RE.test(rawSentence);
+              const pos = neg || POS_RE.test(rawSentence);
+              if (pos) {
+                const re = new RegExp(NUM_SRC, 'giu');
+                const hits: NumHit[] = [];
+                const parts: string[] = [];
+                let last = 0;
+                let m = re.exec(rawSentence);
+                while (m !== null) {
+                  const info = unitInfo(m[3] ?? '');
+                  if (info) {
+                    const intPart = (m[1] ?? '').replace(/[ \u00A0\u202F]/g, '');
+                    const fracPart = m[2] ? `.${m[2]}` : '';
+                    const value = Number(`${intPart}${fracPart}`);
+                    if (Number.isFinite(value)) {
+                      parts.push(rawSentence.slice(last, m.index), '<n>');
+                      last = m.index + m[0].length;
+                      hits.push({
+                        dim: info.dim,
+                        value: value * info.factor,
+                        raw: m[0].replaceAll(EARS_DOT, '.'),
+                        offset: s.index + m.index,
+                        length: m[0].length,
+                      });
+                    }
+                  }
+                  m = re.exec(rawSentence);
+                }
+                if (hits.length > 0) {
+                  parts.push(rawSentence.slice(last));
+                  const keyBase = parts
+                    .join('')
+                    .replaceAll(EARS_DOT, '.')
+                    .toLowerCase()
+                    .replaceAll('ё', 'е')
+                    .replace(/[.,;:!?…()"«»]+/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  const letters = keyBase.replace(/<n>/g, '').replace(/[^a-zа-яе0-9]/g, '');
+                  const firstHit = hits[0];
+                  if (letters.length >= 12 && firstHit) {
+                    const range = locateInSegment(segment, firstHit.offset, firstHit.length);
+                    items.push({
+                      key: `${neg ? 'neg' : 'pos'}|${keyBase}`,
+                      display: keyBase,
+                      hits,
+                      line: range.start.line,
+                      range,
+                    });
+                  }
+                }
+              }
+            }
+            s = sentenceRe.exec(text);
+          }
+        }
+        return items;
+      };
+      const own = extract(doc);
+      if (own.length === 0) return [];
+      const seen = new Set<ParsedDocument>([doc]);
+      for (const docs of index.values()) {
+        for (const other of docs) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          const otherItems = extract(other);
+          for (const o of own) {
+            for (const t of otherItems) {
+              if (o.key !== t.key || o.hits.length !== t.hits.length) continue;
+              let mismatch = false;
+              for (let i = 0; i < o.hits.length; i++) {
+                const a = o.hits[i];
+                const b = t.hits[i];
+                if (!a || !b || a.dim !== b.dim) {
+                  mismatch = true;
+                  break;
+                }
+                const tol = 1e-9 * Math.max(1, Math.abs(a.value), Math.abs(b.value));
+                if (Math.abs(a.value - b.value) > tol) {
+                  mismatch = true;
+                  break;
+                }
+              }
+              if (!mismatch) continue;
+              const pairs = o.hits.map((h, i) => `${h.raw} vs ${t.hits[i]?.raw ?? '?'}`).join('; ');
+              countCapped(cap, out, () =>
+                diag(
+                  'SA-STR-043',
+                  `Противоречие с документом ${other.path}:${t.line}: «${o.display.slice(0, 70)}» — ${pairs}`,
+                  o.range,
+                ),
+              );
+            }
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-043', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

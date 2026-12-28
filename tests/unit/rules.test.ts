@@ -1815,6 +1815,82 @@ ${body}
   });
 });
 
+describe('F-33.2: SA-STR-043 числовые противоречия между документами', () => {
+  const doc = (id: string, body: string): string => `---
+id: ${id}
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run043 = (docs: { path: string; source: string }[]) =>
+    runStructural(docs, structuredClone(DEFAULT_CONFIG)).files.map((f) => ({
+      path: f.path,
+      ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
+    }));
+
+  it('разные значения одного параметра — warn с file:line конфликтующего документа', () => {
+    const res = run043([
+      {
+        path: 'a.md',
+        source: doc('FR-01', 'Система должна обрабатывать заказ за 2 секунды.'),
+      },
+      {
+        path: 'b.md',
+        source: doc('FR-02', 'Система должна обрабатывать заказ за 5 секунд.'),
+      },
+    ]);
+    expect(res[0]?.ids.join(' ')).toMatch(/b\.md:\d+/);
+    expect(res[0]?.ids.join(' ')).toContain('2 секунды vs 5 секунд');
+    expect(res[1]?.ids.join(' ')).toMatch(/a\.md:\d+/);
+    expect(res[1]?.ids.join(' ')).toContain('5 секунд vs 2 секунды');
+  });
+
+  it('единицы нормализуются: 2 секунды = 2000 мс, 99,9% = 99.9% — чисто; разные единицы — warn', () => {
+    const sameTime = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна обрабатывать заказ за 2 секунды.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна обрабатывать заказ за 2000 мс.') },
+    ]);
+    expect(sameTime.every((r) => r.ids.length === 0)).toBe(true);
+
+    const samePercent = run043([
+      { path: 'a.md', source: doc('FR-01', 'Доступность должна быть не менее 99,9% времени.') },
+      { path: 'b.md', source: doc('FR-02', 'Доступность должна быть не менее 99.9% времени.') },
+    ]);
+    expect(samePercent.every((r) => r.ids.length === 0)).toBe(true);
+
+    const unitClash = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна обрабатывать заказ за 2 секунды.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна обрабатывать заказ за 2 минуты.') },
+    ]);
+    expect(unitClash[0]?.ids.join(' ')).toContain('2 секунды vs 2 минуты');
+  });
+
+  it('одинаковые значения и несвязанные формулировки — чисто', () => {
+    const same = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна обрабатывать заказ за 2 секунды.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна обрабатывать заказ за 2 с.') },
+    ]);
+    expect(same.every((r) => r.ids.length === 0)).toBe(true);
+
+    const unrelated = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна обрабатывать заказ за 2 секунды.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна хранить журнал 30 дней.') },
+    ]);
+    expect(unrelated.every((r) => r.ids.length === 0)).toBe(true);
+  });
+});
+
 describe('F-34.3: SA-STR-038 термин глоссария', () => {
   const termDoc = (term: string, body: string): string => `---
 id: US-990

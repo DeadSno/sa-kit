@@ -265,6 +265,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-040': 'PlantUML/Graphviz diagram: unclosed block or unbalanced brackets',
   'SA-STR-041': 'Gherkin scenario without When/Then (incomplete scenario structure)',
   'SA-STR-042': 'Use case without alternative flow or exceptions',
+  'SA-STR-043': 'Contradiction between documents: different numeric values for the same parameter',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
