@@ -1,8 +1,11 @@
 import { parse as parseYaml } from 'yaml';
 import type { ReqifItem } from '../exporter/index.js';
 import { extractDocxParagraphs, extractXlsxRows } from './office.js';
+import { extractPdfLines } from './pdf.js';
 
 export { readZipEntries } from './office.js';
+export type { PdfLine } from './pdf.js';
+export { extractPdfLines } from './pdf.js';
 
 export interface ImportedMarkdownDoc {
   file: string;
@@ -560,11 +563,110 @@ export function importXlsx(buffer: Buffer, fileName = 'table.xlsx'): ImportedMar
   return docs;
 }
 
-/** Автоопределение формата импорта по имени/расширению (F-22.3, F-29: ReqIF, F-35.2: DOCX/XLSX). */
+function pdfProvenance(fileName: string, pages: number[]): string {
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const first = sorted[0] ?? 1;
+  const last = sorted[sorted.length - 1] ?? first;
+  return first === last
+    ? `${fileName} (страница ${first})`
+    : `${fileName} (страницы ${first}–${last})`;
+}
+
+/**
+ * F-35.2: PDF → markdown-документы по текстовому слою (см. pdf.ts): секции по
+ * строкам с встроенным ID, иначе группы строк с модальностью (должен/shall/must
+ * плюс строки-продолжения), иначе — один документ на файл. Провенанс: страница.
+ */
+export function importPdf(buffer: Buffer, fileName = 'document.pdf'): ImportedMarkdownDoc[] {
+  const lines = extractPdfLines(buffer);
+  const used = new Set<string>();
+  const docs: ImportedMarkdownDoc[] = [];
+  const idHeadRe = /^(?:\d+(?:\.\d+)*\.?\s+)?((?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6})\b\s*(.*)$/;
+  const heads = lines
+    .map((line, idx) => ({ idx, match: idHeadRe.exec(line.text) }))
+    .filter((h) => h.match !== null);
+  if (heads.length > 0) {
+    heads.forEach((head, h) => {
+      const start = head.idx;
+      const end = heads[h + 1]?.idx ?? lines.length;
+      const titleLine = lines[start]?.text ?? '';
+      const rawId = head.match?.[1] ?? `REQ-${h + 1}`;
+      const type = typeFromUid(rawId, 'prd');
+      const id = normalizeId(rawId, type, used);
+      const bodyLines = lines.slice(start + 1, end);
+      docs.push(
+        buildDoc({
+          id,
+          type,
+          title: titleLine.slice(0, 120),
+          body: bodyLines.map((l) => l.text).join('\n'),
+          status: 'draft',
+          provenance: pdfProvenance(
+            fileName,
+            lines.slice(start, end).map((l) => l.page),
+          ),
+        }),
+      );
+    });
+    return docs;
+  }
+  const reqRe = /(?:должен|должна|должно|должны|обязан[а]?|shall|must)(?![A-Za-zА-Яа-яЁё])/i;
+  const terminalRe = /[.!?…]["'»)\]]?\s*$/;
+  const groups: (typeof lines)[] = [];
+  for (const line of lines) {
+    const currentGroup = groups[groups.length - 1];
+    const lastText = currentGroup?.[currentGroup.length - 1]?.text ?? '';
+    const continues =
+      currentGroup !== undefined && currentGroup.length > 0 && !terminalRe.test(lastText);
+    if (reqRe.test(line.text) && !continues) {
+      groups.push([line]);
+    } else if (continues && currentGroup) {
+      // Строка-продолжение незавершённого модального предложения.
+      currentGroup.push(line);
+    }
+  }
+  if (groups.length > 0) {
+    groups.forEach((group, i) => {
+      const first = group[0];
+      if (!first) return;
+      const type = 'prd';
+      const id = normalizeId(`REQ-${i + 1}`, type, used);
+      docs.push(
+        buildDoc({
+          id,
+          type,
+          title: first.text.slice(0, 120),
+          body: group.map((l) => l.text).join('\n'),
+          status: 'draft',
+          provenance: pdfProvenance(
+            fileName,
+            group.map((l) => l.page),
+          ),
+        }),
+      );
+    });
+    return docs;
+  }
+  const type = 'prd';
+  const id = normalizeId('REQ-1', type, used);
+  docs.push(
+    buildDoc({
+      id,
+      type,
+      title: lines[0]?.text.slice(0, 120) || fileName,
+      body: lines.map((l) => l.text).join('\n'),
+      status: 'draft',
+      provenance: `${fileName} (весь документ, страниц: ${Math.max(...lines.map((l) => l.page))})`,
+    }),
+  );
+  return docs;
+}
+
+/** Автоопределение формата импорта по имени/расширению (F-22.3, F-29: ReqIF, F-35.2: DOCX/XLSX/PDF). */
 export function detectImportFormat(
   input: string,
   isDirectory = false,
-): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' | 'docx' | 'xlsx' {
+): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' | 'docx' | 'xlsx' | 'pdf' {
   const lower = input.toLowerCase();
   if (isDirectory || /(?:^|[\\/])(?:doorstop\.ya?ml|\.doorstop\.yml)$/.test(lower))
     return 'doorstop';
@@ -572,6 +674,7 @@ export function detectImportFormat(
   if (/(?:^|[\\/])needs\.json$/.test(lower)) return 'sphinx-needs';
   if (lower.endsWith('.docx')) return 'docx';
   if (lower.endsWith('.xlsx')) return 'xlsx';
+  if (lower.endsWith('.pdf')) return 'pdf';
   if (lower.endsWith('.reqif') || lower.endsWith('.xml')) return 'reqif';
   return 'openapi';
 }

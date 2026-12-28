@@ -7,6 +7,7 @@
  * Использование: pnpm build && node scripts/cli-physical-test.mjs
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -315,6 +316,61 @@ try {
       importedLint.status === 0 &&
       !importedLint.stdout.includes('SA-STR-'),
     `import=${importRun.status} lint=${importedLint.status} out=${importedLint.stdout.split('\n')[0] ?? ''}`,
+  );
+
+  // F-35.2: import PDF (минимальный сгенерённый файл, FlateDecode) → документы по ID-секциям, lint без ошибок
+  const pdfProj = join(tmp, 'pdf-proj');
+  mkdirSync(pdfProj, { recursive: true });
+  const pdfStream = (content, flate) => {
+    const payload = flate ? deflateSync(Buffer.from(content, 'latin1')) : Buffer.from(content, 'latin1');
+    return Buffer.concat([
+      Buffer.from(`<< /Length ${payload.length}${flate ? ' /Filter /FlateDecode' : ''} >>\nstream\n`, 'latin1'),
+      payload,
+      Buffer.from('\nendstream', 'latin1'),
+    ]);
+  };
+  const pdfObjects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+    '<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+    pdfStream('BT /F1 12 Tf 50 800 Td (FR-001 Order) Tj T* (The system must process an order in 2 seconds.) Tj ET', true),
+    pdfStream('BT /F1 12 Tf 50 800 Td (FR-002 Refund) Tj T* (The system must refund money in 5 days.) Tj ET'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+  ];
+  const pdfHead = Buffer.from('%PDF-1.4\n', 'latin1');
+  const pdfChunks = [pdfHead];
+  let pdfOffset = pdfHead.length;
+  for (const [i, body] of pdfObjects.entries()) {
+    const head = Buffer.from(`${i + 1} 0 obj\n`, 'latin1');
+    const bodyBuf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1');
+    const tail = Buffer.from('\nendobj\n', 'latin1');
+    pdfChunks.push(head, bodyBuf, tail);
+    pdfOffset += head.length + bodyBuf.length + tail.length;
+  }
+  pdfChunks.push(
+    Buffer.from(`trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${pdfOffset}\n%%EOF\n`, 'latin1'),
+  );
+  writeFileSync(join(pdfProj, 'spec.pdf'), Buffer.concat(pdfChunks));
+  writeFileSync(join(pdfProj, 'broken.pdf'), 'not a pdf', 'utf8');
+  writeFileSync(join(pdfProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const pdfImport = await runCli(['import', 'spec.pdf', '--output', 'spec'], pdfProj);
+  const pdfLint = await runCli(['lint'], pdfProj);
+  const pdfFr2 = existsSync(join(pdfProj, 'spec', 'FR-002.md'))
+    ? readFileSync(join(pdfProj, 'spec', 'FR-002.md'), 'utf8')
+    : '';
+  const pdfBad = await runCli(['import', 'broken.pdf', '--output', 'spec'], pdfProj);
+  check(
+    'F-35.2: import PDF создаёт FR-документы с провенансом страниц, lint без ошибок; не-PDF — ошибка',
+    pdfImport.status === 0 &&
+      existsSync(join(pdfProj, 'spec', 'FR-001.md')) &&
+      pdfFr2.includes('Источник: spec.pdf (страница 2)') &&
+      pdfFr2.includes('must refund money in 5 days') &&
+      pdfLint.status === 0 &&
+      !pdfLint.stdout.includes('SA-STR-') &&
+      pdfBad.status !== 0 &&
+      `${pdfBad.stdout}${pdfBad.stderr}`.includes('Не PDF'),
+    `import=${pdfImport.status} lint=${pdfLint.status} bad=${pdfBad.status}`,
   );
 
   // F-15: --fix-ai показывает diff без записи; --fix-ai-apply применяет и пересчитывает отчёт

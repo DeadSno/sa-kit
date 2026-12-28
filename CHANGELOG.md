@@ -515,6 +515,12 @@
 
 Проверено: unit-тест (валидный BPMN — чисто; нет process, дубль id, висячий targetRef, sequenceFlow без targetRef, нет endEvent, недостижимый Orphan, обычный xml — игнор); temp-CLI process.md → SA-STR-046 «в процессе нет endEvent» на строке 12; corpus-eval 100% (SA-STR-046 P/R 100%); typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (75): F-35.2 импорт PDF
+
+- **F-35.2 (частично)**: минимальный ридер PDF без зависимостей `src/core/importer/pdf.ts` (`extractPdfLines`): фильтры FlateDecode/ASCII85Decode/ASCIIHexDecode/RunLengthDecode и их цепочки (как у reportlab), PNG-predictor после Flate, literal/hex-строки, операторы Tj/TJ/'/" с позиционированием Td/TD/Tm/T*, кодировки WinAnsi/UTF-16BE/ToUnicode-CMap (bfchar/bfrange, шрифты по косвенной цепочке Resources→Font), страницы по `/Pages`→`/Kids` (fallback — порядок потоков в файле); `importPdf` в импортёре: секции по ID-строкам, иначе модальные группы с продолжением, иначе файл целиком, provenance `Источник: файл (страница N)`; `detectImportFormat` + CLI `import --format …|pdf` (автоопределение, EN-каталог); зашифрованные PDF и сканы без текстового слоя — явная ошибка. Остаток F-35.2: XLSX/ReqIF-экспорт трассировки, обратная связь покрытия.
+
+Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

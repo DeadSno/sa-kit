@@ -61,6 +61,7 @@ import {
   importDocx,
   importDoorstop,
   importOpenApi,
+  importPdf,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
@@ -1798,12 +1799,12 @@ program
 program
   .command('import')
   .description(
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (формат определяется по --format или расширению)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (формат определяется по --format или расширению)',
   )
   .argument('<file>', 'path к файлу/каталогу источника')
   .option(
     '--format <format>',
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (по умолчанию — автоопределение)',
   )
   .option('--output <dir>', 'каталог вывода', 'spec')
   .option('--force', 'перезаписывать существующие импортированные документы')
@@ -1813,12 +1814,19 @@ program
       let format = (opts.format as string | undefined)?.toLowerCase();
       if (
         format !== undefined &&
-        !['openapi', 'doorstop', 'strictdoc', 'sphinx-needs', 'reqif', 'docx', 'xlsx'].includes(
-          format,
-        )
+        ![
+          'openapi',
+          'doorstop',
+          'strictdoc',
+          'sphinx-needs',
+          'reqif',
+          'docx',
+          'xlsx',
+          'pdf',
+        ].includes(format)
       ) {
         fail(
-          `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx`,
+          `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf`,
         );
         return;
       }
@@ -1861,7 +1869,7 @@ program
           return;
         }
         docs = importReqif(parseReqif(source));
-      } else if (format === 'docx' || format === 'xlsx') {
+      } else if (format === 'docx' || format === 'xlsx' || format === 'pdf') {
         let buf: Buffer;
         try {
           buf = readFileSync(abs);
@@ -1871,7 +1879,12 @@ program
           );
           return;
         }
-        docs = format === 'docx' ? importDocx(buf, basename(abs)) : importXlsx(buf, basename(abs));
+        docs =
+          format === 'docx'
+            ? importDocx(buf, basename(abs))
+            : format === 'xlsx'
+              ? importXlsx(buf, basename(abs))
+              : importPdf(buf, basename(abs));
       } else {
         let spec: unknown;
         try {

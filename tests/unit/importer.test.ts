@@ -1,4 +1,4 @@
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 import {
   DEFAULT_CONFIG,
   detectImportFormat,
@@ -6,6 +6,7 @@ import {
   importDocx,
   importDoorstop,
   importOpenApi,
+  importPdf,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
@@ -68,6 +69,62 @@ function makeZip(files: Record<string, string>): Buffer {
   eocd.writeUInt32LE(cd.length, 12);
   eocd.writeUInt32LE(offset, 16);
   return Buffer.concat([...chunks, cd, eocd]);
+}
+
+/** Минимальный PDF-writer: объекты + xref; потоки plain или FlateDecode. */
+function makePdf(objects: (string | Buffer)[], trailerExtra = ''): Buffer {
+  const header = Buffer.from('%PDF-1.4\n', 'latin1');
+  const chunks: Buffer[] = [header];
+  const offsets: number[] = [];
+  let offset = header.length;
+  objects.forEach((body, i) => {
+    offsets.push(offset);
+    const head = Buffer.from(`${i + 1} 0 obj\n`, 'latin1');
+    const tail = Buffer.from('\nendobj\n', 'latin1');
+    const bodyBuf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1');
+    chunks.push(head, bodyBuf, tail);
+    offset += head.length + bodyBuf.length + tail.length;
+  });
+  const xrefStart = offset;
+  const xref = [`xref\n0 ${objects.length + 1}\n0000000000 65535 f `];
+  for (const off of offsets) xref.push(`${String(off).padStart(10, '0')} 00000 n `);
+  const trailer = Buffer.from(
+    `${xref.join('\n')}\ntrailer\n<< /Size ${objects.length + 1} /Root 1 0 R ${trailerExtra} >>\nstartxref\n${xrefStart}\n%%EOF\n`,
+    'latin1',
+  );
+  return Buffer.concat([...chunks, trailer]);
+}
+
+/** ASCII85-энкодер для тестовых цепочек фильтров (как у reportlab: ASCII85 поверх Flate). */
+function ascii85Encode(data: Buffer): Buffer {
+  let out = '';
+  for (let i = 0; i < data.length; i += 4) {
+    const chunk = data.subarray(i, i + 4);
+    if (chunk.length === 4 && chunk.every((b) => b === 0)) {
+      out += 'z';
+      continue;
+    }
+    let value = 0;
+    for (let j = 0; j < 4; j++) value = value * 256 + (chunk[j] ?? 0);
+    const chars: string[] = [];
+    for (let j = 0; j < 5; j++) {
+      chars.unshift(String.fromCharCode(33 + (value % 85)));
+      value = Math.floor(value / 85);
+    }
+    out += chars.slice(0, chunk.length + 1).join('');
+  }
+  return Buffer.from(out, 'latin1');
+}
+
+function pdfStream(content: string, flate = false, extraDict = ''): Buffer {
+  const data = Buffer.from(content, 'latin1');
+  const payload = flate ? deflateSync(data) : data;
+  const filter = flate ? ' /Filter /FlateDecode' : '';
+  return Buffer.concat([
+    Buffer.from(`<< /Length ${payload.length}${filter}${extraDict} >>\nstream\n`, 'latin1'),
+    payload,
+    Buffer.from('\nendstream', 'latin1'),
+  ]);
 }
 
 const lintErrors = (docs: { file: string; content: string }[]): string[] => {
@@ -242,6 +299,7 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(detectImportFormat('export.xml')).toBe('reqif');
     expect(detectImportFormat('spec.docx')).toBe('docx');
     expect(detectImportFormat('spec.xlsx')).toBe('xlsx');
+    expect(detectImportFormat('spec.pdf')).toBe('pdf');
   });
 
   it('F-35.2: DOCX импортируется с провенансом (секции по Heading1, fallback по модальности)', () => {
@@ -297,6 +355,170 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(docs[0]?.content).toContain('status: approved');
     expect(docs[0]?.content).toContain('Источник: spec.xlsx › лист «Требования», строка 2');
     expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('F-35.2: PDF (WinAnsi, FlateDecode, Tj/TJ) импортируется по ID-секциям с провенансом страниц', () => {
+    const page1 =
+      'BT /F1 12 Tf 50 800 Td (FR-001 Order payment) Tj 0 -14 Td (The system \\(core\\) must process an order in 2 seconds.) Tj ET';
+    const page2 =
+      'BT /F1 12 Tf 50 800 Td (FR-002 Refund) Tj T* [(The system must refund) -300 (money in 5 days.)] TJ ET';
+    // Цепочка ASCII85Decode + FlateDecode (так пишет reportlab контент-потоки).
+    const page2Encoded = ascii85Encode(deflateSync(Buffer.from(page2, 'latin1')));
+    const page2Stream = Buffer.concat([
+      Buffer.from(
+        `<< /Length ${page2Encoded.length} /Filter [ /ASCII85Decode /FlateDecode ] >>\nstream\n`,
+        'latin1',
+      ),
+      page2Encoded,
+      Buffer.from('\nendstream', 'latin1'),
+    ]);
+    const pdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+      pdfStream(page1, true),
+      page2Stream,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ]);
+    const docs = importPdf(pdf, 'spec.pdf');
+    expect(docs.map((d) => d.file)).toEqual(['FR-001.md', 'FR-002.md']);
+    expect(docs[0]?.content).toContain('title: "FR-001 Order payment"');
+    expect(docs[0]?.content).toContain('The system (core) must process an order in 2 seconds.');
+    expect(docs[0]?.content).toContain('Источник: spec.pdf (страница 1)');
+    expect(docs[1]?.content).toContain('must refund money in 5 days');
+    expect(docs[1]?.content).toContain('Источник: spec.pdf (страница 2)');
+    expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('F-35.2: PDF с Type0-шрифтом и ToUnicode-CMap — кириллица из 2-байтных кодов', () => {
+    const lines = ['FR-001 Оплата заказа', 'Система должна обрабатывать заказ за 2 секунды.'];
+    const codes = new Map<string, number>();
+    for (const line of lines) {
+      for (const ch of line) if (!codes.has(ch)) codes.set(ch, codes.size + 1);
+    }
+    const encode = (line: string): string =>
+      `<${[...line].map((ch) => (codes.get(ch) ?? 0).toString(16).padStart(4, '0')).join('')}>`;
+    const bfchar = [...codes.entries()]
+      .map(
+        ([ch, code]) =>
+          `<${code.toString(16).padStart(4, '0')}> <${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}>`,
+      )
+      .join('\n');
+    const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${codes.size} beginbfchar\n${bfchar}\nendbfchar\nendcmap\nend`;
+    const content = `BT /F1 12 Tf 50 800 Td ${lines.map((l) => `${encode(l)} Tj T*`).join(' ')} ET`;
+    const pdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+      '<< /Length 0 >>',
+      pdfStream(content, true),
+      '<< /Length 0 >>',
+      '<< /Type /Font /Subtype /Type0 /BaseFont /FakeCyrillic /Encoding /Identity-H /DescendantFonts [8 0 R] /ToUnicode 9 0 R >>',
+      '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FakeCyrillic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>',
+      pdfStream(cmap, true),
+    ]);
+    const docs = importPdf(pdf, 'spec.pdf');
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.file).toBe('FR-001.md');
+    expect(docs[0]?.content).toContain('Оплата заказа');
+    expect(docs[0]?.content).toContain('Система должна обрабатывать заказ за 2 секунды.');
+    expect(docs[0]?.content).toContain('Источник: spec.pdf (страница 1)');
+    expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('F-35.2: PDF — шрифты по косвенной цепочке Resources→Font со своими ToUnicode (не глобальный CMap)', () => {
+    // Один и тот же байт-код в двух сабсет-шрифтах значит разные буквы:
+    // глобальный CMap дал бы обеим строкам одинаковый текст.
+    const cmap = (a: string, b: string): Buffer =>
+      pdfStream(`begincmap\n2 beginbfchar\n<41> <${a}>\n<42> <${b}>\nendbfchar\nendcmap`);
+    const content = 'BT /F2 14 Tf <4142> Tj T* /F1 12 Tf <4142> Tj ET';
+    const pdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources 5 0 R >>',
+      pdfStream(content),
+      '<< /Font 6 0 R >>',
+      '<< /F1 7 0 R /F2 8 0 R >>',
+      '<< /Type /Font /Subtype /TrueType /BaseFont /Reg /ToUnicode 9 0 R >>',
+      '<< /Type /Font /Subtype /TrueType /BaseFont /Bold /ToUnicode 10 0 R >>',
+      cmap('0421', '0438'), // F1: С, и
+      cmap('041E', '043F'), // F2: О, п
+    ]);
+    const docs = importPdf(pdf, 'fonts.pdf');
+    expect(docs[0]?.content).toContain('title: "Оп"');
+    expect(docs[0]?.content).toContain('Си');
+  });
+
+  it('F-35.2: PDF без ID — fallback по модальности с переносом строки; ошибки формата — явные', () => {
+    const literal = (t: string): string => `(${t}) Tj T*`;
+    const content = `BT /F1 12 Tf 50 800 Td ${[
+      literal('Intro text without modality'),
+      literal('The system must respond in 2 seconds'),
+      literal('and store the log.'),
+      literal('The system must keep the journal for 30 days.'),
+    ].join(' ')} ET`;
+    const pdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      pdfStream(content),
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ]);
+    const docs = importPdf(pdf, 'plain.pdf');
+    expect(docs.map((d) => d.file)).toEqual(['FR-001.md', 'FR-002.md']);
+    expect(docs[0]?.content).toContain('must respond in 2 seconds');
+    expect(docs[0]?.content).toContain('and store the log.');
+    expect(docs[1]?.content).toContain('keep the journal for 30 days');
+    expect(lintErrors(docs)).toEqual([]);
+
+    // Не PDF, зашифрованный и без текстового слоя — понятные ошибки, а не пустой импорт.
+    expect(() => importPdf(Buffer.from('not a pdf'))).toThrow(
+      /Не PDF: отсутствует заголовок %PDF-/,
+    );
+    const encrypted = makePdf(
+      [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        pdfStream('BT (hello) Tj ET'),
+      ],
+      '/Encrypt 5 0 R',
+    );
+    expect(() => importPdf(encrypted)).toThrow(/Зашифрованный PDF/);
+    const scanned = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      pdfStream('1 0 0 rg 0 0 10 10 re f'),
+    ]);
+    expect(() => importPdf(scanned)).toThrow(/Не удалось извлечь текст из PDF/);
+
+    // FlateDecode с PNG-predictor (DecodeParms): строки с нулевыми фильтрами.
+    const plain =
+      'BT /F1 12 Tf 50 800 Td (FR-009 Predictor) Tj T* (The system must respond in 2 seconds.) Tj ET';
+    const padded = plain.padEnd(Math.ceil(plain.length / 20) * 20, ' ');
+    const predicted: number[] = [];
+    for (let i = 0; i < padded.length; i += 20) {
+      predicted.push(0, ...Buffer.from(padded.slice(i, i + 20), 'latin1'));
+    }
+    const comp = deflateSync(Buffer.from(predicted));
+    const predPdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      Buffer.concat([
+        Buffer.from(
+          `<< /Length ${comp.length} /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 20 >> >>\nstream\n`,
+          'latin1',
+        ),
+        comp,
+        Buffer.from('\nendstream', 'latin1'),
+      ]),
+    ]);
+    const predDocs = importPdf(predPdf, 'pred.pdf');
+    expect(predDocs[0]?.file).toBe('FR-009.md');
+    expect(predDocs[0]?.content).toContain('must respond in 2 seconds');
   });
 
   it('P2-52.1: OpenAPI summary true/[x]/null/123/двоеточие/решётка — строковый YAML title', () => {
