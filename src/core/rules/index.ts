@@ -1336,13 +1336,30 @@ export const RULES: RuleDef[] = [
       if (terms.length === 0) return [];
       const out: Diagnostic[] = [];
       const cap = diagCap(config);
+      // F-33.4: морфология RU-терминов (окончания) при dictionaries.stemmed —
+      // «обращение пользователя» ловит и «обращения пользователя/обращений пользователей».
+      const RU_ENDINGS = '(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)?';
+      const ruWordPattern = (word: string, morph: boolean): string => {
+        if (!morph || !/^[а-яё]+$/i.test(word) || word.length < 4) return escapeRegExp(word);
+        const stem = word.replace(
+          /(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)$/i,
+          '',
+        );
+        if (stem.length < 3) return escapeRegExp(word);
+        return `${escapeRegExp(stem)}${RU_ENDINGS}`;
+      };
+      const phrasePattern = (phrase: string): string =>
+        phrase
+          .split(/\s+/)
+          .map((w) => ruWordPattern(w, config.dictionaries.stemmed))
+          .join('\\s+');
       for (const segment of doc.segments) {
         for (const term of terms) {
           for (const forbidden of term.forbidden) {
             const phrase = forbidden.trim();
             if (!phrase) continue;
             const re = cachedRegExp(
-              `${BOUNDARY_BEFORE}${escapeRegExp(phrase)}${BOUNDARY_AFTER}`,
+              `${BOUNDARY_BEFORE}${phrasePattern(phrase)}${BOUNDARY_AFTER}`,
               'giu',
             );
             re.lastIndex = 0;

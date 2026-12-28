@@ -1228,6 +1228,23 @@ ${body}
     expect(run029('Заявка пользователя обрабатывается системой.')).toHaveLength(0);
     expect(run029('Обращение пользователя обрабатывается системой.', false)).toHaveLength(0);
   });
+
+  it('F-33.4: RU-морфология запрещённого термина при stemmed; без стемминга — только точная форма', () => {
+    expect(run029('Обращения пользователей обрабатываются системой.')).toHaveLength(1);
+    expect(run029('Обращений пользователя обрабатываются системой.')).toHaveLength(1);
+    // Принятый термин «заявка» в формах не флагается.
+    expect(run029('Заявки пользователей обрабатываются системой.')).toHaveLength(0);
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.dictionaries.stemmed = false;
+    config.glossary = { terms: [{ preferred: 'заявка', forbidden: ['обращение пользователя'] }] };
+    const report = runStructural(
+      [{ path: 'a.md', source: doc029('Обращения пользователей обрабатываются системой.') }],
+      config,
+    );
+    expect(
+      (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-029'),
+    ).toHaveLength(0);
+  });
 });
 
 describe('F-27: SA-STR-030 значение с единицей без допуска', () => {
