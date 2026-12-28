@@ -331,7 +331,9 @@ SA-STR-035 предупреждает: нет `owner` у вопроса/риск
 `{ type, term }`). SA-STR-038 предупреждает о синониме, совпадающем с собственным термином,
 термином другого документа или уже объявленном у другого термина; о неизвестном типе связи,
 связи с самим собой или неопределённым термином; о циклах `broader/narrower/part-of`.
-Синоним term-документа считается определением термина.
+Синоним term-документа считается определением термина. Связь вида `replaces: старое название`
+делает старое название запрещённым вариантом принятого термина: употребление его в прозе ловит
+SA-STR-029 (F-33.4), а definition для исторического названия SA-STR-038 не требует.
 
 При `glossary.requireDefinitions: true` SA-STR-038 также предупреждает, если термин
 глоссария встречается в документе, но ни один `registry: term` (по `term` или `synonyms`)
@@ -559,6 +561,7 @@ JUnit-ссылки сохраняется в `refs[].status` и виден в т
 | Azure DevOps sync | `AZURE_DEVOPS_BASE_URL`, `AZURE_DEVOPS_TOKEN` | MCP `sa_sync_jira` (`tracker: "ado"` / `"azure-devops"`, PAT Basic) |
 | Confluence sync | `CONFLUENCE_BASE_URL`, `CONFLUENCE_TOKEN` (+ опц. `CONFLUENCE_EMAIL`) | MCP `sa_sync_jira` (`tracker: "confluence"`, spaceKey; Basic email:token или Bearer PAT) |
 | Notion sync | `NOTION_TOKEN` (+ опц. `NOTION_BASE_URL`, по умолчанию `https://api.notion.com`) | MCP `sa_sync_jira` (`tracker: "notion"`, database_id; Bearer + `Notion-Version: 2022-06-28`) |
+| OIDC (опционально для всех трекеров) | `SA_KIT_OIDC_TOKEN` **или** `SA_KIT_OIDC_TOKEN_URL` + `SA_KIT_OIDC_CLIENT_ID` + `SA_KIT_OIDC_CLIENT_SECRET` (+ опц. `SA_KIT_OIDC_SCOPE`) | `fetchOidcAccessToken` (client_credentials, кэш до `expires_in-30с`, egress-контур); применяется, когда токен трекера не задан |
 | Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
 | MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
 | Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |

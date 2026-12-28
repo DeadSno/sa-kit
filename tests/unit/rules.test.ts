@@ -1230,6 +1230,35 @@ ${body}
     expect(run029('Обращение пользователя обрабатывается системой.', false)).toHaveLength(0);
   });
 
+  it('F-33.4: replaces из term-документа делает заменённый термин запрещённым вариантом', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.glossary = { terms: [], requireDefinitions: false };
+    const term = `---\nid: US-991\ntype: prd\ntitle: Заявка\nstatus: draft\nregistry: term\nterm: заявка\ntermRelations:\n  - replaces: обращение клиента\n---\n\n# Заявка\n\nДействие клиента по продукту.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const report = runStructural(
+      [
+        { path: 'a.md', source: doc029('Обращение клиента обрабатывается системой.') },
+        { path: 'term.md', source: term },
+      ],
+      config,
+    );
+    const hits = report.files
+      .flatMap((f) => f.diagnostics)
+      .filter((d) => d.ruleId === 'SA-STR-029');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.message).toContain('заявка');
+    // Принятый термин заменяющего документа не флагается.
+    const clean = runStructural(
+      [
+        { path: 'a.md', source: doc029('Заявка клиента обрабатывается системой.') },
+        { path: 'term.md', source: term },
+      ],
+      config,
+    );
+    expect(
+      clean.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-029'),
+    ).toHaveLength(0);
+  });
+
   it('F-33.4: RU-морфология запрещённого термина при stemmed; без стемминга — только точная форма', () => {
     expect(run029('Обращения пользователей обрабатываются системой.')).toHaveLength(1);
     expect(run029('Обращений пользователя обрабатываются системой.')).toHaveLength(1);

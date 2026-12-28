@@ -1401,6 +1401,63 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira gitlab только с OIDC client_credentials (без GITLAB_TOKEN)', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    let tokenHits = 0;
+    let seenPrivateToken: string | undefined;
+    const server = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (req.url?.includes('/oauth/token')) {
+          tokenHits++;
+          expect(body).toContain('grant_type=client_credentials');
+          res.end(JSON.stringify({ access_token: 'oidc-gitlab-token', expires_in: 3600 }));
+          return;
+        }
+        seenPrivateToken = req.headers['private-token'] as string | undefined;
+        res.end(
+          JSON.stringify([
+            { iid: 7, title: 'OIDC задача', description: 'Описание', state: 'opened' },
+          ]),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-oidc-'));
+    const saved = { ...process.env };
+    try {
+      const port = (server.address() as { port: number }).port;
+      delete process.env.GITLAB_TOKEN;
+      process.env.GITLAB_BASE_URL = `http://127.0.0.1:${port}`;
+      delete process.env.SA_KIT_OIDC_TOKEN;
+      process.env.SA_KIT_OIDC_TOKEN_URL = `http://127.0.0.1:${port}/oauth/token`;
+      process.env.SA_KIT_OIDC_CLIENT_ID = 'sa-kit';
+      process.env.SA_KIT_OIDC_CLIENT_SECRET = 's3cret';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'pull' },
+        root,
+      )) as { pulled: number };
+      expect(pulled.pulled).toBe(1);
+      expect(tokenHits).toBe(1);
+      expect(seenPrivateToken).toBe('oidc-gitlab-token');
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {

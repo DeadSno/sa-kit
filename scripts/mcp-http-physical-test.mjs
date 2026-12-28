@@ -38,6 +38,19 @@ const gitlabStub = createServer((req, res) => {
 });
 await new Promise((r) => gitlabStub.listen(3727, '127.0.0.1', r));
 
+// F-35.1: OIDC token endpoint стаб (client_credentials для GitLab без GITLAB_TOKEN).
+let oidcHits = 0;
+const oidcStub = createServer((req, res) => {
+  oidcHits++;
+  let body = '';
+  req.on('data', (c) => (body += c.toString('utf8')));
+  req.on('end', () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ access_token: 'oidc-physical-token', expires_in: 3600 }));
+  });
+});
+await new Promise((r) => oidcStub.listen(3731, '127.0.0.1', r));
+
 // F-35.1: Azure DevOps стаб (WIQL + batch work items).
 let adoHits = 0;
 const adoStub = createServer((req, res) => {
@@ -138,7 +151,9 @@ const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'
     SA_KIT_MCP_PORT: String(PORT),
     SA_KIT_MCP_TOKEN: TOKEN,
     GITLAB_BASE_URL: 'http://127.0.0.1:3727',
-    GITLAB_TOKEN: 'gl-token',
+    SA_KIT_OIDC_TOKEN_URL: 'http://127.0.0.1:3731/oauth/token',
+    SA_KIT_OIDC_CLIENT_ID: 'sa-kit',
+    SA_KIT_OIDC_CLIENT_SECRET: 's3cret',
     AZURE_DEVOPS_BASE_URL: 'http://127.0.0.1:3728/my-org',
     AZURE_DEVOPS_TOKEN: 'ado-pat',
     CONFLUENCE_BASE_URL: 'http://127.0.0.1:3729',
@@ -265,8 +280,10 @@ try {
       synced.structuredContent?.pulled === 1 &&
       String(synced.structuredContent?.documents?.[0]?.path ?? '').includes('GL-group_proj-1') &&
       gitlabHits === 2,
-    `hits=${gitlabHits} pulled=${synced.structuredContent?.pulled}`,
+    `hits=${gitlabHits} oidcHits=${oidcHits} pulled=${synced.structuredContent?.pulled}`,
   );
+  check('F-35.1: OIDC token получен один раз и закэширован', oidcHits === 1, `oidcHits=${oidcHits}`);
+  oidcStub.close();
   gitlabStub.close();
   const adoSynced = await client.callTool({
     name: 'sa_sync_jira',

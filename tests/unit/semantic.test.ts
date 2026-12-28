@@ -6,13 +6,16 @@ import { FileCache, semanticCacheKey } from '../../src/core/cache/index.js';
 import {
   assertEgressAllowed,
   assessDocument,
+  clearOidcTokenCache,
   createAgentProvider,
   createAnthropicProvider,
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   extractJson,
   fetchJsonGuarded,
+  fetchOidcAccessToken,
   findQuoteOccurrences,
+  oidcConfigured,
   PROMPTS_VERSION,
   retryDelayMs,
   reviewWithHostModel,
@@ -26,6 +29,52 @@ import {
 } from '../../src/core/semantic/prompts.js';
 
 const SOURCE = '# T\n\nСистема должна работать быстро и надёжно.\n';
+
+describe('F-35.1: OIDC client_credentials', () => {
+  it('получает токен по client_credentials, кэширует и поддерживает статический токен', async () => {
+    let hits = 0;
+    const seenAuth: string[] = [];
+    const seenBody: string[] = [];
+    const server = createHttpServer((req, res) => {
+      hits++;
+      seenAuth.push(String(req.headers.authorization ?? ''));
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seenBody.push(body);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'oidc-token-1', expires_in: 3600 }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const saved = { ...process.env };
+    try {
+      delete process.env.SA_KIT_OIDC_TOKEN;
+      process.env.SA_KIT_OIDC_TOKEN_URL = `http://127.0.0.1:${port}/oauth/token`;
+      process.env.SA_KIT_OIDC_CLIENT_ID = 'sa-kit';
+      process.env.SA_KIT_OIDC_CLIENT_SECRET = 's3cret';
+      clearOidcTokenCache();
+      expect(oidcConfigured()).toBe(true);
+      expect(await fetchOidcAccessToken('local-only')).toBe('oidc-token-1');
+      expect(await fetchOidcAccessToken('local-only')).toBe('oidc-token-1');
+      expect(hits).toBe(1);
+      expect(seenAuth[0]).toBe(`Basic ${Buffer.from('sa-kit:s3cret').toString('base64')}`);
+      expect(seenBody[0]).toContain('grant_type=client_credentials');
+      process.env.SA_KIT_OIDC_TOKEN = 'static-token';
+      expect(await fetchOidcAccessToken('local-only')).toBe('static-token');
+      expect(hits).toBe(1);
+    } finally {
+      clearOidcTokenCache();
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});
 
 describe('F-35.1: rate-limit/retry-политика трекеров', () => {
   it('shouldRetryTracker: GET 429/5xx повторяется, POST/PUT и 4xx — нет', () => {

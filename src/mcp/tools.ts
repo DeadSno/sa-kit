@@ -25,6 +25,7 @@ import {
   draftTcFromAc,
   FINDINGS_JSON_SCHEMA,
   fetchJsonGuarded,
+  fetchOidcAccessToken,
   formatJira,
   graphImpact,
   isTargetTemplateType,
@@ -33,6 +34,7 @@ import {
   loadBaseline,
   mergeDiagnostics,
   normalizeWorkspacePath,
+  oidcConfigured,
   parseDocument,
   planFixes,
   type Report,
@@ -715,7 +717,9 @@ export async function callTool(
       if (tracker === 'ado') {
         // F-35.1: Azure DevOps Work Items (WIQL + batch) по PAT (Basic, пустой пользователь).
         const adoBase = process.env.AZURE_DEVOPS_BASE_URL?.replace(/\/$/, '');
-        const adoToken = process.env.AZURE_DEVOPS_TOKEN;
+        const adoToken =
+          process.env.AZURE_DEVOPS_TOKEN ||
+          (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
         if (!adoBase || !adoToken) {
           throw new Error(
             'sa_sync_jira (ado) требует env AZURE_DEVOPS_BASE_URL, AZURE_DEVOPS_TOKEN',
@@ -832,7 +836,9 @@ export async function callTool(
       if (tracker === 'confluence') {
         // F-35.1: Confluence pages по spaceKey; auth — Basic email:token или Bearer PAT.
         const cfBase = process.env.CONFLUENCE_BASE_URL?.replace(/\/$/, '');
-        const cfToken = process.env.CONFLUENCE_TOKEN;
+        const cfToken =
+          process.env.CONFLUENCE_TOKEN ||
+          (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
         const cfEmail = process.env.CONFLUENCE_EMAIL;
         if (!cfBase || !cfToken) {
           throw new Error(
@@ -946,7 +952,9 @@ export async function callTool(
           /\/$/,
           '',
         );
-        const notionToken = process.env.NOTION_TOKEN;
+        const notionToken =
+          process.env.NOTION_TOKEN ||
+          (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
         if (!notionToken) {
           throw new Error(
             'sa_sync_jira (notion) требует env NOTION_TOKEN (NOTION_BASE_URL опционален)',
@@ -1094,7 +1102,9 @@ export async function callTool(
       }
       if (tracker === 'gitlab') {
         const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');
-        const glToken = process.env.GITLAB_TOKEN;
+        const glToken =
+          process.env.GITLAB_TOKEN ||
+          (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
         if (!glBase || !glToken) {
           throw new Error('sa_sync_jira (gitlab) требует env GITLAB_BASE_URL, GITLAB_TOKEN');
         }
@@ -1185,7 +1195,9 @@ export async function callTool(
       }
       if (tracker === 'youtrack') {
         const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');
-        const ytToken = process.env.YOUTRACK_TOKEN;
+        const ytToken =
+          process.env.YOUTRACK_TOKEN ||
+          (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
         if (!ytBase || !ytToken) {
           throw new Error('sa_sync_jira (youtrack) требует env YOUTRACK_BASE_URL, YOUTRACK_TOKEN');
         }
@@ -1287,10 +1299,13 @@ export async function callTool(
       const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
       const email = process.env.JIRA_EMAIL;
       const apiToken = process.env.JIRA_API_TOKEN;
-      if (!baseUrl || !email || !apiToken) {
+      const jiraOidc = !apiToken && oidcConfigured();
+      if (!baseUrl || (!apiToken && !jiraOidc)) {
         throw new Error('sa_sync_jira требует env JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN');
       }
-      const auth = Buffer.from(`${email}:${apiToken}`).toString('base64');
+      const auth = apiToken
+        ? `Basic ${Buffer.from(`${email ?? ''}:${apiToken}`).toString('base64')}`
+        : `Bearer ${await fetchOidcAccessToken(privacy)}`;
       const jiraFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
         fetchJsonGuarded(
           baseUrl,
@@ -1298,7 +1313,7 @@ export async function callTool(
           {
             ...init,
             headers: {
-              authorization: `Basic ${auth}`,
+              authorization: auth,
               accept: 'application/json',
               'content-type': 'application/json',
               ...(init.headers ?? {}),

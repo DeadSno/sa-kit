@@ -288,6 +288,85 @@ export function shouldRetryTracker(
   return status === 429 || status >= 500;
 }
 
+interface OidcTokenCache {
+  token: string;
+  expiresAt: number;
+  url: string;
+}
+let oidcCache: OidcTokenCache | undefined;
+
+/**
+ * F-35.1: OIDC client_credentials через тот же egress-контур (privacy, https/loopback,
+ * без редиректов, таймаут, лимит размера). Кэш до истечения expires_in (минус 30 с).
+ * Переменные: SA_KIT_OIDC_TOKEN_URL, SA_KIT_OIDC_CLIENT_ID, SA_KIT_OIDC_CLIENT_SECRET,
+ * опционально SA_KIT_OIDC_SCOPE; готовый токен — SA_KIT_OIDC_TOKEN.
+ */
+export function oidcConfigured(): boolean {
+  return Boolean(
+    process.env.SA_KIT_OIDC_TOKEN ||
+      (process.env.SA_KIT_OIDC_TOKEN_URL &&
+        process.env.SA_KIT_OIDC_CLIENT_ID &&
+        process.env.SA_KIT_OIDC_CLIENT_SECRET),
+  );
+}
+
+export function clearOidcTokenCache(): void {
+  oidcCache = undefined;
+}
+
+export async function fetchOidcAccessToken(privacy: string, timeoutMs = 15_000): Promise<string> {
+  const staticToken = process.env.SA_KIT_OIDC_TOKEN?.trim();
+  if (staticToken) return staticToken;
+  const tokenUrl = process.env.SA_KIT_OIDC_TOKEN_URL?.trim() ?? '';
+  const clientId = process.env.SA_KIT_OIDC_CLIENT_ID?.trim() ?? '';
+  const clientSecret = process.env.SA_KIT_OIDC_CLIENT_SECRET?.trim() ?? '';
+  if (!tokenUrl || !clientId || !clientSecret) {
+    throw new Error(
+      'OIDC требует SA_KIT_OIDC_TOKEN_URL, SA_KIT_OIDC_CLIENT_ID, SA_KIT_OIDC_CLIENT_SECRET',
+    );
+  }
+  assertTrackerUrl(tokenUrl, privacy);
+  const now = Date.now();
+  if (oidcCache && oidcCache.url === tokenUrl && oidcCache.expiresAt > now) {
+    return oidcCache.token;
+  }
+  const body = new URLSearchParams({ grant_type: 'client_credentials' });
+  if (process.env.SA_KIT_OIDC_SCOPE?.trim())
+    body.set('scope', process.env.SA_KIT_OIDC_SCOPE.trim());
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(tokenUrl, {
+      method: 'POST',
+      redirect: 'error',
+      signal: controller.signal,
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/x-www-form-urlencoded',
+        authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+      },
+      body: body.toString(),
+    });
+    const text = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
+    if (!res.ok) {
+      throw new Error(`OIDC token endpoint: ${res.status} ${text.slice(0, 200)}`);
+    }
+    const parsed = JSON.parse(text) as { access_token?: string; expires_in?: number };
+    if (typeof parsed.access_token !== 'string' || !parsed.access_token.trim()) {
+      throw new Error('OIDC token endpoint не вернул access_token');
+    }
+    const expiresIn = typeof parsed.expires_in === 'number' ? parsed.expires_in : 3600;
+    oidcCache = {
+      token: parsed.access_token,
+      url: tokenUrl,
+      expiresAt: now + Math.max(60, expiresIn - 30) * 1000,
+    };
+    return parsed.access_token;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchJsonGuarded(
   baseUrl: string,
   path: string,

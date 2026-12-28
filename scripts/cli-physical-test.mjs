@@ -1636,6 +1636,39 @@ try {
     `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
   );
 
+  // F-33.4: SA-STR-029 запрещает заменённый термин (replaces онтологии) в прозе
+  const repProj = join(tmp, 'replaces-proj');
+  mkdirSync(join(repProj, 'spec'), { recursive: true });
+  writeFileSync(join(repProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(
+    join(repProj, 'spec', 'term.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Заявка\nstatus: draft\nregistry: term\nterm: заявка\ntermRelations:\n  - replaces: обращение клиента\n---\n\n# Заявка\n\nДействие клиента по продукту.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(repProj, 'spec', 'doc.md'),
+    '---\nid: US-001\ntype: user-story\ntitle: Заявка\nstatus: draft\n---\n\n# Заявка\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Формулировка\n\nОбращение клиента обрабатывается системой за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+    'utf8',
+  );
+  const repRun = await runCli(['lint', '--format', 'json'], repProj);
+  let repReport = null;
+  try {
+    repReport = JSON.parse(repRun.stdout);
+  } catch {
+    repReport = null;
+  }
+  const repDoc = repReport?.files?.find((f) => f.path.includes('doc.md'));
+  const repTerm = repReport?.files?.find((f) => f.path.includes('term.md'));
+  check(
+    'F-33.4: SA-STR-029 ловит replaces-термин, SA-STR-038 не требует для него определения',
+    repRun.status === 0 &&
+      (repDoc?.diagnostics ?? []).some(
+        (d) => d.ruleId === 'SA-STR-029' && d.message.includes('заявка'),
+      ) &&
+      !(repTerm?.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-038'),
+    `status=${repRun.status} doc=${(repDoc?.diagnostics ?? []).map((d) => d.ruleId).join(',')}`,
+  );
+
   // F-31.4: rules --domain-metrics — метрики точности доменных профилей
   const domMet = await runCli(['rules', '--domain-metrics', '--format', 'json'], repoRoot);
   let domMetJson = null;
