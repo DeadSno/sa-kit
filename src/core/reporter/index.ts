@@ -216,6 +216,14 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^NFR: неизвестный атрибут «(.+?)» \(ожидается (.+)\)$/,
     'NFR: unknown attribute "$1" (expected $2)',
   ],
+  [
+    /^Диаграмма состояний: состояние (.+) недостижимо \(нет пути от \[\*\]\)$/,
+    'State diagram: state $1 is unreachable (no path from [*])',
+  ],
+  [
+    /^Диаграмма состояний: тупиковое состояние (.+) \(нет исходящих переходов\)$/,
+    'State diagram: dead-end state $1 (no outgoing transitions)',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -275,6 +283,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-042': 'Use case without alternative flow or exceptions',
   'SA-STR-043': 'Contradiction between documents: different numeric values for the same parameter',
   'SA-STR-044': 'NFR: incomplete structured schema (metric/measurement/conditions/window)',
+  'SA-STR-045': 'State diagram: unreachable or dead-end state',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

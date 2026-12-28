@@ -2717,6 +2717,114 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.3: диаграмма состояний Mermaid (stateDiagram/stateDiagram-v2) — недостижимые
+    // из [*] состояния и тупиковые состояния без исходящих переходов/перехода в [*].
+    id: 'SA-STR-045',
+    title: 'Диаграмма состояний: недостижимое или тупиковое состояние',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (message: string, line: number): void => {
+        countCapped(cap, out, () =>
+          diag('SA-STR-045', message, {
+            start: { line, column: 1 },
+            end: { line, column: 1 },
+          }),
+        );
+      };
+      let i = 0;
+      while (i < lines.length) {
+        if (!/^```mermaid\s*$/.test((lines[i] ?? '').trim())) {
+          i++;
+          continue;
+        }
+        const startLine = i + 1;
+        const blockLines: { line: number; text: string }[] = [];
+        i++;
+        while (i < lines.length && !/^```\s*$/.test((lines[i] ?? '').trim())) {
+          blockLines.push({ line: i + 1, text: lines[i] ?? '' });
+          i++;
+        }
+        i++;
+        const first = blockLines[0]?.text.trim() ?? '';
+        if (!/^stateDiagram(?:-v2)?\b/.test(first)) continue;
+        const states = new Set<string>();
+        const stateLine = new Map<string, number>();
+        const transitions: { from: string; to: string }[] = [];
+        const addState = (name: string, line: number): void => {
+          states.add(name);
+          if (!stateLine.has(name)) stateLine.set(name, line);
+        };
+        for (const l of blockLines.slice(1)) {
+          const t = l.text.trim();
+          if (!t || t.startsWith('%%') || t.startsWith('note ')) continue;
+          const tr = /^(\[\*\]|[A-Za-zА-Яа-яЁё0-9_]+)\s*-->\s*(\[\*\]|[A-Za-zА-Яа-яЁё0-9_]+)/.exec(
+            t,
+          );
+          if (tr?.[1] && tr[2]) {
+            transitions.push({ from: tr[1], to: tr[2] });
+            if (tr[1] !== '[*]') addState(tr[1], l.line);
+            if (tr[2] !== '[*]') addState(tr[2], l.line);
+            continue;
+          }
+          const decl = /^state\s+(?:"[^"]*"\s+as\s+)?([A-Za-zА-Яа-яЁё0-9_]+)/.exec(t);
+          if (decl?.[1]) addState(decl[1], l.line);
+        }
+        if (transitions.length === 0) continue;
+        const outgoing = new Map<string, string[]>();
+        const reachesEnd = new Set<string>();
+        for (const tr of transitions) {
+          if (tr.from === '[*]') continue;
+          if (tr.to === '[*]') {
+            reachesEnd.add(tr.from);
+            continue;
+          }
+          const next = outgoing.get(tr.from) ?? [];
+          next.push(tr.to);
+          outgoing.set(tr.from, next);
+        }
+        for (const s of states) {
+          const outs = outgoing.get(s) ?? [];
+          if (outs.length === 0 && !reachesEnd.has(s)) {
+            push(
+              `Диаграмма состояний: тупиковое состояние ${s} (нет исходящих переходов)`,
+              stateLine.get(s) ?? startLine,
+            );
+          }
+        }
+        const starts = transitions.filter((tr) => tr.from === '[*]');
+        if (starts.length > 0) {
+          const reachable = new Set<string>();
+          const queue: string[] = [];
+          for (const tr of starts) {
+            if (tr.to !== '[*]' && !reachable.has(tr.to)) queue.push(tr.to);
+          }
+          while (queue.length > 0) {
+            const cur = queue.shift();
+            if (cur === undefined) break;
+            if (reachable.has(cur)) continue;
+            reachable.add(cur);
+            for (const next of outgoing.get(cur) ?? []) {
+              if (!reachable.has(next)) queue.push(next);
+            }
+          }
+          for (const s of states) {
+            if (!reachable.has(s)) {
+              push(
+                `Диаграмма состояний: состояние ${s} недостижимо (нет пути от [*])`,
+                stateLine.get(s) ?? startLine,
+              );
+            }
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-045', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

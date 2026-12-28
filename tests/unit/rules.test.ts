@@ -1758,6 +1758,52 @@ ${block}
   });
 });
 
+describe('F-33.3: SA-STR-045 диаграммы состояний Mermaid', () => {
+  const doc045 = (block: string): string => `---
+id: FR-001
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+${block}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run045 = (block: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc045(block) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-045');
+
+  it('тупиковое и недостижимое состояния — warn; валидная диаграмма и не-state — чисто', () => {
+    const dead = run045('```mermaid\nstateDiagram-v2\n  [*] --> Draft\n  Draft --> Review\n```');
+    expect(dead).toHaveLength(1);
+    expect(dead[0]?.message).toContain('тупиковое состояние Review');
+
+    const unreachable = run045(
+      '```mermaid\nstateDiagram-v2\n  [*] --> Draft\n  Draft --> [*]\n  Orphan --> Done\n```',
+    );
+    const msgs = unreachable.map((d) => d.message).join(' | ');
+    expect(msgs).toContain('состояние Orphan недостижимо');
+    expect(msgs).toContain('состояние Done недостижимо');
+    expect(msgs).toContain('тупиковое состояние Done');
+    expect(msgs).not.toContain('тупиковое состояние Orphan');
+
+    expect(
+      run045(
+        '```mermaid\nstateDiagram-v2\n  [*] --> Draft\n  Draft --> Review\n  Review --> [*]\n```',
+      ),
+    ).toHaveLength(0);
+    expect(run045('```mermaid\nflowchart LR\n  A --> B\n```')).toHaveLength(0);
+    expect(run045('Обычный текст.')).toHaveLength(0);
+  });
+});
+
 describe('F-33.2: SA-STR-039 кросс-документные противоречия', () => {
   const doc = (id: string, body: string): string => `---
 id: ${id}
