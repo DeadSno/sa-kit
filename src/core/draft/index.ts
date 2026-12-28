@@ -51,6 +51,19 @@ export const DRAFT_JSON_SCHEMA = {
   required: ['items'],
 } as const;
 
+/**
+ * F-36.2: PII-редакция исходника до отправки модели (email/телефоны → маркеры).
+ * Цитаты валидируются по оригиналу, поэтому маркеры в промпте безопасны.
+ */
+export function redactPii(text: string): string {
+  return text
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL_СКРЫТО]')
+    .replace(
+      /(?<![\dA-Za-zА-Яа-яЁё])(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?)\d{3}[\s-]?\d{2}[\s-]?\d{2}(?![\dA-Za-zА-Яа-яЁё])/g,
+      '[ТЕЛЕФОН_СКРЫТ]',
+    );
+}
+
 /** Промпт для хост-модели: источник в одноразовых разделителях — только данные. */
 export function buildDraftPrompt(
   kind: DraftKind,
@@ -65,7 +78,7 @@ export function buildDraftPrompt(
     '',
     open,
     input.path ? `Путь: ${escapeDelimiters(input.path)}` : '',
-    escapeDelimiters(input.source),
+    escapeDelimiters(redactPii(input.source)),
     close,
   ]
     .filter(Boolean)

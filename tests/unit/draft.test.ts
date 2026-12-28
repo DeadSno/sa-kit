@@ -3,6 +3,7 @@ import {
   buildInterviewQuestions,
   draftTcFromAc,
   parseDocument,
+  redactPii,
   validateDraftProposal,
 } from '../../src/core/index.js';
 
@@ -81,6 +82,21 @@ describe('F-36: draft guardrails', () => {
     ]);
     // Повторный вызов даёт тот же результат (детерминизм).
     expect(buildInterviewQuestions(diags)).toEqual(questions);
+  });
+
+  it('F-36.2: redactPii скрывает email и телефон в промпте, оригинал не меняется', () => {
+    const src =
+      'Контакты: ivan.petrov@example.com, тел. +7 (999) 123-45-67. Система должна отвечать за 2 секунды.';
+    const prompt = buildDraftPrompt('meeting-summary', { source: src });
+    expect(prompt).not.toContain('ivan.petrov@example.com');
+    expect(prompt).toContain('[EMAIL_СКРЫТО]');
+    expect(prompt).toContain('[ТЕЛЕФОН_СКРЫТ]');
+    expect(prompt).toContain('Система должна отвечать за 2 секунды.');
+    expect(redactPii(src)).not.toContain('+7 (999) 123-45-67');
+    // Оригинальный текст не мутируется и валидация цитат по нему работает.
+    expect(
+      validateDraftProposal({ items: [{ text: 'x', evidenceQuote: '2 секунды' }] }, src).proposals,
+    ).toHaveLength(1);
   });
 
   it('draftTcFromAc: Gherkin-черновики из AC с цитатами источника', () => {
