@@ -43,6 +43,7 @@ const RULES = [
   'SA-STR-036',
   'SA-STR-037',
   'SA-STR-038',
+  'SA-STR-040',
 ];
 
 function expectedSet(item) {

@@ -368,6 +368,12 @@
 
 Проверено: temp-CLI `init --artifact brd/frd` → lint 0 ошибок; `section-order` на переставленных разделах → SA-CUS-030 «Нарушен порядок … у последствия»; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (51): F-34.2 PlantUML/Graphviz (SA-STR-040)
+
+- **F-34.2 (частично)**: новое правило SA-STR-040 — PlantUML-блоки (`@start…/@end…`, наличие маркеров) и Graphviz (`digraph/graph`, баланс `{}`/`[]`) в markdown; диапазон правил до `SA-STR-001…040`, +2 корпусных кейса (461; TP=304).
+
+Проверено: temp-CLI: незакрытый `@startuml` без `@enduml` → SA-STR-040; unit-тесты (валидные plantuml/dot чисты); corpus-eval 100%; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

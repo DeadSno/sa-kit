@@ -457,3 +457,5 @@
 {"id":"S404","text":"Схема потоков:\n\n```mermaid\ngraph TD\n A[US-900] --> B\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-037): negative-mermaid-ok"}
 {"id":"S405","text":"Термин без определения.","section":"Формулировка","expect":"SA-STR-038","source":"synthetic F-34.3 (SA-STR-038): positive-term-no-definition","fm":{"registry":"term"}}
 {"id":"S406","text":"Термин с определением.","section":"Формулировка","expect":null,"source":"synthetic F-34.3 (SA-STR-038): negative-term-defined","fm":{"registry":"term","term":"заявка","definition":"Обращение клиента на обслуживание."}}
+{"id":"S407","text":"Диаграмма классов:\n\n```plantuml\n@startuml\nclass A\n```","section":"Формулировка","expect":"SA-STR-040","source":"synthetic F-34.2 (SA-STR-040): positive-plantuml-unclosed"}
+{"id":"S408","text":"Диаграмма графа:\n\n```dot\ndigraph G {\n  A -> B;\n}\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-040): negative-dot-ok"}

@@ -1630,6 +1630,38 @@ status: draft
   });
 });
 
+describe('F-34.2: SA-STR-040 PlantUML/Graphviz', () => {
+  const doc040 = (block: string): string => `---
+id: FR-001
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+${block}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run040 = (block: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc040(block) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-040');
+
+  it('незакрытый PlantUML, Graphviz без digraph и небаланс скобок — warn; валидные — чисто', () => {
+    expect(run040('```plantuml\n@startuml\nclass A\n```')).toHaveLength(1);
+    expect(run040('```plantuml\n@startuml\nclass A\n@enduml\n```')).toHaveLength(0);
+    expect(run040('```dot\nA -> B;\n```')).toHaveLength(1);
+    expect(run040('```dot\ndigraph G {\n  A -> B;\n}\n```')).toHaveLength(0);
+    expect(run040('```graphviz\ndigraph G {\n  A -> B;\n```')).toHaveLength(1);
+    expect(run040('Обычный текст.')).toHaveLength(0);
+  });
+});
+
 describe('F-33.2: SA-STR-039 кросс-документные противоречия', () => {
   const doc = (id: string, body: string): string => `---
 id: ${id}

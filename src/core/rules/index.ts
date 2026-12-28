@@ -1977,6 +1977,74 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-34.2 (остаток): PlantUML (@start…/@end…) и Graphviz (```dot/```graphviz) — парность
+    // маркеров/скобок; Mermaid проверяет SA-STR-037.
+    id: 'SA-STR-040',
+    title: 'Диаграмма PlantUML/Graphviz: незакрытый блок или небаланс скобок',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (message: string, line: number): void => {
+        countCapped(cap, out, () =>
+          diag('SA-STR-040', message, { start: { line, column: 1 }, end: { line, column: 1 } }),
+        );
+      };
+      let i = 0;
+      while (i < lines.length) {
+        const fence = /^```(plantuml|puml|dot|graphviz)\s*$/i.exec((lines[i] ?? '').trim());
+        if (!fence) {
+          i++;
+          continue;
+        }
+        const kind = fence[1]?.toLowerCase() ?? '';
+        const startLine = i + 1;
+        const blockLines: string[] = [];
+        i++;
+        while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
+          blockLines.push(lines[i] ?? '');
+          i++;
+        }
+        i++;
+        const joined = blockLines.join('\n');
+        if (kind === 'plantuml' || kind === 'puml') {
+          const starts = (joined.match(/@start\w+/gi) ?? []).length;
+          const ends = (joined.match(/@end\w+/gi) ?? []).length;
+          if (starts !== ends) {
+            push(
+              `Диаграмма PlantUML: непарные маркеры @start…/@end… (${starts} открывающих, ${ends} закрывающих)`,
+              startLine,
+            );
+          } else if (starts === 0 && joined.trim() !== '') {
+            push('Диаграмма PlantUML: нет маркеров @startuml/@enduml', startLine);
+          }
+        } else {
+          const first = blockLines.find((l) => l.trim() !== '' && !l.trim().startsWith('//'));
+          if (!first || !/^(?:strict\s+)?(?:di)?graph\b/i.test(first.trim())) {
+            push('Диаграмма Graphviz: первая строка должна объявлять digraph/graph', startLine);
+          }
+          for (const [open, close] of [
+            ['{', '}'],
+            ['[', ']'],
+          ] as const) {
+            const opens = joined.split(open).length - 1;
+            const closes = joined.split(close).length - 1;
+            if (opens !== closes) {
+              push(
+                `Диаграмма Graphviz: небаланс «${open}…${close}» (${opens} открывающих, ${closes} закрывающих)`,
+                startLine,
+              );
+              break;
+            }
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-040', topRange());
+      return out;
+    },
+  },
 ];
 
 export {
