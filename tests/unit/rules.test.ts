@@ -2014,6 +2014,69 @@ ${body}
     );
     expect(run035(regDoc('', 'Обычный документ без реестра.'))).toHaveLength(0);
   });
+
+  it('F-34.1: табличный реестр — нет колонки владельца / пустой владелец / формат и просрочка due / ADR без ссылки', () => {
+    const table = (rows: string[], header = '| ID | Описание | Владелец | Срок | Статус |') =>
+      regDoc(
+        '',
+        `## Реестр рисков\n\n${header}\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`,
+      );
+    expect(
+      run035(
+        table(
+          ['| R-001 | Потеря данных | Иван | 2999-01-01 | открыт |'],
+          '| ID | Описание | Срок | Статус |',
+        ),
+      ).some((d) => d.message.includes('нет колонки владельца')),
+    ).toBe(true);
+    expect(run035(table(['| R-001 | Потеря данных |  | 2999-01-01 | открыт |']))).toHaveLength(1);
+    expect(
+      run035(table(['| R-001 | Потеря данных |  | 2999-01-01 | открыт |']))[0]?.message,
+    ).toContain('не указан владелец');
+    const overdue = run035(table(['| R-001 | Потеря данных | Иван | 2020-01-01 | открыт |']));
+    expect(overdue).toHaveLength(1);
+    expect(overdue[0]?.message).toContain('просрочен');
+    expect(run035(table(['| R-001 | Потеря данных | Иван | 2020-01-01 | закрыт |']))).toHaveLength(
+      0,
+    );
+    expect(run035(table(['| R-001 | Потеря данных | Иван | 2999-01-01 | открыт |']))).toHaveLength(
+      0,
+    );
+    const badDate = run035(table(['| R-001 | Потеря данных | Иван | 01.02.2026 | открыт |']));
+    expect(badDate).toHaveLength(1);
+    expect(badDate[0]?.message).toContain('ГГГГ-ММ-ДД');
+
+    const adr = (row: string) =>
+      regDoc(
+        '',
+        `## Реестр ADR\n\n| ID | Решение | Владелец | Ссылка |\n| --- | --- | --- | --- |\n${row}`,
+      );
+    const noLink = run035(adr('| ADR-001 | Своя БД | Иван | — |'));
+    expect(noLink).toHaveLength(1);
+    expect(noLink[0]?.message).toContain('без связи с требованиями');
+    expect(run035(adr('| ADR-001 | Своя БД | Иван | FR-01 |'))).toHaveLength(0);
+  });
+
+  it('F-34.1: section-реестр — подзаголовки-записи с полями Владелец/Срок/Статус', () => {
+    const sec = (fields: string) =>
+      regDoc('', `## Реестр допущений\n\n### A-001 Данные хранятся локально\n\n${fields}`);
+    expect(
+      run035(sec('- Срок: 2999-01-01\n- Статус: открыто\n')).some((d) =>
+        d.message.includes('не указан владелец'),
+      ),
+    ).toBe(true);
+    expect(run035(sec('- Владелец: Анна\n- Срок: 2999-01-01\n- Статус: открыто\n'))).toHaveLength(
+      0,
+    );
+    expect(
+      run035(sec('- Владелец: Анна\n- Срок: 2020-01-01\n- Статус: открыто\n')).some((d) =>
+        d.message.includes('просрочен'),
+      ),
+    ).toBe(true);
+    expect(run035(sec('- Владелец: Анна\n- Срок: 2020-01-01\n- Статус: принято\n'))).toHaveLength(
+      0,
+    );
+  });
 });
 
 describe('P2-69: все AC-разделы, minScore и testability=null', () => {

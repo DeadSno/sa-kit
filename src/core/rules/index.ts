@@ -174,6 +174,75 @@ function sectionHeadingAt(doc: ParsedDocument, line: number): HeadingRef | undef
   return [...doc.headings].filter((h) => h.depth >= 2 && h.line <= line).pop();
 }
 
+/** F-34.1: вид реестра по заголовку секции («## Реестр рисков», «## Открытые вопросы»…). */
+function registryKindFromHeading(text: string): string | undefined {
+  const t = text
+    .trim()
+    .replace(/^[\d.)\s]+/, '')
+    .toLowerCase()
+    .replaceAll('ё', 'е');
+  if (/^(?:реестр\s+)?риск/.test(t)) return 'risk';
+  if (/^(?:реестр\s+)?допущен/.test(t)) return 'assumption';
+  if (/^(?:реестр\s+|открытые\s+|открытых\s+)?вопрос/.test(t)) return 'question';
+  if (/^(?:реестр\s+)?(?:adr|архитектурн[а-я]*\s+решени)/.test(t)) return 'adr';
+  if (/^(?:реестр\s+)?(?:стейкхолдер|заинтересованн)/.test(t)) return 'stakeholder';
+  if (/^(?:реестр\s+)?ограничен/.test(t)) return 'constraint';
+  return undefined;
+}
+
+function lineRange(line: number): SourceRange {
+  return { start: { line, column: 1 }, end: { line, column: 1 } };
+}
+
+/** Таблица markdown: ячейки строки без крайних `|`; поддерживает `\|`. */
+function parseTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replaceAll('\\|', '|').trim());
+}
+
+function isTableSeparator(cells: string[]): boolean {
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+/** F-34.1: проверка due/статуса для записи реестра (frontmatter, таблица, секция). */
+function registryDueIssue(dueText: string, status: string): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueText) || Number.isNaN(Date.parse(dueText))) {
+    return `due должен быть датой ГГГГ-ММ-ДД, получено «${dueText}»`;
+  }
+  const terminal =
+    /(resolved|closed|accepted|rejected|done|отклон|закрыт|решён|решен|принят[аоы]?)/.test(
+      status.toLowerCase(),
+    );
+  const today = new Date();
+  const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  if (!terminal && dueText < todayText) {
+    return `срок due=${dueText} просрочен при незакрытом статусе`;
+  }
+  return undefined;
+}
+
+/** F-34.1: в строке/тексте записи есть ссылка на требование или URL. */
+function hasRegistryLink(text: string): boolean {
+  return (
+    /\b(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?\b/.test(text) ||
+    /https?:\/\/|\[[^\]]+\]\([^)]+\)/.test(text)
+  );
+}
+
+/** F-34.1: роль колонки табличного реестра по заголовку. */
+function registryColumnRole(header: string): string | undefined {
+  const h = header.trim().toLowerCase().replaceAll('ё', 'е');
+  if (/владел|owner|ответственн/.test(h)) return 'owner';
+  if (/^(?:срок|due|дедлайн|deadline|дата)(?![A-Za-zА-Яа-яЁё])/.test(h)) return 'due';
+  if (/^(?:статус|status|состояние)(?![A-Za-zА-Яа-яЁё])/.test(h)) return 'status';
+  if (/ссылк|требован|связ/.test(h)) return 'links';
+  return undefined;
+}
+
 function sectionText(doc: ParsedDocument, headingRe: RegExp): string {
   const lines = doc.source.split('\n');
   const heading = doc.headings.find((h) => headingRe.test(h.text));
@@ -1678,61 +1747,147 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-035',
     title: 'Реестр: нет владельца / просрочено / ADR без связей с требованиями',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
-      const registry = doc.frontmatter?.registry;
-      if (typeof registry !== 'string' || registry.trim() === '') return [];
-      const kind = registry.trim().toLowerCase();
+    check: ({ doc, config }) => {
+      const cap = diagCap(config);
       const out: Diagnostic[] = [];
+      const push = (msg: string, range: SourceRange): void => {
+        countCapped(cap, out, () => diag('SA-STR-035', msg, range));
+      };
       const fm = doc.frontmatter ?? {};
-      const owner = fm.owner;
-      if (
-        (kind === 'question' || kind === 'risk' || kind === 'assumption') &&
-        !(typeof owner === 'string' && owner.trim())
-      ) {
-        out.push(
-          diag('SA-STR-035', `Реестр (${kind}): не указан владелец (поле owner)`, topRange()),
-        );
-      }
-      const due = fm.due;
-      if (typeof due === 'string' && due.trim()) {
-        const dueText = due.trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dueText) || Number.isNaN(Date.parse(dueText))) {
-          out.push(
-            diag(
-              'SA-STR-035',
-              `Реестр (${kind}): due должен быть датой ГГГГ-ММ-ДД, получено «${dueText}»`,
+      const registry = fm.registry;
+      if (typeof registry === 'string' && registry.trim() !== '') {
+        const kind = registry.trim().toLowerCase();
+        const owner = fm.owner;
+        if (
+          (kind === 'question' || kind === 'risk' || kind === 'assumption') &&
+          !(typeof owner === 'string' && owner.trim())
+        ) {
+          push(`Реестр (${kind}): не указан владелец (поле owner)`, topRange());
+        }
+        const due = fm.due;
+        if (typeof due === 'string' && due.trim()) {
+          const issue = registryDueIssue(due.trim(), String(fm.status ?? ''));
+          if (issue) push(`Реестр (${kind}): ${issue}`, topRange());
+        }
+        if (kind === 'adr') {
+          const hasRelations =
+            Array.isArray(fm.relations) && (fm.relations as unknown[]).length > 0;
+          if (!hasRelations && extractAllReferences(doc).length === 0) {
+            push(
+              'Реестр (adr): решение без связи с требованиями (нет ссылок или relations)',
               topRange(),
-            ),
-          );
-        } else {
-          const status = String(fm.status ?? '').toLowerCase();
-          const terminal =
-            /(resolved|closed|accepted|rejected|done|отклон|закрыт|решён|решен)/.test(status);
-          const today = new Date();
-          const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-          if (!terminal && dueText < todayText) {
-            out.push(
-              diag(
-                'SA-STR-035',
-                `Реестр (${kind}): срок due=${dueText} просрочен при незакрытом статусе`,
-                topRange(),
-              ),
             );
           }
         }
       }
-      if (kind === 'adr') {
-        const hasRelations = Array.isArray(fm.relations) && (fm.relations as unknown[]).length > 0;
-        if (!hasRelations && extractAllReferences(doc).length === 0) {
-          out.push(
-            diag(
-              'SA-STR-035',
-              'Реестр (adr): решение без связи с требованиями (нет ссылок или relations)',
-              topRange(),
-            ),
-          );
+      // F-34.1: табличные и section-реестры — «## Реестр рисков», «## Открытые вопросы»,
+      // «## Допущения», «## ADR» и т.п.: строки таблиц или подзаголовки-записи с полями.
+      const lines = doc.source.split('\n');
+      const docEnd = doc.collectionEndLine ?? lines.length;
+      for (const h of doc.headings) {
+        if (h.depth < 2) continue;
+        const kind = registryKindFromHeading(h.text);
+        if (!kind) continue;
+        const next = doc.headings.find((x) => x.line > h.line && x.depth <= h.depth);
+        const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
+        const needsOwner = kind === 'question' || kind === 'risk' || kind === 'assumption';
+        let idx = h.line;
+        while (idx < endLine) {
+          if (!(lines[idx] ?? '').trim().startsWith('|')) {
+            idx++;
+            continue;
+          }
+          const tableStart = idx;
+          const rows: { line: number; cells: string[] }[] = [];
+          while (idx < endLine && (lines[idx] ?? '').trim().startsWith('|')) {
+            rows.push({ line: idx + 1, cells: parseTableCells(lines[idx] ?? '') });
+            idx++;
+          }
+          if (rows.length < 2) continue;
+          const header = rows[0]?.cells ?? [];
+          const dataRows = rows.slice(1).filter((r) => !isTableSeparator(r.cells));
+          if (dataRows.length === 0) continue;
+          const roles = header.map((cell) => registryColumnRole(cell));
+          const ownerIdx = roles.indexOf('owner');
+          const dueIdx = roles.indexOf('due');
+          const statusIdx = roles.indexOf('status');
+          const linkIdx = roles.indexOf('links');
+          if (needsOwner && ownerIdx < 0) {
+            push(
+              `Реестр (${kind}, строка ${tableStart + 1}): в таблице нет колонки владельца`,
+              lineRange(tableStart + 1),
+            );
+          }
+          for (const row of dataRows) {
+            if (needsOwner && ownerIdx >= 0 && !(row.cells[ownerIdx] ?? '').trim()) {
+              push(`Реестр (${kind}, строка ${row.line}): не указан владелец`, lineRange(row.line));
+            }
+            if (dueIdx >= 0) {
+              const dueCell = (row.cells[dueIdx] ?? '').trim();
+              if (dueCell) {
+                const statusCell = statusIdx >= 0 ? (row.cells[statusIdx] ?? '') : '';
+                const issue = registryDueIssue(dueCell, statusCell);
+                if (issue) {
+                  push(`Реестр (${kind}, строка ${row.line}): ${issue}`, lineRange(row.line));
+                }
+              }
+            }
+            if (kind === 'adr') {
+              const rowText =
+                (linkIdx >= 0 ? `${row.cells[linkIdx] ?? ''} ` : '') + row.cells.join(' ');
+              if (!hasRegistryLink(rowText)) {
+                push(
+                  `Реестр (adr, строка ${row.line}): строка без связи с требованиями`,
+                  lineRange(row.line),
+                );
+              }
+            }
+          }
+        }
+        const subHeadings = doc.headings.filter(
+          (x) => x.line > h.line && x.line <= endLine && x.depth > h.depth,
+        );
+        for (const sub of subHeadings) {
+          const nextSub = subHeadings.find((x) => x.line > sub.line && x.depth <= sub.depth);
+          const subEnd = Math.min(nextSub ? nextSub.line - 1 : endLine, endLine);
+          const fields = new Map<string, string>();
+          const bodyLines: string[] = [];
+          for (let li = sub.line; li < subEnd; li++) {
+            const l = lines[li] ?? '';
+            bodyLines.push(l);
+            const m =
+              /^\s*(?:[-*]\s*)?(?:\*\*|__)?(владелец|owner|срок|due|дата|статус|status)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+?)\s*$/i.exec(
+                l,
+              );
+            if (m?.[1] && m[2]) {
+              const key = m[1].toLowerCase();
+              const val = m[2].replace(/(\*\*|__)\s*$/, '').trim();
+              if (/^(владелец|owner)$/.test(key)) fields.set('owner', val);
+              else if (/^(срок|due|дата)$/.test(key)) fields.set('due', val);
+              else if (/^(статус|status)$/.test(key)) fields.set('status', val);
+            }
+          }
+          const hasTable = bodyLines.some((l) => l.trim().startsWith('|'));
+          const looksLikeEntry =
+            fields.size > 0 || (!hasTable && /^[A-ZА-ЯЁ]{1,8}[-–]\d+/.test(sub.text.trim()));
+          if (!looksLikeEntry) continue;
+          if (needsOwner && !(fields.get('owner') ?? '').trim()) {
+            push(`Реестр (${kind}, строка ${sub.line}): не указан владелец`, lineRange(sub.line));
+          }
+          const dueVal = (fields.get('due') ?? '').trim();
+          if (dueVal) {
+            const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
+            if (issue) push(`Реестр (${kind}, строка ${sub.line}): ${issue}`, lineRange(sub.line));
+          }
+          if (kind === 'adr' && !hasRegistryLink(`${sub.text}\n${bodyLines.join('\n')}`)) {
+            push(
+              `Реестр (adr, строка ${sub.line}): запись без связи с требованиями`,
+              lineRange(sub.line),
+            );
+          }
         }
       }
+      finishDiagCap(cap, out, 'SA-STR-035', topRange());
       return out;
     },
   },
