@@ -563,6 +563,47 @@ export function buildAcMatrix(report: TraceReport, docs: ParsedDocument[]): AcMa
   return rows;
 }
 
+/** F-30.3: HTML-экспорт трассировки (требование×тест + AC×TC), самодостаточный документ. */
+export function formatTraceHtml(report: TraceReport, acMatrix: AcMatrixRow[] = []): string {
+  const esc = (s: string): string =>
+    s
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+  const isCovering = (ref: TraceRef): boolean => ref.status !== 'skipped';
+  const reqRows = report.requirements
+    .map((r) => {
+      const covered = r.refs.some(isCovering);
+      const refs = r.refs
+        .map((x) => `${esc(x.file)}:${x.line}${x.status ? ` [${esc(x.status)}]` : ''}`)
+        .join('<br>');
+      return `<tr><td>${esc(r.id)}</td><td>${covered ? 'да' : 'нет'}</td><td>${refs || '—'}</td></tr>`;
+    })
+    .join('\n');
+  const acRows = acMatrix
+    .map(
+      (a) =>
+        `<tr><td>${esc(a.id)}.${esc(a.ac)}</td><td>${a.covered ? 'да' : 'нет'}</td><td>${esc(a.coveredBy.join(', ')) || '—'}</td></tr>`,
+    )
+    .join('\n');
+  return `<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>SA-Kit trace</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem;color:#111}table{border-collapse:collapse;margin:1rem 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left}</style></head>
+<body>
+<h1>Трассировка требований</h1>
+<p>Покрытие: ${report.coverage.percent}% (${report.coverage.covered}/${report.coverage.total}), пройдено: ${report.coverage.passed}/${report.coverage.total}</p>
+<h2>Требования × тесты</h2>
+<table><thead><tr><th>Требование</th><th>Покрыто</th><th>Ссылки</th></tr></thead><tbody>
+${reqRows}
+</tbody></table>
+${acRows ? `<h2>AC × TC</h2>\n<table><thead><tr><th>AC</th><th>Покрыт</th><th>Тесты</th></tr></thead><tbody>\n${acRows}\n</tbody></table>` : ''}
+</body>
+</html>
+`;
+}
+
 /** F-30.3: CSV-экспорт трассировки (требование → покрытие → упоминания). */
 export function formatTraceCsv(report: TraceReport): string {
   const esc = (s: string): string => (/[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);

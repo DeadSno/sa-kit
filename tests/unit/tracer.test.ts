@@ -7,6 +7,7 @@ import {
   findCodeReferences,
   findCodeReferencesDetailed,
   formatTraceCsv,
+  formatTraceHtml,
   parseJUnitXml,
   traceRequirements,
 } from '../../src/core/tracer/index.js';
@@ -334,6 +335,10 @@ describe('traceRequirements', () => {
       const csv = formatTraceCsv(report);
       expect(csv.split('\n')[0]).toBe('id,covered,passed,refs,mentions');
       expect(csv).toContain('US-001,1,1,tests/a.test.ts:1,');
+      const html = formatTraceHtml(report, matrix);
+      expect(html).toContain('Покрытие: 100%');
+      expect(html).toContain('US-001.AC1');
+      expect(html).toContain('US-001.AC2');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -284,7 +284,7 @@ SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.d
 CLI: `sa-kit trace migrate --dry-run` (предложения переноса inline-связей в frontmatter `relations`, файлы не меняются),
 `trace --matrix` (требование×тест и матрица AC×TC по ссылкам `ID.ACn` в тест-контексте),
 `--gaps` (без покрытия/AC без TC/orphan-тесты/циклы связей), `--impact <ID>` (транзитивный impact по
-типизированному графу), `--format csv|json|text`.
+типизированному графу), `--format text|json|csv|html` (HTML — самодостаточный отчёт с AC×TC).
 
 Политика покрытия (`sa-kit trace`, `sa_trace_requirements`): `coverage.covered` — требование
 имеет ссылку из кода/тест-документов или JUnit-прогона, **кроме** `skipped` (тест не запускался —

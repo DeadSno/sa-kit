@@ -41,6 +41,7 @@ import {
   formatReport,
   formatReqif,
   formatTraceCsv,
+  formatTraceHtml,
   type GraphFormat,
   generateTests,
   graphImpact,
@@ -963,7 +964,7 @@ const traceCommand = program
   .description('Матрица трассировки требование → тесты (поиск ID в коде)')
   .argument('[root]', 'корень кодовой базы', '.')
   .option('--config <path>', 'путь к sa-kit.config.json')
-  .option('--format <format>', 'text|json|csv', 'text')
+  .option('--format <format>', 'text|json|csv|html', 'text')
   .option(
     '--fail-under-coverage <n>',
     'минимальный процент покрытых требований (0..100)',
@@ -1062,6 +1063,10 @@ const traceCommand = program
       }
       if (opts.format === 'csv') {
         cliLog(formatTraceCsv(report).trimEnd());
+      } else if (opts.format === 'html') {
+        // F-30.3: HTML-экспорт трассировки; AC×TC считается по документам требований.
+        const htmlDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
+        cliLog(formatTraceHtml(report, buildAcMatrix(report, htmlDocs)).trimEnd());
       } else if (opts.format === 'json') {
         cliLog(
           JSON.stringify(
