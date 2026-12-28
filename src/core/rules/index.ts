@@ -1926,6 +1926,51 @@ export const RULES: RuleDef[] = [
         const subHeadings = doc.headings.filter(
           (x) => x.line > h.line && x.line <= endLine && x.depth > h.depth,
         );
+        const inSubBody = (lineNo: number): boolean => {
+          for (const sub of subHeadings) {
+            const nextSub = subHeadings.find((x) => x.line > sub.line && x.depth <= sub.depth);
+            const subEnd = Math.min(nextSub ? nextSub.line - 1 : endLine, endLine);
+            if (lineNo > sub.line && lineNo <= subEnd) return true;
+          }
+          return false;
+        };
+        // F-34.1: bullet-реестр — каждая запись списком с полями «владелец:/срок:/статус:».
+        for (let li = h.line; li < endLine; li++) {
+          const lineNo = li + 1;
+          if (inSubBody(lineNo)) continue;
+          const bulletMatch = /^\s*[-*]\s+(.+)$/.exec(lines[li] ?? '');
+          if (!bulletMatch?.[1]) continue;
+          const bullet = bulletMatch[1].trim();
+          const fields = new Map<string, string>();
+          const fieldRe = /(владелец|owner|срок|due|дата|статус|status)\s*:\s*([^,;)\n]+)/gi;
+          let fmMatch = fieldRe.exec(bullet);
+          while (fmMatch !== null) {
+            const key = (fmMatch[1] ?? '').toLowerCase();
+            const val = (fmMatch[2] ?? '').trim();
+            if (/^(владелец|owner)$/.test(key) && !fields.has('owner')) fields.set('owner', val);
+            else if (/^(срок|due|дата)$/.test(key) && !fields.has('due')) fields.set('due', val);
+            else if (/^(статус|status)$/.test(key) && !fields.has('status')) {
+              fields.set('status', val);
+            }
+            fmMatch = fieldRe.exec(bullet);
+          }
+          const looksLikeEntry = fields.size > 0 || /^[A-ZА-ЯЁ]{1,8}[-–]\d+/.test(bullet);
+          if (!looksLikeEntry) continue;
+          if (needsOwner && !(fields.get('owner') ?? '').trim()) {
+            push(`Реестр (${kind}, строка ${lineNo}): не указан владелец`, lineRange(lineNo));
+          }
+          const dueVal = (fields.get('due') ?? '').trim();
+          if (dueVal) {
+            const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
+            if (issue) push(`Реестр (${kind}, строка ${lineNo}): ${issue}`, lineRange(lineNo));
+          }
+          if (kind === 'adr' && !hasRegistryLink(bullet)) {
+            push(
+              `Реестр (adr, строка ${lineNo}): запись без связи с требованиями`,
+              lineRange(lineNo),
+            );
+          }
+        }
         for (const sub of subHeadings) {
           const nextSub = subHeadings.find((x) => x.line > sub.line && x.depth <= sub.depth);
           const subEnd = Math.min(nextSub ? nextSub.line - 1 : endLine, endLine);

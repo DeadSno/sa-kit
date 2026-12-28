@@ -2225,6 +2225,34 @@ ${body}
     expect(run035(adr('| ADR-001 | Своя БД | Иван | FR-01 |'))).toHaveLength(0);
   });
 
+  it('F-34.1: bullet-реестр — записи списком с полями владелец/срок/статус и ADR-ссылкой', () => {
+    const bullets = (lines: string[]) => regDoc('', `## Реестр рисков\n\n${lines.join('\n')}`);
+    const noOwner = run035(bullets(['- R-001: Потеря данных (срок: 2999-01-01, статус: открыт)']));
+    expect(noOwner).toHaveLength(1);
+    expect(noOwner[0]?.message).toContain('не указан владелец');
+    const overdue = run035(
+      bullets(['- R-001: Потеря данных (владелец: Анна, срок: 2020-01-01, статус: открыт)']),
+    );
+    expect(overdue).toHaveLength(1);
+    expect(overdue[0]?.message).toContain('просрочен');
+    expect(
+      run035(
+        bullets(['- R-001: Потеря данных (владелец: Анна, срок: 2020-01-01, статус: закрыт)']),
+      ),
+    ).toHaveLength(0);
+    expect(
+      run035(
+        bullets(['- R-001: Потеря данных (владелец: Анна, срок: 2999-01-01, статус: открыт)']),
+      ),
+    ).toHaveLength(0);
+    const adrNoLink = run035(regDoc('', '## Реестр ADR\n\n- ADR-001: Своя БД (владелец: Анна)'));
+    expect(adrNoLink).toHaveLength(1);
+    expect(adrNoLink[0]?.message).toContain('без связи с требованиями');
+    expect(
+      run035(regDoc('', '## Реестр ADR\n\n- ADR-001: Своя БД (владелец: Анна), см. FR-01')),
+    ).toHaveLength(0);
+  });
+
   it('F-34.1: section-реестр — подзаголовки-записи с полями Владелец/Срок/Статус', () => {
     const sec = (fields: string) =>
       regDoc('', `## Реестр допущений\n\n### A-001 Данные хранятся локально\n\n${fields}`);
