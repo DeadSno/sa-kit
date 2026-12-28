@@ -7,7 +7,7 @@
 
 - `extension.yml` — манифест (`speckit.sa-kit.lint`, hook `after_specify`).
 - `commands/lint.md` — команда `speckit.sa-kit.lint` (вызывает `sa-kit lint --preset speckit`).
-- `config/sa-kit-config.template.yml` — шаблон настроек (preset/paths/extra_args).
+- `config/sa-kit-config.template.yml` — информационный шаблон (без ключей: пресет всегда `speckit`, пути/опции — аргументы команды, правила — `sa-kit.config.json` проекта).
 
 ## Установка локально
 

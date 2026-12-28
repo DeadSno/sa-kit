@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { SaKitConfig } from '../config/index.js';
 import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
-import { parseDocument, splitCollection } from '../parser/index.js';
+import { AC_HEADING_RE, parseDocument, splitCollection } from '../parser/index.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
@@ -369,9 +369,7 @@ export function planFixes(
       doc = parseDocument(file.path, source);
     }
 
-    const hasAc = doc.headings.some((h) =>
-      /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
-    );
+    const hasAc = doc.headings.some((h) => AC_HEADING_RE.test(h.text));
     if (!hasAc && !off('SA-STR-007') && stepEnabled(['SA-STR-007', 'SA-STR-008'])) {
       source = appendSection(source, '## Критерии приёмки', '- AC1:');
       applied.push('SA-STR-007', 'SA-STR-008');

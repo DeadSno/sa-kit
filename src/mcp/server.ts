@@ -272,6 +272,8 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
         host,
         token: process.env.SA_KIT_MCP_TOKEN,
         allowedHosts,
+        // P2-71: корень воркспейса можно задать явно, когда cwd процесса — не проект.
+        rootDir: process.env.SA_KIT_ROOT_DIR || undefined,
       });
     } catch (err) {
       console.error(
@@ -287,6 +289,6 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
       }`,
     );
   } else {
-    await startStdio();
+    await startStdio({ rootDir: process.env.SA_KIT_ROOT_DIR || undefined });
   }
 }

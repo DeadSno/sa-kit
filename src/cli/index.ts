@@ -23,6 +23,8 @@ import {
   createOpenAiCompatibleProvider,
   detectImportFormat,
   diagnosticsFromFindings,
+  docsOfInputs,
+  expandCollection,
   FileCache,
   findConfigFile,
   findQuoteOccurrences,
@@ -58,7 +60,6 @@ import {
   type SemanticProvider,
   type SuggestionRangeFix,
   saveBaseline,
-  splitCollection,
   TARGET_TEMPLATES,
   TEMPLATES,
   type TestFramework,
@@ -72,7 +73,7 @@ import { type CliLocale, cliTranslate } from './i18n.js';
 const cliLocale: CliLocale = (() => {
   try {
     const argv = process.argv.slice(2);
-    const idx = argv.findIndex((a) => a === '--config');
+    const idx = argv.indexOf('--config');
     let cfgPath: string | undefined;
     if (idx >= 0) cfgPath = argv[idx + 1];
     else {
@@ -158,14 +159,7 @@ function collectDocs(
       `Все файлы (${files.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего проверять`,
     );
   }
-  return inputs.flatMap((f) => {
-    const doc = parseDocument(f.path, f.source);
-    if (config.collections.enabled && !doc.frontmatter?.id) {
-      const parts = splitCollection(doc);
-      if (parts.length > 0) return parts;
-    }
-    return [doc];
-  });
+  return docsOfInputs(inputs, config);
 }
 
 function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
@@ -452,6 +446,7 @@ program
               configHash?: string;
               report?: ReturnType<typeof runStructural>;
               traceIds?: string[] | null;
+              dedupWords?: [string, string[]][];
             };
             if (saved.configHash && saved.configHash !== configFingerprint) {
               // P2-20.2: смена конфига делает прошлые диагностики stale — сбрасываем.
@@ -462,6 +457,7 @@ program
               state = {
                 hashes: new Map(saved.hashes ?? []),
                 traceIds: saved.traceIds === undefined ? undefined : saved.traceIds,
+                dedupWords: saved.dedupWords,
               };
               if (saved.report && Array.isArray(saved.report.files)) {
                 previousReport = saved.report;
@@ -630,7 +626,7 @@ program
             report = mergeDiagnostics(report, realPath, allDiags, config);
             continue;
           }
-          const parts = splitCollection(parseDocument(input.path, input.source));
+          const parts = expandCollection(parseDocument(input.path, input.source), config);
           for (const fileReport of fileReports) {
             const part = parts.find((p) => p.path === fileReport.path);
             const from = part?.headings[0]?.line ?? 1;
@@ -679,7 +675,7 @@ program
               continue;
             }
             const parts = currentSource
-              ? splitCollection(parseDocument(realPath, currentSource))
+              ? expandCollection(parseDocument(realPath, currentSource), config)
               : [];
             for (const fileReport of report.files.filter(
               (f) => (f.path.split('#')[0] ?? f.path) === realPath,
@@ -860,6 +856,7 @@ program
                 configHash: configFingerprint,
                 report: stateReportSnapshot,
                 traceIds: state.traceIds ?? null,
+                dedupWords: state.dedupWords ?? [],
               },
               null,
               2,
@@ -958,6 +955,8 @@ program
       const report = await traceRequirements({
         rootDir: resolve(cwd, root),
         requirementIds: ids,
+        // P2-67.1: как остальные каналы, уважаем config.exclude (vendor/** и т.п.).
+        exclude: config.exclude,
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles: ((opts.junit as string[]) ?? []).map((p) => resolve(cwd, p)),

@@ -38,7 +38,10 @@ from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), ne
 broken references to other requirements (including relation-type checks), TODO/TBD,
 compound requirements with multiple imperatives in one sentence (028),
 project glossary terms (029, when `glossary` is configured),
-values with units but no tolerance or bound (030).
+values with units but no tolerance or bound (030),
+superfluous infinitives ("be able to / try to") instead of a direct action verb (031),
+negative requirement statements instead of a positive measurable bound (032),
+indefinite temporal expressions without a numeric bound (033).
 Semantic rules `SA-SEM-*`: ambiguity, contradictions, unmeasurability, incompleteness —
 never `error` by default.
 

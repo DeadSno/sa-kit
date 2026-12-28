@@ -173,6 +173,31 @@ status: draft
     expect(link?.message).toContain('50%off.md');
   });
 
+  it('P2-64.3: дубль heading-ID виден на обоих документах (не только frontmatter)', () => {
+    const a = doc('FR-01').replace('# T', '# US-02 — Заголовок');
+    const b = doc('US-02');
+    const report = runStructural(
+      [
+        { path: 'a.md', source: a },
+        { path: 'b.md', source: b },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const hits = report.files.map(
+      (f) => f.diagnostics.filter((d) => d.ruleId === 'SA-STR-003').length,
+    );
+    expect(hits).toEqual([1, 1]);
+  });
+
+  it('P2-64.5: ссылки file:/ftp: не считаются локальными битыми (SA-STR-011)', () => {
+    const source = doc('US-711').replace(
+      'Ошибка ввода.',
+      'Файлы: [x](file:///C:/docs/x.pdf) и [y](ftp://example.invalid/y). Ошибка ввода.',
+    );
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-011');
+  });
+
   it('P2-13: колонки диагностик в UTF-16 (эмодзи перед словом-туманом)', () => {
     const source = doc('US-720').replace(
       'Как пользователь, я хочу действие, чтобы была польза.',
@@ -417,6 +442,37 @@ status: draft
     );
     const all = report.files.flatMap((f) => f.diagnostics);
     expect(all.filter((d) => d.ruleId === 'SA-STR-010')).toEqual([]);
+  });
+
+  it('P2-61: постпозитивный глагол связи после ID в том же предложении учитывается', () => {
+    const nfr = mk('NFR-01', 'nfr').replace(
+      'Как пользователь',
+      'US-001 реализует NFR-01. Как пользователь',
+    );
+    const report = runStructural(
+      [
+        { path: 'nfr.md', source: nfr },
+        { path: 'us.md', source: mk('US-001', 'user-story') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('implements');
+    expect(diags[0]?.message).toContain('US-001');
+    expect(diags[0]?.severity).toBe('warn');
+  });
+
+  it('P2-63: inline-code ссылка на отсутствующее требование диагностируется SA-STR-010', () => {
+    const us = mk('US-500', 'user-story').replace(
+      'Как пользователь',
+      'См. `FR-99` и `US-500`. Как пользователь',
+    );
+    const report = runStructural([{ path: 'us.md', source: us }], structuredClone(DEFAULT_CONFIG));
+    const diags = report.files[0]?.diagnostics.filter((d) => d.ruleId === 'SA-STR-010') ?? [];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain('FR-99');
+    expect(diags[0]?.severity).toBe('error');
   });
 
   it('P1-24.2: явный маркер implements: — строгий error при неверном типе', () => {
@@ -1228,12 +1284,27 @@ ${body}
     expect(
       run030('The system shall operate at 12 V and the clock shall be 50 Hz ± 1 Hz.'),
     ).toHaveLength(1);
-    expect(run030('The system shall operate at 12 V ± 1 V and the clock at 50 Hz.')).toHaveLength(1);
+    expect(run030('The system shall operate at 12 V ± 1 V and the clock at 50 Hz.')).toHaveLength(
+      1,
+    );
     // Оба числа с допусками в своих клаузах — чисто.
     expect(
       run030('The system shall operate at 12 V ± 1 V and the clock shall be 50 Hz ± 1 Hz.'),
     ).toHaveLength(0);
     expect(run030('Питание не более 12 В, часы 50 Гц ± 1 Гц.')).toHaveLength(0);
+  });
+
+  it('P2-60: percentAbsolute — любое число %, границы слов у is/are, доступность без границы', () => {
+    expect(run030('This detector probability will be 95%.')).toHaveLength(1);
+    expect(run030('Система должна обеспечить доступность 95%.')).toHaveLength(1);
+    expect(run030('Availability is 95%.')).toHaveLength(1);
+    // Подстрока is/are внутри слов не является глаголом-связкой.
+    expect(run030('This 100% fine result was recorded.')).toHaveLength(0);
+    expect(run030('Analysis 100% pass of the suite.')).toHaveLength(0);
+    // Границы и допуски по-прежнему исключают.
+    expect(run030('Доступность системы составляет не менее 99,9%.')).toHaveLength(0);
+    expect(run030('Availability shall be at least 99.9%.')).toHaveLength(0);
+    expect(run030('Вероятность будет 100% ± 0.1%.')).toHaveLength(0);
   });
 });
 
@@ -1379,11 +1450,39 @@ ${body}
     expect(run033('The LIR shall respond as soon as practicable.')).toHaveLength(1);
   });
 
+  it('P1-55: русские явные сроки подавляют 033; без срока и в соседнем предложении — нет', () => {
+    expect(run033('Система должна ответить немедленно — не позднее 2 секунд.')).toHaveLength(0);
+    expect(
+      run033('Система должна ответить немедленно, но не позднее чем через 2 секунды.'),
+    ).toHaveLength(0);
+    expect(run033('Система должна ответить немедленно через 2 секунды.')).toHaveLength(0);
+    expect(run033('Система должна ответить немедленно за 2 секунды.')).toHaveLength(0);
+    expect(run033('Система должна ответить немедленно в срок до 2 минут.')).toHaveLength(0);
+    expect(run033('Система должна ответить немедленно в течение 2 с.')).toHaveLength(0);
+    expect(run033('Система должна ответить немедленно.')).toHaveLength(1);
+    expect(run033('Система должна ответить немедленно. Ответ — не позднее 2 секунд.')).toHaveLength(
+      1,
+    );
+  });
+
+  it('P2-59: «одновременно» с измеримой нагрузкой — чисто; без числа — warn', () => {
+    expect(
+      run033('Система должна одновременно обслуживать не менее 1000 пользователей.'),
+    ).toHaveLength(0);
+    expect(run033('The system shall simultaneously serve at least 1000 users.')).toHaveLength(0);
+    expect(run033('Система должна одновременно сохранять данные.')).toHaveLength(1);
+    expect(run033('The system shall simultaneously save the data.')).toHaveLength(1);
+  });
+
   it('P1-46.1: срок во втором предложении не покрывает «immediately» в первом', () => {
     expect(
-      run033('The system shall respond immediately. The audit log shall be retained within 24 hours.'),
+      run033(
+        'The system shall respond immediately. The audit log shall be retained within 24 hours.',
+      ),
     ).toHaveLength(1);
-    expect(run033('The system shall respond within 2 sec. The audit log is retained immediately.')).toHaveLength(1);
+    expect(
+      run033('The system shall respond within 2 sec. The audit log is retained immediately.'),
+    ).toHaveLength(1);
     expect(run033('The system shall respond immediately within 2 sec.')).toHaveLength(0);
   });
 });
@@ -1446,6 +1545,89 @@ ${body}
     const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
     expect(ids).not.toContain('SA-STR-005');
     expect(ids).toContain('SA-STR-006');
+  });
+});
+
+describe('P2-69: все AC-разделы, minScore и testability=null', () => {
+  const docTwoAc = `---
+id: US-950
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+- AC2: Плохо сформулированный пункт.
+
+## Дополнительные критерии приёмки
+
+- AC3: Поддерживает 100 запросов за 2 секунды.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+
+  it('P2-69.2: второй AC-раздел учитывается в testability (2 из 3 = 67%) и SA-STR-021', () => {
+    const report = runStructural(
+      [{ path: 'a.md', source: docTwoAc }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.metrics?.testability).toBe(67);
+    const d021 = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-021');
+    expect(d021).toHaveLength(1);
+    expect(d021[0]?.range.start.line).toBe(15);
+  });
+
+  it('P2-69.2: при отсутствии AC-пунктов testability = null, а не 0', () => {
+    const noAc = docTwoAc.replace(/## Критерии приёмки[\s\S]*?(?=## Негативный сценарий)/, '');
+    const report = runStructural([{ path: 'a.md', source: noAc }], structuredClone(DEFAULT_CONFIG));
+    expect(report.summary.metrics?.testability).toBeNull();
+  });
+
+  it('P2-69.3: structured notices — diagnostics-truncated и dedup-disabled с кодами', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.thresholds.maxDiagnosticsPerRule = 2;
+    const manyVague = docTwoAc.replace('действие', 'быстрое действие быстро и быстро');
+    const report = runStructural([{ path: 'a.md', source: manyVague }], cfg);
+    expect(
+      report.notices?.some((n) => n.code === 'diagnostics-truncated' && n.ruleId === 'SA-STR-006'),
+    ).toBe(true);
+
+    const cfgLimit = structuredClone(DEFAULT_CONFIG);
+    cfgLimit.thresholds.dedupMaxDocs = 1;
+    const limited = runStructural(
+      [
+        { path: 'a.md', source: docTwoAc },
+        { path: 'b.md', source: docTwoAc.replace('US-950', 'US-951') },
+      ],
+      cfgLimit,
+    );
+    expect(limited.notice).toContain('SA-STR-025 отключена');
+    expect(limited.notices?.some((n) => n.code === 'dedup-disabled')).toBe(true);
+  });
+
+  it('P2-69.1: summary.minScore показывает худший файл при усреднении', () => {
+    const good =
+      '---\nid: US-951\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    const bad = good.replace('id: US-951', 'id: US-952').replace('за 2 с.', 'плохо');
+    const report = runStructural(
+      [
+        { path: 'good.md', source: good },
+        { path: 'bad.md', source: bad },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.minScore).toBeLessThan(report.summary.score);
+    expect(report.summary.minScore).toBe(
+      Math.min(...(report.files.map((f) => f.score) as number[])),
+    );
   });
 });
 
@@ -1530,7 +1712,10 @@ status: draft
 `;
 
   it('25 вхождений SA-STR-006: 20 warn + info-notice «первые 20 из 25»', () => {
-    const report = runStructural([{ path: 'a.md', source: doc25 }], structuredClone(DEFAULT_CONFIG));
+    const report = runStructural(
+      [{ path: 'a.md', source: doc25 }],
+      structuredClone(DEFAULT_CONFIG),
+    );
     const diags006 = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-006');
     const warns = diags006.filter((d) => d.severity === 'warn');
     const infos = diags006.filter((d) => d.severity === 'info');

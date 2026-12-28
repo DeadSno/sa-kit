@@ -238,14 +238,25 @@ describe('config', () => {
   });
 
   it('P1-51: структурная проверка префикса — QQ и смешанные альтернации отклоняются, встроенные группы проходят', () => {
-    const bad = ['^QQ-\\d{3}$', '^(US|QQ)-\\d+$', '^(?:US|QQ)-\\d+$', '^[A-Z]{2}-\\d+$', '^(?:US)?-\\d+$'];
+    const bad = [
+      '^QQ-\\d{3}$',
+      '^(US|QQ)-\\d+$',
+      '^(?:US|QQ)-\\d+$',
+      '^[A-Z]{2}-\\d+$',
+      '^(?:US)?-\\d+$',
+    ];
     for (const pattern of bad) {
-      expect(
-        () => parseConfig({ ids: { patterns: { prd: pattern } } }, 'x.json'),
-        pattern,
-      ).toThrow(/встроенн/);
+      expect(() => parseConfig({ ids: { patterns: { prd: pattern } } }, 'x.json'), pattern).toThrow(
+        /встроенн/,
+      );
     }
-    const good = ['^US-\\d{3}$', '^UC(?:-[A-Z]{2,4})?-\\d{2}$', '^(?:US|UC)-\\d{2,4}$', '^(US|FR)-\\d+$', '^NFR-\\d{2}$'];
+    const good = [
+      '^US-\\d{3}$',
+      '^UC(?:-[A-Z]{2,4})?-\\d{2}$',
+      '^(?:US|UC)-\\d{2,4}$',
+      '^(US|FR)-\\d+$',
+      '^NFR-\\d{2}$',
+    ];
     for (const pattern of good) {
       expect(
         parseConfig({ ids: { patterns: { 'user-story': pattern } } }, 'x.json').ids.patterns[

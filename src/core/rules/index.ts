@@ -4,13 +4,14 @@ import type { CustomRuleConfig, SaKitConfig } from '../config/index.js';
 import type { WorkspaceIndex } from '../ids/index.js';
 import {
   baseId,
+  collectDeclaredIds,
   findLineOfField,
   ID_TOKEN_REGEX,
   KNOWN_TYPES,
   patternForType,
   TYPE_PREFIX,
 } from '../ids/index.js';
-import { locateInSegment, topRange } from '../parser/index.js';
+import { AC_HEADING_RE, acSectionRanges, locateInSegment, topRange } from '../parser/index.js';
 import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type {
   Diagnostic,
@@ -81,7 +82,12 @@ function countCapped(state: DiagCapState, out: Diagnostic[], make: () => Diagnos
   }
 }
 
-function finishDiagCap(state: DiagCapState, out: Diagnostic[], ruleId: string, range: SourceRange): void {
+function finishDiagCap(
+  state: DiagCapState,
+  out: Diagnostic[],
+  ruleId: string,
+  range: SourceRange,
+): void {
   if (state.total > state.limit) {
     out.push(
       diag(
@@ -331,20 +337,27 @@ export const RULES: RuleDef[] = [
     title: 'Дубликат идентификатора в воркспейсе',
     defaultSeverity: 'error',
     check: ({ doc, index }) => {
-      const id = doc.frontmatter?.id;
-      if (!id) return [];
-      const list = index.get(id) ?? [];
-      if (list.length <= 1) return [];
-      const other = list.find((d) => d !== doc);
-      if (!other) return [];
-      const line = findLineOfField(doc.source, 'id');
-      // Сообщение не зависит от порядка файлов (переименование не сдвигает fingerprint).
-      return [
-        diag('SA-STR-003', `Дубликат ID ${id} в воркспейсе`, {
-          start: { line, column: 1 },
-          end: { line, column: 1 },
-        }),
-      ];
+      // P2-64.3: проверяем все объявленные ID (frontmatter + ID-заголовки, как индекс),
+      // а не только frontmatter.id — иначе дубль виден только на одном участнике.
+      const declared = [...new Set(collectDeclaredIds(doc))];
+      if (declared.length === 0) return [];
+      const out: Diagnostic[] = [];
+      for (const id of declared) {
+        const list = index.get(id) ?? [];
+        if (list.length <= 1) continue;
+        if (!list.some((d) => d !== doc)) continue;
+        const fmLine = findLineOfField(doc.source, 'id');
+        const heading = doc.headings.find((h) => h.text.includes(id));
+        const line = doc.frontmatter?.id === id ? fmLine : (heading?.line ?? fmLine);
+        // Сообщение не зависит от порядка файлов (переименование не сдвигает fingerprint).
+        out.push(
+          diag('SA-STR-003', `Дубликат ID ${id} в воркспейсе`, {
+            start: { line, column: 1 },
+            end: { line, column: 1 },
+          }),
+        );
+      }
+      return out;
     },
   },
   {
@@ -483,10 +496,7 @@ export const RULES: RuleDef[] = [
     title: 'Нет раздела критериев приёмки',
     defaultSeverity: 'error',
     check: ({ doc }) =>
-      hasHeading(
-        doc,
-        /(критер|acceptance|условия приёмки|условия выполнения|definition of done|постуслов|postcondition)/i,
-      )
+      hasHeading(doc, AC_HEADING_RE)
         ? []
         : [
             diag(
@@ -501,7 +511,7 @@ export const RULES: RuleDef[] = [
     title: 'Критерии приёмки без пунктов списка',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
-      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
+      const section = sectionText(doc, AC_HEADING_RE);
       if (!section) return [];
       const items = section.split('\n').filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
       return items.length > 0
@@ -614,6 +624,34 @@ export const RULES: RuleDef[] = [
                     relation = rel;
                   }
                 }
+                // P2-61: постпозитивный глагол в том же предложении после ID
+                // («US-001 реализует NFR-01» в документе NFR-01) — ближайший к ID
+                // кандидат побеждает препозитивный; после упоминания собственного ID
+                // окно обрезается (глагол там относится уже не к этой ссылке).
+                let sentenceEnd = segment.text.length;
+                for (const sep of ['.', '!', '?', ';', '\n']) {
+                  const pos = segment.text.indexOf(sep, m.index + refId.length);
+                  if (pos !== -1 && pos < sentenceEnd) sentenceEnd = pos;
+                }
+                let afterText = segment.text.slice(m.index + refId.length, sentenceEnd);
+                if (ownBase) {
+                  const ownPos = afterText.indexOf(ownBase);
+                  if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
+                }
+                let afterDist = Number.POSITIVE_INFINITY;
+                let afterRelation: string | undefined;
+                for (const { relation: rel, re } of relationPatterns) {
+                  const found = new RegExp(re.source, 'i').exec(afterText);
+                  if (found?.index !== undefined && found.index < afterDist) {
+                    afterDist = found.index;
+                    afterRelation = rel;
+                  }
+                }
+                const beforeDist =
+                  bestAt >= 0 ? windowText.length - (bestAt + 1) : Number.POSITIVE_INFINITY;
+                if (afterRelation !== undefined && afterDist < beforeDist) {
+                  relation = afterRelation;
+                }
               }
               const allowed = allowedFor(relation, ownPrefix);
               if (allowed && targetPrefix && !allowed.includes(targetPrefix)) {
@@ -631,6 +669,82 @@ export const RULES: RuleDef[] = [
           m = ID_TOKEN_REGEX.exec(segment.text);
         }
       }
+      // P2-63: ссылки из inline-code — тот же контроль существования и типа связи,
+      // окно глагола берётся из исходной строки; лексические правила их не видят.
+      for (const ref of doc.inlineRefs ?? []) {
+        const refBase = baseId(ref.id);
+        if (!/^(?:US|UC|FR|NFR)-/.test(refBase) || refBase === ownBase) continue;
+        const targets = index.get(refBase);
+        if (!targets || targets.length === 0) {
+          out.push(diag('SA-STR-010', `Ссылка на отсутствующее требование ${ref.id}`, ref.range));
+          continue;
+        }
+        if (!ownPrefix) continue;
+        const targetType =
+          targets[0]?.frontmatter?.type ??
+          typeByPrefix[refBase.match(/^(US|UC|FR|NFR)/)?.[1] ?? ''];
+        const targetPrefix =
+          Object.entries(TYPE_PREFIX).find(([, p]) => p === targetType)?.[1] ??
+          refBase.match(/^(US|UC|FR|NFR)/)?.[1];
+        const lineText = doc.source.split('\n')[ref.range.start.line - 1] ?? '';
+        const col = Math.max(0, ref.range.start.column - 1);
+        const beforeLine = lineText.slice(0, col);
+        const lineSentenceStart =
+          Math.max(
+            beforeLine.lastIndexOf('.'),
+            beforeLine.lastIndexOf('!'),
+            beforeLine.lastIndexOf('?'),
+            beforeLine.lastIndexOf(';'),
+          ) + 1;
+        const windowText = beforeLine.slice(lineSentenceStart);
+        const explicit = windowText.match(/\b(implements|supersedes|depends-on|related)\s*:\s*$/i);
+        let relation = 'related';
+        let bestAt = -1;
+        if (explicit?.[1]) {
+          relation = explicit[1].toLowerCase();
+        } else {
+          for (const { relation: rel, re } of relationPatterns) {
+            const matches = [...windowText.matchAll(new RegExp(re.source, 'gi'))];
+            const last = matches[matches.length - 1];
+            if (last?.index !== undefined && last.index > bestAt) {
+              bestAt = last.index;
+              relation = rel;
+            }
+          }
+          let afterText = lineText.slice(col + ref.id.length);
+          const dotPos = afterText.search(/[.!?;]/);
+          if (dotPos >= 0) afterText = afterText.slice(0, dotPos);
+          if (ownBase) {
+            const ownPos = afterText.indexOf(ownBase);
+            if (ownPos >= 0) afterText = afterText.slice(0, ownPos);
+          }
+          let afterDist = Number.POSITIVE_INFINITY;
+          let afterRelation: string | undefined;
+          for (const { relation: rel, re } of relationPatterns) {
+            const found = new RegExp(re.source, 'i').exec(afterText);
+            if (found?.index !== undefined && found.index < afterDist) {
+              afterDist = found.index;
+              afterRelation = rel;
+            }
+          }
+          const beforeDist =
+            bestAt >= 0 ? windowText.length - (bestAt + 1) : Number.POSITIVE_INFINITY;
+          if (afterRelation !== undefined && afterDist < beforeDist) {
+            relation = afterRelation;
+          }
+        }
+        const allowed = allowedFor(relation, ownPrefix);
+        if (allowed && targetPrefix && !allowed.includes(targetPrefix)) {
+          out.push(
+            diag(
+              'SA-STR-010',
+              `Тип связи ${relation} не соответствует для ${ref.id}: ${ownPrefix} → ${targetPrefix} (ожидается ${allowed.join('|')})`,
+              ref.range,
+              explicit ? undefined : 'warn',
+            ),
+          );
+        }
+      }
       return out;
     },
   },
@@ -643,14 +757,14 @@ export const RULES: RuleDef[] = [
       const root = rootDir ? resolve(rootDir) : undefined;
       // P1-49: относительный путь документа разрешаем от корня воркспейса, а не от
       // process.cwd() сервера (LSP/VS Code могут стартовать вне проекта).
-      const docAbs =
-        root && !isAbsolute(doc.path) ? resolve(root, doc.path) : resolve(doc.path);
+      const docAbs = root && !isAbsolute(doc.path) ? resolve(root, doc.path) : resolve(doc.path);
       const docDir = dirname(docAbs);
       const within = (p: string): boolean =>
         !root || p === root || p.startsWith(root + sep) || p.startsWith(`${root}/`);
       for (const link of doc.links) {
         const url = link.url.trim();
-        if (!url || /^(https?:|mailto:|#|\/\/|data:)/i.test(url)) continue;
+        // P2-64.5: file:/ftp: — не локальные относительные ссылки, SA-STR-011 их не проверяет.
+        if (!url || /^(https?:|mailto:|#|\/\/|data:|file:|ftp:)/i.test(url)) continue;
         const target = url.split('#')[0];
         if (!target) continue;
         let decoded: string;
@@ -893,33 +1007,29 @@ export const RULES: RuleDef[] = [
     title: 'Измеримость критериев приёмки (число с единицей или пороговое сравнение в AC)',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
-      const heading = doc.headings.find((h) =>
-        /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
-      );
-      if (!heading) return [];
+      // P2-69.2: проверяем пункты во всех AC-разделах документа, не только в первом.
+      const ranges = acSectionRanges(doc);
+      if (ranges.length === 0) return [];
       // Диагностика — на строку конкретного пункта AC (P1-25.3), а не на заголовок.
       const lines = doc.source.split('\n');
-      const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
-      const end = Math.min(
-        next ? next.line - 1 : lines.length,
-        doc.collectionEndLine ?? lines.length,
-      );
       const out: Diagnostic[] = [];
-      for (let idx = heading.line; idx < end; idx++) {
-        const line = lines[idx] ?? '';
-        if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
-        if (isMeasurableAcItem(line)) continue;
-        const lineNo = idx + 1;
-        out.push(
-          diag(
-            'SA-STR-021',
-            `AC без измеримого критерия (нужны число с единицей или пороговое сравнение): «${line.trim().slice(0, 60)}»`,
-            {
-              start: { line: lineNo, column: 1 },
-              end: { line: lineNo, column: line.length + 1 },
-            },
-          ),
-        );
+      for (const range of ranges) {
+        for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+          const line = lines[idx] ?? '';
+          if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
+          if (isMeasurableAcItem(line)) continue;
+          const lineNo = idx + 1;
+          out.push(
+            diag(
+              'SA-STR-021',
+              `AC без измеримого критерия (нужны число с единицей или пороговое сравнение): «${line.trim().slice(0, 60)}»`,
+              {
+                start: { line: lineNo, column: 1 },
+                end: { line: lineNo, column: line.length + 1 },
+              },
+            ),
+          );
+        }
       }
       return out;
     },
@@ -1169,13 +1279,16 @@ export const RULES: RuleDef[] = [
       if (!traceCoveredIds) return [];
       const id = doc.frontmatter?.id;
       if (!id) return [];
-      const heading = doc.headings.find((h) =>
-        /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
-      );
+      // P2-69.2: AC-пункты любого из разделов приёмки документа.
+      const ranges = acSectionRanges(doc);
+      if (ranges.length === 0) return [];
+      const heading = ranges[0]?.heading;
       if (!heading) return [];
-      const section = sectionText(doc, /(критер|acceptance|постуслов|postcondition)/i);
-      const items = section.split('\n').filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
-      if (items.length === 0) return [];
+      const lines = doc.source.split('\n');
+      const hasItems = ranges.some((range) =>
+        lines.slice(range.fromLine - 1, range.toLine).some((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l)),
+      );
+      if (!hasItems) return [];
       if (traceCoveredIds.has(baseId(id))) return [];
       return [
         diag(
@@ -1350,14 +1463,18 @@ export const RULES: RuleDef[] = [
           // без сильного допуска — граница неопределена.
           const vagueBound =
             approxRe.test(trimmed) && /\d/.test(trimmed) && !strongToleranceRe.test(trimmed);
-          // P2-36 (INCOSE R33): абсолютный процент-номинал «will be 100%» без границы —
-          // неподдающееся проверке значение; целевые «не менее 99,9%» не флагаются.
+          // P2-36/P2-60 (INCOSE R33): абсолютный процент-номинал без границы («will be 95%»,
+          // «доступность 95%») — неподдающееся проверке значение; целевые «не менее 99,9%» не флагаются.
+          // Границы слов обязательны: «This 100% fine»/«Analysis 100% pass» не должны срабатывать
+          // на подстроку `is` внутри слов.
           const percentAbsolute =
-            /\b100\s*%/.test(trimmed) &&
-            /(will be|shall be|must be|is|are|составляет|составит|будет|будут|достигает|достигнет|равна|равен|равно)/i.test(
-              trimmed,
-            ) &&
-            !/(at least|at most|within|≤|≥|<=|>=|не менее|не более|минимум|максимум|minimum|maximum|not\s+100|не\s+100)/i.test(
+            /\b\d+(?:[.,]\d+)?\s*%/.test(trimmed) &&
+            (/\b(?:will be|shall be|must be|is|are|becomes?|equals?)\b/i.test(trimmed) ||
+              /(?<![A-Za-zА-Яа-яЁё])(?:составляет|составит|будет|будут|достигает|достигнет|равна|равен|равно|обеспечивает|обеспечит|гарантирует)(?![A-Za-zА-Яа-яЁё])/i.test(
+                trimmed,
+              ) ||
+              /(доступность|безотказность|готовность|availability|uptime)/i.test(trimmed)) &&
+            !/(at least|at most|within|≤|≥|<=|>=|±|погрешност|допуск|не менее|не более|минимум|максимум|minimum|maximum|(?<![A-Za-zА-Яа-яЁё])not\s+\d|(?<![A-Za-zА-Яа-яЁё])не\s+\d)/i.test(
               trimmed,
             );
           // P1-46.2: допуск/граница привязывается к конкретному числу с единицей (клауза
@@ -1505,8 +1622,10 @@ export const RULES: RuleDef[] = [
       // P1-45: «as soon as <событие>» — EARS-триггер, не флаг; только possible/practicable.
       const vagueTime =
         /\b(?:as\s+soon\s+as\s+(?:possible|practicable)|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте)(?![A-Za-zА-Яа-яЁё])/gi;
+      // P1-55: русские явные сроки — единицы (секунд/минут/час/дней/мс, «2 с») и маркеры
+      // «не позднее (чем) (через) N», «через N», «за N <единиц>», «в срок до N», «в течение N».
       const explicitTime =
-        /\b\d+(?:[.,]\d+)?\s*(?:sec\w*|min\w*|hours?|days?|ms|s)\b|\bwithin\s+\d|\bв\s+течение\s+\d/i;
+        /\b\d+(?:[.,]\d+)?\s*(?:sec\w*|min\w*|hours?|days?|ms|s)\b|\b\d+(?:[.,]\d+)?\s*(?:секунд\w*|минут\w*|час\w*|дн\w*|мс|с(?![А-Яа-яЁё]))|\bwithin\s+\d|\bв\s+течение\s+\d|\bне\s+позднее\s+(?:чем\s+)?(?:через\s+)?\d|\bчерез\s+\d|\bза\s+\d+(?:[.,]\d+)?\s*(?:секунд\w*|минут\w*|час\w*|дн\w*|мс|\bс\b)|\bв\s+срок\s+до\s+\d/i;
       const out: Diagnostic[] = [];
       const cap = diagCap(config);
       for (const segment of doc.segments) {
@@ -1532,7 +1651,15 @@ export const RULES: RuleDef[] = [
             if (pos !== -1 && pos < winEnd) winEnd = pos;
           }
           const window = text.slice(winStart + 1, winEnd);
-          if (!explicitTime.test(window)) {
+          // P2-59: «одновременно/simultaneously» с измеримой нагрузкой (число + единица
+          // нагрузки) — не неопределённый срок, а concurrency-NFR; голое «одновременно» флагается.
+          const isConcurrencyLoad =
+            (/^одновременно$/i.test(m[0]) || /^simultaneous(?:ly)?$/i.test(m[0])) &&
+            /\d/.test(window) &&
+            /(пользовател|соединен|запрос|сесси|клиент|users?|requests?|sessions?|connections?|clients?)/i.test(
+              window,
+            );
+          if (!explicitTime.test(window) && !isConcurrencyLoad) {
             const found = m;
             countCapped(cap, out, () =>
               diag(

@@ -119,7 +119,8 @@ const STATUS_SYNONYMS: Record<string, string> = {
 export function normalizeImportStatus(raw: unknown): { status: string; original?: string } {
   const original = clean(raw);
   if (!original) return { status: 'draft' };
-  const mapped = STATUS_SYNONYMS[original.toLowerCase().replaceAll('_', '-')] ??
+  const mapped =
+    STATUS_SYNONYMS[original.toLowerCase().replaceAll('_', '-')] ??
     STATUS_SYNONYMS[original.toLowerCase()];
   const status = mapped ?? 'draft';
   return status === original ? { status } : { status, original };

@@ -1,6 +1,6 @@
 import type { SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
-import { parseDocument, splitCollection } from '../parser/index.js';
+import { acSectionRanges, docsOfInputs } from '../parser/index.js';
 import { indexDocCount, isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
   Diagnostic,
@@ -8,6 +8,7 @@ import type {
   ParsedDocument,
   QualityMetrics,
   Report,
+  ReportNotice,
   Severity,
 } from '../types/index.js';
 
@@ -48,20 +49,14 @@ export function computeQualityMetrics(
     const vague = diags.filter((d) => d.ruleId === 'SA-STR-006').length;
     claritySum += Math.max(0, 100 - vague * 2);
     if (!diags.some((d) => d.severity === 'error')) consistentCount++;
-    const acHeading = doc.headings.find((h) =>
-      /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
-    );
-    if (acHeading) {
-      const lines = doc.source.split('\n');
-      const next = doc.headings.find((h) => h.depth <= acHeading.depth && h.line > acHeading.line);
-      const end = Math.min(
-        next ? next.line - 1 : lines.length,
-        doc.collectionEndLine ?? lines.length,
-      );
-      const items = lines.slice(acHeading.line, end).filter((l) => /^\s*([-*]|(\d+)\.)\s+/.test(l));
-      for (const item of items) {
+    // P2-69.2: пункты считаются по всем AC-разделам документа.
+    const acLines = doc.source.split('\n');
+    for (const range of acSectionRanges(doc)) {
+      for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+        const line = acLines[idx] ?? '';
+        if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
         acTotal++;
-        if (isMeasurableAcItem(item)) acMeasurable++;
+        if (isMeasurableAcItem(line)) acMeasurable++;
       }
     }
   }
@@ -70,7 +65,8 @@ export function computeQualityMetrics(
   return {
     completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
     clarity: docs.length === 0 ? 100 : pct(claritySum / n),
-    testability: acTotal === 0 ? 0 : pct((acMeasurable / acTotal) * 100),
+    // P2-69.2: нет AC-пунктов — null (как traceability), а не ложные 0%.
+    testability: acTotal === 0 ? null : pct((acMeasurable / acTotal) * 100),
     traceability: null,
     consistency: pct((consistentCount / n) * 100),
   };
@@ -124,6 +120,7 @@ function summarize(
   }
   const score =
     files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
+  const minScore = files.length === 0 ? 100 : Math.min(...files.map((f) => f.score));
   const exitCode: 0 | 1 = errors > 0 || score < config.thresholds.failUnder ? 1 : 0;
   const scoreBreakdown = scoreBreakdownOf(files);
   return {
@@ -131,6 +128,7 @@ function summarize(
     warnings,
     infos,
     score,
+    minScore,
     ...(metrics ? { metrics } : {}),
     ...(scoreBreakdown.byRule.length > 0 ? { scoreBreakdown } : {}),
     exitCode,
@@ -159,18 +157,7 @@ export function runStructural(
   // Один путь — один вход (P0-18): дубли по пути схлопываются, побеждает последний.
   const deduped = new Map<string, InputFile>();
   for (const f of files) deduped.set(f.path, f);
-  const parsed = [...deduped.values()].map((f) => parseDocument(f.path, f.source));
-  const docs: ParsedDocument[] = [];
-  for (const doc of parsed) {
-    if (config.collections.enabled && !doc.frontmatter?.id) {
-      const parts = splitCollection(doc);
-      if (parts.length > 0) {
-        docs.push(...parts);
-        continue;
-      }
-    }
-    docs.push(doc);
-  }
+  const docs: ParsedDocument[] = docsOfInputs([...deduped.values()], config);
   const index = opts.indexOverride ?? buildWorkspaceIndex(docs);
   const traceCoveredIds = opts.traceRequirementIds
     ? new Set([...opts.traceRequirementIds].map((i) => i.split('.')[0] ?? i))
@@ -195,7 +182,41 @@ export function runStructural(
     indexedDocCount > config.thresholds.dedupMaxDocs
       ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${indexedDocCount} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
       : undefined;
-  return { schemaVersion: 1, ...(notice ? { notice } : {}), files: fileReports, summary, exitCode };
+  const notices = buildNotices(fileReports, notice);
+  return {
+    schemaVersion: 1,
+    ...(notice ? { notice } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
+    files: fileReports,
+    summary,
+    exitCode,
+  };
+}
+
+/** P2-69.3: структурированные notices из строкового notice и info-диагностик усечения. */
+function buildNotices(files: FileReport[], notice?: string): ReportNotice[] {
+  const out: ReportNotice[] = [];
+  const seen = new Set<string>();
+  const push = (n: ReportNotice): void => {
+    const key = `${n.code}|${n.ruleId ?? ''}|${n.message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(n);
+  };
+  if (notice) {
+    push({
+      code: notice.includes('SA-STR-025') ? 'dedup-disabled' : 'notice',
+      message: notice,
+    });
+  }
+  for (const f of files) {
+    for (const d of f.diagnostics) {
+      if (d.severity === 'info' && d.message.startsWith('Показаны первые')) {
+        push({ code: 'diagnostics-truncated', ruleId: d.ruleId, message: d.message });
+      }
+    }
+  }
+  return out;
 }
 
 /** Пересобирает отчёт из файловых результатов (score, summary, exitCode). */
@@ -206,7 +227,15 @@ export function rebuildReport(
   notice?: string,
 ): Report {
   const { exitCode, ...summary } = summarize(files, config, metrics);
-  return { schemaVersion: 1, ...(notice ? { notice } : {}), files, summary, exitCode };
+  const notices = buildNotices(files, notice);
+  return {
+    schemaVersion: 1,
+    ...(notice ? { notice } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
+    files,
+    summary,
+    exitCode,
+  };
 }
 
 /** Добавляет диагностики (например, семантические) в отчёт и пересчитывает score/exit. */

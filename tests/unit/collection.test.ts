@@ -121,6 +121,24 @@ describe('collection mode (документы-коллекции ZooTicket)', ()
     expect(texts[2]).toContain('Маркер-ФР2');
   });
 
+  it('P2-64.1/64.4: шапка-таблица ниже 20 строк находится; экранированный пайп в значении цел', () => {
+    const filler = Array.from({ length: 25 }, (_, i) => `Вводный абзац ${i}.`).join('\n\n');
+    const source = `# FR-09 — Отчёт\n\n${filler}\n\n| Поле | Значение |\n|------|----------|\n| Статус | draft |\n| Название | A \\| B отчёт |\n\n## Формулировка\n\nСистема должна показывать отчёт.\n`;
+    const doc = parseDocument('late-table.md', source);
+    expect(doc.frontmatter?.status).toBe('draft');
+    expect(doc.frontmatter?.title).toBe('A | B отчёт');
+  });
+
+  it('P2-64.2: вложенный ID-заголовок — собственная плоская секция, не часть родительской', () => {
+    const source = `# Требования\n\n### FR-01\n\nРодительский текст.\n\n#### FR-02\n\nВложенный текст.\n`;
+    const parts = splitCollection(parseDocument('nested.md', source));
+    expect(parts.map((p) => p.frontmatter?.id)).toEqual(['FR-01', 'FR-02']);
+    const texts = parts.map((p) => p.segments.map((s) => s.text).join(' '));
+    expect(texts[0]).toContain('Родительский текст.');
+    expect(texts[0]).not.toContain('Вложенный текст.');
+    expect(texts[1]).toContain('Вложенный текст.');
+  });
+
   it('P0-8: SA-STR-008 не читает пункты списка за границей виртуальной секции', () => {
     const source = `# Требования
 

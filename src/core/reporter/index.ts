@@ -300,11 +300,15 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
     }
   }
   const s = report.summary;
+  if (s.minScore !== undefined && report.files.length > 1) {
+    const label = locale === 'en' ? 'Min score' : 'Минимальный score';
+    lines.push(`${label}: ${s.minScore}`);
+  }
   if (s.metrics) {
     const m = s.metrics;
     const label = locale === 'en' ? 'Metrics' : 'Метрики';
     lines.push(
-      `${label}: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
+      `${label}: completeness=${m.completeness} clarity=${m.clarity} testability=${m.testability ?? 'n/a'} traceability=${m.traceability ?? 'n/a'} consistency=${m.consistency}`,
     );
   }
   if (s.scoreBreakdown && s.scoreBreakdown.byRule.length > 0) {
@@ -447,7 +451,7 @@ export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
     ? [
         s.metrics.completeness,
         s.metrics.clarity,
-        s.metrics.testability,
+        s.metrics.testability ?? 'n/a',
         s.metrics.traceability ?? 'n/a',
         s.metrics.consistency,
       ]

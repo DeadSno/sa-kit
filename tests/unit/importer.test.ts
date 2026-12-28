@@ -185,11 +185,22 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
   });
 
   it('P2-52.1: OpenAPI summary true/[x]/null/123/двоеточие/решётка — строковый YAML title', () => {
-    const summaries = ['true', '[Create] user', 'null', '123', 'a: b', 'with # hash', 'Обычный заголовок'];
+    const summaries = [
+      'true',
+      '[Create] user',
+      'null',
+      '123',
+      'a: b',
+      'with # hash',
+      'Обычный заголовок',
+    ];
     const paths: Record<string, unknown> = {};
     summaries.forEach((summary, i) => {
       paths[`/items${i}`] = {
-        post: { summary, responses: { '201': { description: 'Создан' }, '400': { description: 'Ошибка' } } },
+        post: {
+          summary,
+          responses: { '201': { description: 'Создан' }, '400': { description: 'Ошибка' } },
+        },
       };
     });
     const docs = importOpenApi({ openapi: '3.0.0', paths });
@@ -207,7 +218,12 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     const door = importDoorstop([
       {
         path: 'reqs/REQ-009.yml',
-        content: ['uid: REQ-009', 'type: requirement', 'status: implemented', 'text: Система должна работать.'].join('\n'),
+        content: [
+          'uid: REQ-009',
+          'type: requirement',
+          'status: implemented',
+          'text: Система должна работать.',
+        ].join('\n'),
       },
     ]);
     expect(door[0]?.content).toContain('status: approved');
@@ -227,7 +243,13 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(sphinx[0]?.content).toContain('status: in-review');
 
     const strict = importStrictDoc(
-      ['[REQUIREMENT]', 'UID: SD-9', 'TITLE: Проверка', 'STATUS: Implemented', 'STATEMENT: Система должна проверять пароль.'].join('\n'),
+      [
+        '[REQUIREMENT]',
+        'UID: SD-9',
+        'TITLE: Проверка',
+        'STATUS: Implemented',
+        'STATEMENT: Система должна проверять пароль.',
+      ].join('\n'),
     );
     expect(strict[0]?.content).toContain('status: approved');
 
@@ -250,7 +272,9 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
         docs.map((d) => ({ path: d.file, source: d.content })),
         structuredClone(DEFAULT_CONFIG),
       );
-      const s023 = report.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-023');
+      const s023 = report.files
+        .flatMap((f) => f.diagnostics)
+        .filter((d) => d.ruleId === 'SA-STR-023');
       expect(s023).toEqual([]);
     }
   });

@@ -36,11 +36,14 @@ import {
   HEADING_ID_RE,
   hoverForPosition,
   ID_TOKEN_REGEX,
+  type IncrementalState,
   MAX_DOC_BYTES,
   minimalTextEdit,
   parseDocument,
   planQuickFixForDiagnostic,
   planRename,
+  type Report,
+  runIncremental,
   runStructural,
   type SaKitConfig,
   tokenAtLine,
@@ -83,6 +86,54 @@ export function computeDiagnosticsByPath(
   );
   const byPath = new Map<string, Diagnostic[]>();
   for (const file of report.files) {
+    const base = file.path.split('#')[0] ?? file.path;
+    const list = byPath.get(base) ?? [];
+    list.push(...file.diagnostics);
+    byPath.set(base, list);
+  }
+  return byPath;
+}
+
+/**
+ * P2-68: состояние инкрементальной валидации LSP — хэши входов, предыдущий отчёт
+ * и отпечаток конфига (смена конфига сбрасывает состояние).
+ */
+export interface LspDiagnosticsState {
+  inc: IncrementalState;
+  prev?: Report;
+  configSig: string;
+}
+
+export function createLspDiagnosticsState(): LspDiagnosticsState {
+  return { inc: { hashes: new Map() }, configSig: '' };
+}
+
+/**
+ * P2-68.1: диагностики через runIncremental — пересчитываются только изменённые
+ * и затронутые документы (полный индекс воркспейса сохраняется ядром).
+ */
+export function computeDiagnosticsByPathIncremental(
+  inputs: LspInput[],
+  config: SaKitConfig,
+  rootDir: string | undefined,
+  state: LspDiagnosticsState,
+): Map<string, Diagnostic[]> {
+  const sig = JSON.stringify(config);
+  if (state.configSig !== sig) {
+    state.inc = { hashes: new Map() };
+    state.prev = undefined;
+    state.configSig = sig;
+  }
+  const inc = runIncremental(
+    inputs.map((i) => ({ path: i.path, source: i.source })),
+    config,
+    state.inc,
+    state.prev,
+    { rootDir },
+  );
+  state.prev = inc.report;
+  const byPath = new Map<string, Diagnostic[]>();
+  for (const file of inc.report.files) {
     const base = file.path.split('#')[0] ?? file.path;
     const list = byPath.get(base) ?? [];
     list.push(...file.diagnostics);
@@ -303,6 +354,7 @@ export function createLspServer() {
   }
 
   let lastValidateSig: string | undefined;
+  const diagState = createLspDiagnosticsState();
   let hoverIndexCache: { key: string; index: ReturnType<typeof buildRequirementIndex> } | undefined;
   let codeLensCache:
     | { key: string; report: Awaited<ReturnType<typeof traceRequirements>> }
@@ -351,7 +403,8 @@ export function createLspServer() {
     const sig = `${inputsSignature(inputs)}|${configSignature()}|${openUris}`;
     if (sig === lastValidateSig) return;
     lastValidateSig = sig;
-    const byPath = computeDiagnosticsByPath(inputs, buildConfig(), rootPath);
+    // P2-68.1: инкрементальный пересчёт вместо полного прогона на каждое изменение.
+    const byPath = computeDiagnosticsByPathIncremental(inputs, buildConfig(), rootPath, diagState);
     for (const doc of documents.all()) {
       const rel = relPathForUri(doc.uri);
       const diagnostics = (byPath.get(rel) ?? []).map(toLspDiagnostic);
@@ -373,6 +426,11 @@ export function createLspServer() {
   }
 
   connection.onInitialize((params: InitializeParams) => {
+    // P2-68: новый корень — инкрементальное состояние диагностики сбрасывается.
+    diagState.inc = { hashes: new Map() };
+    diagState.prev = undefined;
+    diagState.configSig = '';
+    lastValidateSig = undefined;
     const rootUri = params.rootUri ?? params.workspaceFolders?.[0]?.uri;
     if (rootUri) {
       try {

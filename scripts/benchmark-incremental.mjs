@@ -6,14 +6,14 @@
 import { DEFAULT_CONFIG, runIncremental, runStructural } from '../dist/index.js';
 
 const N = 120;
+// Непересекающаяся лексика тел: иначе SA-STR-025 находит дубликаты по общему
+// шаблону, и любая правка одного слова каскадно меняет пары (корректно, но не
+// измеряет сам инкрементальный движок). Референс US-002 → US-001 остаётся.
 const files = Array.from({ length: N }, (_, i) => {
   const id = `US-${String(i + 1).padStart(3, '0')}`;
+  const uniqueBody = Array.from({ length: 15 }, (_, j) => `тема${i}слово${j}альфа`).join(' ') + '.';
   const body =
-    i === 0
-      ? 'Система работает быстро.'
-      : i === 1
-        ? 'См. US-001.'
-        : 'Система отвечает за 100 мс.';
+    i === 0 ? 'Система работает быстро.' : i === 1 ? 'См. US-001.' : uniqueBody;
   return {
     path: `spec/us-${i + 1}.md`,
     source: `---\nid: ${id}\ntype: user-story\ntitle: T${i + 1}\nstatus: draft\n---\n\n# T${i + 1}\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 100 мс.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,

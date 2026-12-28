@@ -11,6 +11,7 @@ import {
   configToJsonSchema,
   createBaseline,
   diagnosticsFromFindings,
+  docsOfInputs,
   FINDINGS_JSON_SCHEMA,
   fetchJsonGuarded,
   formatJira,
@@ -27,7 +28,6 @@ import {
   type SaKitConfig,
   SEMANTIC_RULES,
   saveBaseline,
-  splitCollection,
   TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
@@ -65,7 +65,8 @@ export function adfToText(node: unknown): string {
     case 'paragraph':
       return inner ? `${inner}\n\n` : '';
     case 'heading': {
-      const level = typeof n.attrs?.level === 'number' ? Math.min(6, Math.max(1, n.attrs.level)) : 2;
+      const level =
+        typeof n.attrs?.level === 'number' ? Math.min(6, Math.max(1, n.attrs.level)) : 2;
       return inner ? `${'#'.repeat(level)} ${inner}\n\n` : '';
     }
     case 'bulletList':
@@ -73,9 +74,7 @@ export function adfToText(node: unknown): string {
     case 'orderedList':
       return `${children.map((c, i) => adfToText(c).replace(/^- /, `${i + 1}. `)).join('')}\n`;
     case 'listItem':
-      return inner
-        ? `- ${inner.replace(/\n+$/g, '')}\n`
-        : '';
+      return inner ? `- ${inner.replace(/\n+$/g, '')}\n` : '';
     case 'codeBlock':
       return inner ? `\`\`\`\n${inner.replace(/\n+$/g, '')}\n\`\`\`\n\n` : '';
     case 'blockquote':
@@ -105,11 +104,13 @@ export function textToAdf(text: string): Record<string, unknown> {
   const para = (value: string): Record<string, unknown> => ({
     type: 'paragraph',
     content: value
-      ? value.split('\n').flatMap((line, i) =>
-          i === 0
-            ? [{ type: 'text', text: line }]
-            : [{ type: 'hardBreak' }, { type: 'text', text: line }],
-        )
+      ? value
+          .split('\n')
+          .flatMap((line, i) =>
+            i === 0
+              ? [{ type: 'text', text: line }]
+              : [{ type: 'hardBreak' }, { type: 'text', text: line }],
+          )
       : [],
   });
   const content: Record<string, unknown>[] = [];
@@ -505,16 +506,7 @@ export async function callTool(
       };
       const exportedIssues = (): { key: string; fields: Record<string, unknown> }[] => {
         const cfg = loadConfigCached(root);
-        const docs = workspaceFor(root)
-          .listInputs()
-          .flatMap((i) => {
-            const doc = parseDocument(i.path, i.source);
-            if (cfg.collections.enabled && !doc.frontmatter?.id) {
-              const parts = splitCollection(doc);
-              if (parts.length > 0) return parts;
-            }
-            return [doc];
-          });
+        const docs = docsOfInputs(workspaceFor(root).listInputs(), cfg);
         return (
           JSON.parse(formatJira(docs)) as {
             issues: { key: string; fields: Record<string, unknown> }[];

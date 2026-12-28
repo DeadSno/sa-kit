@@ -3,7 +3,7 @@ import type { Heading, Link, Root, Text, Yaml } from 'mdast';
 import { remark } from 'remark';
 import remarkFrontmatter from 'remark-frontmatter';
 import { parse as parseYaml } from 'yaml';
-import { HEADING_ID_RE } from '../ids/index.js';
+import { HEADING_ID_RE, ID_TOKEN_REGEX } from '../ids/index.js';
 import type {
   Frontmatter,
   HeadingRef,
@@ -88,6 +88,28 @@ function stripHeadingId(text: string): string {
     .trim();
 }
 
+/** Разбиение строки таблицы с учётом экранированного `\|` (P2-64.4). */
+function splitTableRow(raw: string): string[] {
+  const cells: string[] = [];
+  let cur = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i] as string;
+    if (ch === '\\' && raw[i + 1] === '|') {
+      cur += '|';
+      i++;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur);
+  return cells.slice(1, -1).map((c) => c.trim());
+}
+
 /** Первая таблица «ключ | значение» в диапазоне строк (шапка документа или секции коллекции). */
 function parseMetaTable(lines: string[], fromLine: number, toLine: number): Map<string, string> {
   const out = new Map<string, string>();
@@ -100,10 +122,7 @@ function parseMetaTable(lines: string[], fromLine: number, toLine: number): Map<
       continue;
     }
     inTable = true;
-    const cells = raw
-      .split('|')
-      .slice(1, -1)
-      .map((c) => c.trim());
+    const cells = splitTableRow(raw);
     const key = cells[0];
     const value = cells[1];
     if (key === undefined || value === undefined) continue;
@@ -138,7 +157,12 @@ function metaToFrontmatter(meta: Map<string, string>): Frontmatter {
 function synthesizeFrontmatter(source: string, headings: HeadingRef[]): Frontmatter | null {
   const lines = source.split('\n');
   const h1 = headings.find((h) => h.depth === 1);
-  const meta = h1 ? parseMetaTable(lines, h1.line + 1, h1.line + 20) : new Map<string, string>();
+  // P2-64.1: шапка-таблица ищется во всей преамбуле после H1 (до следующего заголовка),
+  // а не только в первых 20 строках.
+  const nextHeading = headings.find((h) => h1 !== undefined && h.line > h1.line);
+  const meta = h1
+    ? parseMetaTable(lines, h1.line + 1, nextHeading ? nextHeading.line - 1 : lines.length)
+    : new Map<string, string>();
   const fm = metaToFrontmatter(meta);
   const h1Id = h1?.text.match(HEADING_ID_RE)?.[0];
   if (!fm.id && h1Id) fm.id = h1Id;
@@ -152,7 +176,61 @@ function synthesizeFrontmatter(source: string, headings: HeadingRef[]): Frontmat
  * Режим коллекции: режет документ на виртуальные документы по заголовкам секций
  * вида «### FR-01», сохраняя абсолютные номера строк исходного файла.
  */
+/** P2-70.2: единый regex заголовка критериев приёмки (расширенный вариант SA-STR-007). */
+export const AC_HEADING_RE =
+  /(критер|acceptance|условия\s+приёмки|условия\s+выполнения|definition of done|постуслов|postcondition)/i;
+
+export interface AcSectionRange {
+  heading: HeadingRef;
+  /** Первая строка содержимого (1-based). */
+  fromLine: number;
+  /** Последняя строка секции включительно (1-based). */
+  toLine: number;
+}
+
+/**
+ * P2-69.2: все AC-разделы документа (не только первый): каждый заголовок по
+ * AC_HEADING_RE, содержимое — до следующего заголовка глубины ≤ или конца секции коллекции.
+ */
+export function acSectionRanges(doc: ParsedDocument): AcSectionRange[] {
+  const lines = doc.source.split('\n');
+  const ranges: AcSectionRange[] = [];
+  for (const heading of doc.headings) {
+    if (!AC_HEADING_RE.test(heading.text)) continue;
+    const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
+    const toLine = Math.min(
+      next ? next.line - 1 : lines.length,
+      doc.collectionEndLine ?? lines.length,
+    );
+    ranges.push({ heading, fromLine: heading.line + 1, toLine });
+  }
+  return ranges;
+}
+
+/** P2-70.1: parse + splitCollection при collections.enabled — единый путь всех каналов. */
+export function expandCollection(
+  doc: ParsedDocument,
+  config: { collections: { enabled: boolean } },
+): ParsedDocument[] {
+  if (config.collections.enabled && !doc.frontmatter?.id) {
+    const parts = splitCollection(doc);
+    if (parts.length > 0) return parts;
+  }
+  return [doc];
+}
+
+/** P2-70.1: входы → документы с разворотом коллекций (единый путь всех каналов). */
+export function docsOfInputs(
+  inputs: { path: string; source: string }[],
+  config: { collections: { enabled: boolean } },
+): ParsedDocument[] {
+  return inputs.flatMap((f) => expandCollection(parseDocument(f.path, f.source), config));
+}
+
 export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
+  // P2-64.2 зафиксированная семантика: ID-секции — плоские сиблинги независимо от
+  // глубины заголовка; вложенный `#### FR-02` внутри `### FR-01` начинает собственную
+  // виртуальную секцию, а не остаётся частью родительской.
   const sections = doc.headings.filter((h) => h.depth >= 2 && HEADING_ID_RE.test(h.text));
   if (sections.length === 0) return [];
   const lines = doc.source.split('\n');
@@ -197,6 +275,9 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
         (s) => s.range.start.line >= h.line && s.range.start.line <= endLine,
       ),
       links: doc.links.filter((l) => l.range.start.line >= h.line && l.range.start.line <= endLine),
+      inlineRefs: (doc.inlineRefs ?? []).filter(
+        (r) => r.range.start.line >= h.line && r.range.start.line <= endLine,
+      ),
     });
   });
   return out;
@@ -230,15 +311,29 @@ export function parseDocument(path: string, source: string): ParsedDocument {
 
 /**
  * AsciiDoc → Markdown-подобный источник с сохранением строк (F-13):
- * заголовки `==` → `##`, блоки листинга `----` остаются обычным текстом.
+ * заголовки `==` → `##`; блоки `----`/`....`/`////`, комментарии `//` и
+ * атрибуты `:key:` маскируются пустыми строками (P2-62) — код и комментарии
+ * не должны линтиться как проза, номера строк при этом не сдвигаются.
  */
 export function adocToMarkdown(source: string): string {
+  let blockDelim: string | undefined;
   return source
     .split('\n')
     .map((line) => {
       // CRLF (P1-30): `\r` в конце не даёт `(.*)$` сматчиться — снимаем и возвращаем обратно.
       const cr = line.endsWith('\r') ? '\r' : '';
       const clean = cr ? line.slice(0, -1) : line;
+      const trimmed = clean.trim();
+      if (blockDelim) {
+        if (trimmed === blockDelim) blockDelim = undefined;
+        return cr;
+      }
+      if (trimmed === '----' || trimmed === '....' || trimmed === '////') {
+        blockDelim = trimmed;
+        return cr;
+      }
+      if (trimmed.startsWith('//')) return cr;
+      if (/^:[A-Za-z][\w-]*:(\s.*)?$/.test(trimmed)) return cr;
       const h = clean.match(/^(={1,6})\s+(.*)$/);
       if (h?.[1]) return `${'#'.repeat(h[1].length)} ${h[2] ?? ''}${cr}`;
       return line;
@@ -254,6 +349,7 @@ function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocum
   const headings: HeadingRef[] = [];
   const segments: TextSegment[] = [];
   const links: LinkRef[] = [];
+  const inlineRefs: { id: string; range: SourceRange }[] = [];
 
   const walk = (node: unknown): void => {
     if (!node || typeof node !== 'object') return;
@@ -278,6 +374,15 @@ function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocum
       segments.push({ text: t.value, range: rangeOf(t) });
     } else if (n.type === 'link' && typeof n.url === 'string') {
       links.push({ url: (node as Link).url, range: rangeOf(node as Link) });
+    } else if (n.type === 'inlineCode' && typeof n.value === 'string') {
+      // P2-63: ID в inline-code — отдельный reference-поток (не в segments).
+      const nodeRange = rangeOf(node as { position?: { start: TextPosition; end: TextPosition } });
+      const codeRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      for (const m of n.value.matchAll(codeRe)) {
+        if (m.index === undefined) continue;
+        const tmpSegment: TextSegment = { text: n.value, range: nodeRange };
+        inlineRefs.push({ id: m[0], range: locateInSegment(tmpSegment, m.index, m[0].length) });
+      }
     }
     // code/inlineCode не добавляем в segments: проверки не должны срабатывать на коде
     if (Array.isArray(n.children)) for (const child of n.children) walk(child);
@@ -296,6 +401,7 @@ function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocum
     headings,
     segments,
     links,
+    inlineRefs,
   };
 }
 

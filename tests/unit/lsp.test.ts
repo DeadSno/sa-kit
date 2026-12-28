@@ -6,7 +6,9 @@ import { DEFAULT_CONFIG, WorkspaceContext } from '../../src/core/index.js';
 import {
   buildRequirementIndex,
   computeDiagnosticsByPath,
+  computeDiagnosticsByPathIncremental,
   computeFoldingRanges,
+  createLspDiagnosticsState,
   findDeclarationLocations,
   safeCodeActions,
   uriToRelPath,
@@ -79,6 +81,40 @@ describe('computeDiagnosticsByPath (LSP grouping)', () => {
       // Существующий other.md не флагается; отсутствующий missing.md — флагается.
       expect(msgs011).toHaveLength(1);
       expect(msgs011[0]).toContain('missing.md');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P2-68: инкрементальная валидация эквивалентна полной после правки и удаления файла', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-lsp-incr-'));
+    try {
+      const a = {
+        uri: 'file:///a.md',
+        path: 'a.md',
+        source:
+          '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка.\n',
+      };
+      const b = {
+        uri: 'file:///b.md',
+        path: 'b.md',
+        source:
+          '---\nid: US-002\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nРеализует US-001. Как пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка.\n',
+      };
+      const state = createLspDiagnosticsState();
+      const sortIds = (m: Map<string, { ruleId: string }[]>): string[] =>
+        [...m.entries()].flatMap(([p, ds]) => ds.map((d) => `${p}:${d.ruleId}`)).sort();
+      const first = computeDiagnosticsByPathIncremental([a, b], config, root, state);
+      expect(sortIds(first)).toEqual(sortIds(computeDiagnosticsByPath([a, b], config, root)));
+      // Правка a.md: b.md ссылается на US-001 → affected, диагностики согласованы с полным прогоном.
+      const a2 = { ...a, source: a.source.replace('действие', 'быстрое действие') };
+      const second = computeDiagnosticsByPathIncremental([a2, b], config, root, state);
+      expect(sortIds(second)).toEqual(sortIds(computeDiagnosticsByPath([a2, b], config, root)));
+      // Удаление a.md: ссылка b.md становится битой (010) — как в полном прогоне.
+      const third = computeDiagnosticsByPathIncremental([b], config, root, state);
+      expect(sortIds(third)).toEqual(sortIds(computeDiagnosticsByPath([b], config, root)));
+      expect((third.get('b.md') ?? []).map((d) => d.ruleId)).toContain('SA-STR-010');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -199,6 +235,31 @@ describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера
       expect(
         outsideReport.files.find((f) => f.path === 'docs/dup.md')?.diagnostics.map((d) => d.ruleId),
       ).toContain('SA-STR-003');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P2-65: getIndex инвалидируется заменой содержимого той же длины (другой ID)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-ctx-index-'));
+    try {
+      mkdirSync(join(root, 'spec'), { recursive: true });
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['spec/**/*.md'] }),
+        'utf8',
+      );
+      writeFileSync(join(root, 'spec', 'a.md'), doc('US-001'), 'utf8');
+      const ctx = new WorkspaceContext(root);
+      const first = ctx.getIndex();
+      expect([...first.keys()]).toContain('US-001');
+      // Несохранённый буфер той же длины с другим ID — индекс обязан обновиться.
+      const replaced = ctx.getIndex(ctx.listInputs([{ path: 'spec/a.md', source: doc('US-009') }]));
+      expect([...replaced.keys()]).toContain('US-009');
+      expect([...replaced.keys()]).not.toContain('US-001');
+      // Тот же inputs повторно — тот же объект индекса (кэш по содержимому).
+      const again = ctx.getIndex(ctx.listInputs([{ path: 'spec/a.md', source: doc('US-009') }]));
+      expect(again).toBe(replaced);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -30,6 +30,36 @@ export const CODE_EXTENSIONS = new Set([
 ]);
 
 const MAX_FILE_BYTES = 1_000_000;
+
+/** P2-67.1: дефолтный ignore скана кода во всех каналах (не только node_modules/dist). */
+export const TRACE_DEFAULT_IGNORE = [
+  'node_modules/**',
+  'dist/**',
+  '.git/**',
+  'coverage/**',
+  '.sa-kit/**',
+  'vendor/**',
+  'build/**',
+  'target/**',
+  'out/**',
+];
+
+/** P2-67.2: кэш текстов файлов по mtime+size для повторных trace/rename сканов. */
+const TEXT_CACHE_MAX = 512;
+const textCache = new Map<string, { mtimeMs: number; size: number; text: string }>();
+
+async function readTextCached(abs: string, st: { mtimeMs: number; size: number }): Promise<string> {
+  const hit = textCache.get(abs);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.text;
+  const text = await readFile(abs, 'utf8');
+  textCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, text });
+  while (textCache.size > TEXT_CACHE_MAX) {
+    const oldest = textCache.keys().next().value;
+    if (oldest === undefined) break;
+    textCache.delete(oldest);
+  }
+  return text;
+}
 /** Лимит JUnit-отчёта (P1-29.4): отчёты прогонов больше кодовых файлов, но без капа — нельзя. */
 const MAX_JUNIT_BYTES = 10_000_000;
 
@@ -279,7 +309,7 @@ export async function findCodeReferencesDetailed(
   const files = await fg('**/*', {
     cwd: rootDir,
     onlyFiles: true,
-    ignore: ['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**', ...exclude],
+    ignore: [...TRACE_DEFAULT_IGNORE, ...exclude],
     followSymbolicLinks: false,
   });
   const out: CodeRefLocation[] = [];
@@ -295,7 +325,7 @@ export async function findCodeReferencesDetailed(
         skippedLarge.push({ path: rel, size: st.size });
         continue;
       }
-      const text = await readFile(abs, 'utf8');
+      const text = await readTextCached(abs, st);
       const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
       text.split('\n').forEach((line, lineIdx) => {
         re.lastIndex = 0;
@@ -333,11 +363,7 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     cwd: opts.rootDir,
     onlyFiles: true,
     ignore: [
-      'node_modules/**',
-      'dist/**',
-      '.git/**',
-      'coverage/**',
-      '.sa-kit/**',
+      ...TRACE_DEFAULT_IGNORE,
       ...(opts.exclude ?? []),
       ...(opts.includeDocs ? (opts.excludeDocs ?? []) : []),
     ],
@@ -361,7 +387,7 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
         skippedLarge.push({ path: rel, size: st.size });
         continue;
       }
-      const text = await readFile(abs, 'utf8');
+      const text = await readTextCached(abs, st);
       if (isMd) {
         scanMdTestDoc(rel, text, addRef);
         continue;

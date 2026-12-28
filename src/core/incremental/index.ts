@@ -4,9 +4,9 @@ import {
   baseId,
   buildWorkspaceIndex,
   collectDeclaredIds,
-  extractReferences,
+  extractAllReferences,
 } from '../ids/index.js';
-import { parseDocument, splitCollection } from '../parser/index.js';
+import { docsOfInputs } from '../parser/index.js';
 import { dedupWordsOf } from '../rules/index.js';
 import type { ParsedDocument, Report } from '../types/index.js';
 import { computeQualityMetrics, type InputFile, runStructural } from '../validator/index.js';
@@ -25,12 +25,14 @@ export interface IncrementalState {
    * `null` — trace был выключен; `undefined` — неизвестно (старый state или первый прогон).
    */
   traceIds?: string[] | null;
+  /** P2-68: наборы слов дедупликации предыдущего прогона (путь → слова). */
+  dedupWords?: [string, string[]][];
 }
 
 /** Нормализация локальной ссылки документа к корневому POSIX-пути (P1-48.2). */
 function localLinkTarget(docPath: string, url: string): string | undefined {
   const trimmed = url.trim();
-  if (!trimmed || /^(https?:|mailto:|#|\/\/|data:)/i.test(trimmed)) return undefined;
+  if (!trimmed || /^(https?:|mailto:|#|\/\/|data:|file:|ftp:)/i.test(trimmed)) return undefined;
   const target = trimmed.split('#')[0];
   if (!target) return undefined;
   let decoded = target;
@@ -59,20 +61,13 @@ function hash(source: string): string {
   return createHash('sha256').update(source).digest('hex');
 }
 
-function docsOf(files: InputFile[], config: SaKitConfig): ParsedDocument[] {
-  return files.flatMap((f) => {
-    const doc = parseDocument(f.path, f.source);
-    if (config.collections.enabled && !doc.frontmatter?.id) {
-      const parts = splitCollection(doc);
-      if (parts.length > 0) return parts;
-    }
-    return [doc];
-  });
-}
+// P2-70.1: единый docsOfInputs из parser вместо локальной копии.
 
 export interface RunIncrementalOptions {
   /** Покрытые тестами ID из tracer (для SA-STR-024 на частичном пересчёте, P1-40.2). */
   traceRequirementIds?: Iterable<string>;
+  /** Корень воркспейса для SA-STR-011 (P2-68: LSP не должен зависеть от cwd процесса). */
+  rootDir?: string;
 }
 
 /**
@@ -110,8 +105,7 @@ export function runIncremental(
   const prevTraceIds = state.traceIds;
   const traceUnknown = prevTraceIds === undefined;
   // Включение/выключение trace при пустом diff всё равно меняет SA-STR-024 у всех документов с AC.
-  const traceModeToggled =
-    !traceUnknown && (prevTraceIds === null) !== (newTraceIds === null);
+  const traceModeToggled = !traceUnknown && (prevTraceIds === null) !== (newTraceIds === null);
   const traceChanged =
     previous !== undefined &&
     (traceUnknown || JSON.stringify(prevTraceIds) !== JSON.stringify(newTraceIds));
@@ -124,15 +118,25 @@ export function runIncremental(
   }
   state.traceIds = newTraceIds;
   if (!previous || (changedFiles.length === 0 && !traceChanged)) {
+    const docs = docsOfInputs(files, config);
+    state.dedupWords = docs.map((d) => [d.path, [...dedupWordsOf(d)]]);
     return {
       changedFiles,
       affectedFiles: [],
       unchangedFiles: unchangedCandidates,
       report:
-        previous ?? runStructural(files, config, { traceRequirementIds: opts.traceRequirementIds }),
+        previous ??
+        runStructural(files, config, {
+          traceRequirementIds: opts.traceRequirementIds,
+          rootDir: opts.rootDir,
+        }),
     };
   }
-  const docs = docsOf(files, config);
+  const docs = docsOfInputs(files, config);
+  const prevInputsWords = new Map(
+    (state.dedupWords ?? []).map(([p, words]) => [p, new Set(words)] as const),
+  );
+  state.dedupWords = docs.map((d) => [d.path, [...dedupWordsOf(d)]]);
   const changedDocByPath = new Map(
     docs
       .filter((d) => changedFiles.includes(d.path.split('#')[0] ?? d.path))
@@ -150,7 +154,10 @@ export function runIncremental(
   const changedIds = new Set<string>();
   for (const doc of changedDocByPath.values()) {
     for (const id of collectDeclaredIds(doc)) changedIds.add(baseId(id));
-    for (const ref of extractReferences(doc)) changedIds.add(baseId(ref.id));
+    // P2-68: исходящие ссылки изменённого документа в changedIds не включаем —
+    // диагностики других документов от них не зависят (010 смотрит свои ссылки,
+    // 003 — объявленные ID, 025 — отдельная близость текстов); иначе правка любого
+    // документа каскадно пересчитывала весь корпус через популярный ID.
   }
   // P1-40.2: прежние ID изменённых/удалённых файлов тоже участвуют в затронутости —
   // иначе смена ID в одном файле не пересчитает ссылающихся и владельцев прежнего ID.
@@ -180,11 +187,22 @@ export function runIncremental(
   // P2-49: как в правиле SA-STR-025 — документы с ID в индексе, не уникальные ID.
   const indexedDocCount = docs.filter((d) => collectDeclaredIds(d).length > 0).length;
   const dedupEnabled = indexedDocCount <= config.thresholds.dedupMaxDocs;
+  // P2-68: если набор слов дедупликации изменённого документа не изменился,
+  // SA-STR-025 его сходство не могло сдвинуться — не пересчитываем всех соседей.
+  const wordsChangedIn = (cd: ParsedDocument): boolean => {
+    const oldWords = prevInputsWords.get(cd.path);
+    if (!oldWords) return true;
+    const newWords = dedupWordsOf(cd);
+    if (oldWords.size !== newWords.size) return true;
+    for (const w of newWords) if (!oldWords.has(w)) return true;
+    return false;
+  };
+  const effectiveChangedDocs = changedDocs.filter(wordsChangedIn);
   const similarToChanged = (doc: ParsedDocument): boolean => {
-    if (!dedupEnabled || changedDocs.length === 0) return false;
+    if (!dedupEnabled || effectiveChangedDocs.length === 0) return false;
     const own = dedupWordsOf(doc);
     if (own.size === 0) return false;
-    return changedDocs.some((cd) => {
+    return effectiveChangedDocs.some((cd) => {
       const other = dedupWordsOf(cd);
       if (other.size === 0) return false;
       let inter = 0;
@@ -197,9 +215,26 @@ export function runIncremental(
     if (changedDocByPath.has(doc.path)) return false;
     // Владелец прежнего/текущего ID дубля (SA-STR-003) и другие ссылающиеся (SA-STR-010).
     if (collectDeclaredIds(doc).some((id) => changedIds.has(baseId(id)))) return true;
-    if (extractReferences(doc).some((r) => changedIds.has(baseId(r.id)))) return true;
+    if (extractAllReferences(doc).some((r) => changedIds.has(baseId(r.id)))) return true;
     if (chainReachesChanged(doc)) return true;
     if (similarToChanged(doc)) return true;
+    // P2-68: документ с прежним SA-STR-025 пересчитываем, только если у_changed-документа
+    // реально изменился набор слов дедупликации (иначе сходство и pare-notice не могли сдвинуться).
+    if (dedupEnabled && effectiveChangedDocs.length > 0) {
+      const prevFile = prevFiles.get(doc.path);
+      if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-025')) {
+        const own = dedupWordsOf(doc);
+        const noticeablySimilar = effectiveChangedDocs.some((cd) => {
+          const other = dedupWordsOf(cd);
+          if (own.size === 0 || other.size === 0) return false;
+          let inter = 0;
+          for (const w of own) if (other.has(w)) inter++;
+          const union = own.size + other.size - inter;
+          return union > 0 && inter / union >= 0.5;
+        });
+        if (noticeablySimilar) return true;
+      }
+    }
     // Удаление могло снять SA-STR-025 с парного документа, чей прежний отчёт на него ссылался.
     if (deletedFiles.length > 0) {
       const prevFile = prevFiles.get(doc.path);
@@ -231,7 +266,11 @@ export function runIncremental(
   });
   const affectedPaths = [...new Set(affectedDocs.map((d) => d.path))];
   const affectedSet = new Set(affectedPaths);
-  const unchangedFiles = unchangedCandidates.filter((p) => !affectedSet.has(p));
+  const affectedRoots = new Set(affectedPaths.map((p) => p.split('#')[0] ?? p));
+  // P2-66.2: корневой файл виртуальной секции в affected не может одновременно быть unchanged.
+  const unchangedFiles = unchangedCandidates.filter(
+    (p) => !affectedSet.has(p) && !affectedRoots.has(p),
+  );
   const recheckPaths = new Set([...changedDocByPath.keys(), ...affectedPaths]);
   const recheckRoots = new Set([...recheckPaths].map((p) => p.split('#')[0] ?? p));
   const workspaceIndex = buildWorkspaceIndex(docs);
@@ -242,14 +281,17 @@ export function runIncremental(
     indexOverride: workspaceIndex,
     // P1-40.2: без этого частичный пересчёт терял SA-STR-024 после правки файла.
     traceRequirementIds: opts.traceRequirementIds,
+    rootDir: opts.rootDir,
   });
+  // P2-66.2: поиск по Map вместо линейного find на каждый документ (не O(N²)).
+  const recheckedByPath = new Map(rechecked.files.map((f) => [f.path, f] as const));
   const mergedFiles = docs.map((doc) => {
     if (!recheckPaths.has(doc.path)) {
       const old = prevFiles.get(doc.path);
       if (old) return old;
     }
     return (
-      rechecked.files.find((f) => f.path === doc.path) ?? {
+      recheckedByPath.get(doc.path) ?? {
         path: doc.path,
         id: doc.frontmatter?.id ?? null,
         score: 100,

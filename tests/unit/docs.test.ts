@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { listRuleDefinitions } from '../../src/core/index.js';
+
+/** P2-51.2: дешёвый docs-check — диапазоны правил и размер корпуса не расходятся с кодом. */
+describe('docs drift check (P2-51)', () => {
+  const read = (rel: string): string => readFileSync(join(process.cwd(), rel), 'utf8');
+  const ruleIds = listRuleDefinitions()
+    .map((r) => r.id)
+    .filter((id) => id.startsWith('SA-STR-'));
+  const maxRule = Math.max(...ruleIds.map((id) => Number(id.slice('SA-STR-'.length))));
+  const range = `SA-STR-001…${String(maxRule).padStart(3, '0')}`;
+  const corpusLines = read('spec/corpus/labeled.jsonl')
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== '').length;
+
+  it('README RU/EN и сайт указывают актуальный диапазон правил и новые правила поименно', () => {
+    for (const rel of ['README.md', 'README.en.md', 'docs/site/index.html']) {
+      expect(read(rel), rel).toContain(range);
+    }
+    for (const rel of ['README.md', 'README.en.md']) {
+      const text = read(rel);
+      for (const num of ['031', '032', '033']) {
+        expect(text, `${rel} (${num})`).toContain(`(${num})`);
+      }
+    }
+  });
+
+  it('BENCHMARK указывает фактическое число кейсов корпуса', () => {
+    const benchmark = read('docs/BENCHMARK.md');
+    expect(benchmark).toContain(`расширен с 53 до ${corpusLines} кейсов`);
+    expect(benchmark).not.toContain('расширен до 437 кейсов — см.');
+  });
+});

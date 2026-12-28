@@ -632,7 +632,11 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     try {
       const dup = (id: string): string =>
         `---\nid: ${id}\ntype: user-story\ntitle: Выбор слота\nstatus: draft\n---\n\n# Выбор слота\n\nКак пользователь, я хочу выбирать свободный временной слот онлайн, чтобы планировать день без очереди.\n\n## Критерии приёмки\n\n- AC1: Показываются только свободные слоты.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
-      writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ include: ['*.md'] }), 'utf8');
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
       writeFileSync(join(root, 'a.md'), dup('US-001'), 'utf8');
       writeFileSync(join(root, 'b.md'), dup('US-002'), 'utf8');
       for (const [path, other] of [
@@ -642,7 +646,9 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         const report = (await callTool('sa_lint_structural', { path }, root)) as {
           files: { diagnostics: { ruleId: string; message: string }[] }[];
         };
-        const hits = report.files.flatMap((f) => f.diagnostics).filter((d) => d.ruleId === 'SA-STR-025');
+        const hits = report.files
+          .flatMap((f) => f.diagnostics)
+          .filter((d) => d.ruleId === 'SA-STR-025');
         expect(hits).toHaveLength(1);
         expect(hits[0]?.message).toContain(other);
       }
@@ -745,9 +751,7 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
           content: [
             {
               type: 'listItem',
-              content: [
-                { type: 'paragraph', content: [{ type: 'text', text: 'первый пункт' }] },
-              ],
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'первый пункт' }] }],
             },
           ],
         },

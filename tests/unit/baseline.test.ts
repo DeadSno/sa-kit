@@ -131,9 +131,7 @@ describe('baseline', () => {
     };
     const applied = applyBaseline(report, legacyBaseline, config);
     expect(applied.suppressed).toBe(1);
-    expect(
-      applied.report.files[0]?.diagnostics.some((x) => x.ruleId === 'SA-STR-006'),
-    ).toBe(false);
+    expect(applied.report.files[0]?.diagnostics.some((x) => x.ruleId === 'SA-STR-006')).toBe(false);
   });
 
   it('P2-44: saveBaseline пишет атомарно (tmp+rename) и создаёт каталог', () => {

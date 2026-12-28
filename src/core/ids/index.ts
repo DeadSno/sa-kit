@@ -82,6 +82,11 @@ export function extractReferences(doc: ParsedDocument): IdReference[] {
   return refs;
 }
 
+/** P2-63: сегментные ссылки + ID из inline-code (для графа, incremental и SA-STR-010). */
+export function extractAllReferences(doc: ParsedDocument): IdReference[] {
+  return [...extractReferences(doc), ...(doc.inlineRefs ?? [])];
+}
+
 export type WorkspaceIndex = Map<string, ParsedDocument[]>;
 
 /** Единый источник объявлений ID документа: frontmatter + ID-заголовки. */

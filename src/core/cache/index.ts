@@ -7,6 +7,7 @@ import {
   renameSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -115,6 +116,14 @@ export class FileCache {
         return null;
       }
       const value = readFileSync(path, 'utf8');
+      // P2-66.1: единый источник времени — mtime файла: touch при чтении (LRU/TTL
+      // согласованы между процессами, loadIndex сеется от того же mtime).
+      try {
+        const now = new Date();
+        utimesSync(path, now, now);
+      } catch {
+        // touch недоступен — индекс всё равно обновляем ниже
+      }
       const index = this.loadIndex();
       index.set(key, { at: Date.now(), size: Buffer.byteLength(value, 'utf8') });
       return value;

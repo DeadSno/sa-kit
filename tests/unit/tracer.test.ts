@@ -110,7 +110,9 @@ describe('traceRequirements', () => {
         requirementIds: ['US-001', 'US-002'],
         includeDocs: true,
       });
-      expect(report.requirements.find((r) => r.id === 'US-001')?.refs[0]?.testName).toBe('TC-API-01');
+      expect(report.requirements.find((r) => r.id === 'US-001')?.refs[0]?.testName).toBe(
+        'TC-API-01',
+      );
       expect(report.requirements.find((r) => r.id === 'US-002')?.refs[0]?.testName).toBe('TC-02');
       expect(report.coverage.percent).toBe(100);
       expect(report.orphans).toEqual([]);
@@ -309,6 +311,33 @@ describe('traceRequirements', () => {
     expect(report.coverage.percent).toBe(100);
   });
 
+  it('P2-67.1: vendor/build игнорируются по умолчанию; config.exclude пробрасывается в trace', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-ignore-'));
+    mkdirSync(join(root, 'vendor'), { recursive: true });
+    mkdirSync(join(root, 'build'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    try {
+      writeFileSync(join(root, 'vendor', 'v.ts'), '// US-001\n');
+      writeFileSync(join(root, 'build', 'b.ts'), '// US-001\n');
+      writeFileSync(join(root, 'src', 'a.ts'), '// US-002\n');
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+      });
+      expect(report.requirements.find((r) => r.id === 'US-001')?.refs).toEqual([]);
+      expect(report.requirements.find((r) => r.id === 'US-002')?.refs.length).toBeGreaterThan(0);
+
+      const excluded = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-002'],
+        exclude: ['src/**'],
+      });
+      expect(excluded.requirements.find((r) => r.id === 'US-002')?.refs).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('P2-58: файл кода >1 МБ не читается и присутствует в skippedLarge; ровно на границе — читается', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-skip-'));
     mkdirSync(join(root, 'src'), { recursive: true });
@@ -317,7 +346,11 @@ describe('traceRequirements', () => {
       writeFileSync(join(root, 'src', 'big.test.ts'), bigContent, 'utf8');
       // Файл ровно 1_000_000 байт: "// US-002\n" + padding.
       const head = '// US-002\n';
-      writeFileSync(join(root, 'src', 'edge.test.ts'), head + 'y'.repeat(1_000_000 - head.length), 'utf8');
+      writeFileSync(
+        join(root, 'src', 'edge.test.ts'),
+        head + 'y'.repeat(1_000_000 - head.length),
+        'utf8',
+      );
       const report = await traceRequirements({
         rootDir: root,
         requirementIds: ['US-001', 'US-002'],

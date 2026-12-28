@@ -133,6 +133,34 @@ describe('runIncremental (F-02.2)', () => {
     expect(fourth.report.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-024');
   });
 
+  it('P2-66.2: корневой файл коллекции с affected-секцией не числится unchanged', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.collections.enabled = true;
+    const coll = {
+      path: 'coll.md',
+      source:
+        '# Требования\n\n### FR-01\n\nСистема должна показывать слоты.\n\n### FR-02\n\nСистема должна рассчитывать сумму. См. US-001.\n',
+    };
+    const other = { path: 'other.md', source: DOC('US-001', 'Текст про US-001.') };
+    const state: IncrementalState = { hashes: new Map() };
+    const first = runIncremental([coll, other], config, state);
+    const editedOther = { path: 'other.md', source: DOC('US-001', 'Текст про US-001 изменён.') };
+    const second = runIncremental([coll, editedOther], config, state, first.report);
+    expect(second.affectedFiles).toContain('coll.md#FR-02');
+    expect(second.unchangedFiles).not.toContain('coll.md');
+  });
+
+  it('P2-63: inline-code упоминание ID влияет на affected в инкрементальном прогоне', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const a = { path: 'a.md', source: DOC('US-001', 'Система работает быстро.') };
+    const b = { path: 'b.md', source: DOC('US-002', 'См. `US-001` в примерах кода.') };
+    const state: IncrementalState = { hashes: new Map() };
+    const first = runIncremental([a, b], config, state);
+    const editedA = { path: 'a.md', source: DOC('US-001', 'Система работает медленно.') };
+    const second = runIncremental([editedA, b], config, state, first.report);
+    expect(second.affectedFiles).toContain('b.md');
+  });
+
   it('P1-48.2: удаление/создание файла по markdown-ссылке помечает ссылающийся документ affected', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     const a = {

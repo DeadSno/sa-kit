@@ -1,4 +1,5 @@
 import { baseId } from '../ids/index.js';
+import { acSectionRanges } from '../parser/index.js';
 import type { ParsedDocument } from '../types/index.js';
 
 export type TestFramework = 'pytest' | 'jest';
@@ -38,15 +39,13 @@ function pyString(s: string): string {
 
 /** Извлекает пункты AC из раздела критериев приёмки документа. */
 export function extractAcceptanceItems(doc: ParsedDocument): string[] {
-  const heading = doc.headings.find((h) =>
-    /(критер|acceptance|постуслов|postcondition)/i.test(h.text),
-  );
-  if (!heading) return [];
+  // P2-69.2: собираем пункты из всех AC-разделов документа.
+  const ranges = acSectionRanges(doc);
+  if (ranges.length === 0) return [];
   const lines = doc.source.split('\n');
-  const next = doc.headings.find((h) => h.depth <= heading.depth && h.line > heading.line);
-  const end = Math.min(next ? next.line - 1 : lines.length, doc.collectionEndLine ?? lines.length);
   const items: string[] = [];
-  for (const rawLine of lines.slice(heading.line, end)) {
+  const rawLines = ranges.flatMap((range) => lines.slice(range.fromLine - 1, range.toLine));
+  for (const rawLine of rawLines) {
     // CRLF (P1-30): `.` не матчится с завершающим `\r`, поэтому с конца строки его срезаем.
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
     const m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);

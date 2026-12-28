@@ -64,6 +64,11 @@ export interface ParsedDocument {
   headings: HeadingRef[];
   segments: TextSegment[];
   links: LinkRef[];
+  /**
+   * P2-63: ID-ссылки из inline-code (`` `FR-01` ``) отдельным потоком: их видят
+   * SA-STR-010/граф/incremental, но не лексические правила по segments.
+   */
+  inlineRefs?: IdReference[];
   /** Виртуальный документ из коллекции (секция вида «### FR-01» внутри файла). */
   collectionSection?: boolean;
   /** Последняя строка виртуального документа коллекции (1-based, inclusive). */
@@ -89,21 +94,33 @@ export interface FileReport {
 export interface QualityMetrics {
   completeness: number;
   clarity: number;
-  testability: number;
+  /** null — AC-пунктов нет (P2-69.2), как traceability. */
+  testability: number | null;
   traceability: number | null;
   consistency: number;
+}
+
+/** P2-69.3: структурированное уведомление уровня прогона (аддитивно к строковому notice). */
+export interface ReportNotice {
+  code: 'dedup-disabled' | 'diagnostics-truncated' | 'notice';
+  message: string;
+  ruleId?: string;
 }
 
 export interface Report {
   schemaVersion: 1;
   /** Предупреждение уровня прогона (например, отключённая по лимиту проверка дубликатов, P1-27.4). */
   notice?: string;
+  /** P2-69.3: те же уведомления с кодами причин (JSON-потребители не парсят строку notice). */
+  notices?: ReportNotice[];
   files: FileReport[];
   summary: {
     errors: number;
     warnings: number;
     infos: number;
     score: number;
+    /** P2-69.1: минимальный score по файлам — среднее скрывает отдельные плохие файлы. */
+    minScore?: number;
     metrics?: QualityMetrics;
     /**
      * Декомпозиция штрафа score по правилам (F-27.2, аддитивно в schemaVersion 1):

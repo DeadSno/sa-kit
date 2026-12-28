@@ -1,4 +1,4 @@
-import { baseId, collectDeclaredIds, extractReferences } from '../ids/index.js';
+import { baseId, collectDeclaredIds, extractAllReferences } from '../ids/index.js';
 import type { ParsedDocument } from '../types/index.js';
 
 export interface GraphNode {
@@ -39,7 +39,7 @@ export function buildRequirementGraph(docs: ParsedDocument[]): RequirementGraph 
   for (const doc of docs) {
     const sources = collectDeclaredIds(doc).map(baseId);
     if (sources.length === 0) continue;
-    for (const ref of extractReferences(doc)) {
+    for (const ref of extractAllReferences(doc)) {
       const target = baseId(ref.id);
       if (!nodes.has(target)) continue;
       for (const from of sources) {

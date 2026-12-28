@@ -36,6 +36,14 @@ describe('requirement graph (F-11)', () => {
     ]);
   });
 
+  it('P2-63: inline-code ссылка даёт ребро графа', () => {
+    const inlineDocs = [
+      parseDocument('us.md', wrap('US-001', 'user-story', 'Реализует `FR-01`.')),
+      parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
+    ];
+    expect(buildRequirementGraph(inlineDocs).edges).toEqual([{ from: 'US-001', to: 'FR-01' }]);
+  });
+
   it('форматы mermaid/dot/json', () => {
     const graph = buildRequirementGraph(docs);
     const mermaid = formatGraph(graph, 'mermaid');

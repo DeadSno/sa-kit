@@ -54,6 +54,23 @@ function runShell(command, cwd) {
   return spawnSync(command, { cwd, shell: true, encoding: 'utf8' });
 }
 
+// P2-72: tarball содержит spec/packs, но не корпус и не примеры (балласт репозитория).
+const tarList = spawnSync('tar', ['-tzf', tarball], { encoding: 'utf8' });
+if (tarList.status === 0) {
+  const entries = tarList.stdout.split(/\r?\n/);
+  const hasPacks = entries.some((e) => e === 'package/spec/packs/technical.json');
+  const hasBallast = entries.some(
+    (e) => e.startsWith('package/spec/corpus/') || e.startsWith('package/spec/examples/'),
+  );
+  if (!hasPacks || hasBallast) {
+    console.error(`pack-smoke: FAIL состав tarball (packs=${hasPacks}, ballast=${hasBallast})`);
+    process.exit(1);
+  }
+  console.log('pack-smoke: OK состав tarball (spec/packs есть, corpus/examples нет)');
+} else {
+  console.log('pack-smoke: WARN не удалось перечислить tarball (tar недоступен) — состав не проверен');
+}
+
 function assertOk(label, result, expectStatus = 0) {
   if (result.status !== expectStatus) {
     console.error(`pack-smoke: FAIL ${label} (status=${result.status})`);
@@ -122,7 +139,13 @@ try {
     throw new Error(`--version без семантической версии: ${version.stdout}`);
   console.log(`pack-smoke: OK bin version ${(version.stdout ?? '').trim()}`);
 
-  const goodFixture = join(dir, 'node_modules', 'sa-kit', 'spec', 'examples', 'good', 'auth-login.md');
+  // P2-72: spec/examples больше не входят в tarball — фикстуру пишем сами.
+  const goodFixture = join(dir, 'good-auth-login.md');
+  writeFileSync(
+    goodFixture,
+    '---\nid: US-005\ntype: user-story\ntitle: Вход по паролю\nstatus: approved\npriority: must\n---\n\n# Вход по паролю\n\nКак зарегистрированный пользователь, я хочу входить по адресу почты и паролю, чтобы получать доступ к своим заказам.\n\n## Критерии приёмки\n\n- AC1: При условии существующей учётной записи, когда пользователь вводит верный пароль, тогда открывается главная страница за не более чем 2 секунды.\n- AC2: Неверный пароль отклоняется после третьей попытки, учётная запись блокируется на 15 минут.\n\n## Негативный сценарий\n\nПри пустом пароле форма показывает ошибку «Заполните пароль» и не отправляет запрос.\n',
+    'utf8',
+  );
   const lint = runShell(`"${bin}" lint "${goodFixture}"`, dir);
   assertOk('lint good fixture', lint);
   if (!(lint.stdout ?? '').includes('score 100')) throw new Error(`lint good без score 100:\n${lint.stdout}`);

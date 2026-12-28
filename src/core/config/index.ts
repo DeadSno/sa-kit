@@ -48,6 +48,118 @@ const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
   },
 ];
 
+interface PatternScan {
+  /** Внутри последовательности есть квантификатор (на любой глубине). */
+  quantified: boolean;
+  /** На этом уровне есть альтернация `|`. */
+  alternation: boolean;
+  /** Внутри есть вложенная группа. */
+  hasGroup: boolean;
+  /** Найдена небезопасная вложенная группа (P1-56) на любой глубине. */
+  unsafe: boolean;
+}
+
+/** Повторяющийся ли квантификатор в позиции i (`*`, `+`, `{n,m}` с максимумом > 1). */
+function isRepeatingQuantifierAt(pattern: string, i: number): boolean {
+  const ch = pattern[i];
+  if (ch === '*' || ch === '+') return true;
+  if (ch !== '{') return false;
+  const m = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i));
+  if (!m) return false;
+  if (m[2] === undefined) return Number(m[1]) > 1;
+  return m[2] === '' || Number(m[2]) > 1;
+}
+
+/** Квантификатор `{n}`, `{n,}`, `{n,m}` в позиции i (иначе `{` — литерал). */
+function braceQuantifierAt(pattern: string, i: number): boolean {
+  return /^\{\d+(?:,\d*)?\}/.test(pattern.slice(i));
+}
+
+/**
+ * Рекурсивный скан последовательности регулярки до закрывающей скобки (или конца).
+ * Возвращает сводку и индекс после разобранного участка. Экранирования и классы
+ * символов пропускаются как литералы.
+ */
+function scanPatternSeq(pattern: string, start: number): { scan: PatternScan; next: number } {
+  const scan: PatternScan = {
+    quantified: false,
+    alternation: false,
+    hasGroup: false,
+    unsafe: false,
+  };
+  let i = start;
+  while (i < pattern.length) {
+    const ch = pattern[i] as string;
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      i++;
+      if (pattern[i] === '^') i++;
+      if (pattern[i] === ']') i++;
+      while (i < pattern.length && pattern[i] !== ']') {
+        if (pattern[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      continue;
+    }
+    if (ch === ')') return { scan, next: i + 1 };
+    if (ch === '(') {
+      const inner = scanPatternSeq(pattern, i + 1);
+      const after = pattern[inner.next];
+      const quantified =
+        after === '*' ||
+        after === '+' ||
+        after === '?' ||
+        (after === '{' && braceQuantifierAt(pattern, inner.next));
+      // P1-56: повторяющаяся группа с вложенным квантификатором/альтернацией/группой — ReDoS.
+      // Опциональная группа (`?`, `{0,1}`) повторов не создаёт и разрешена.
+      if (
+        isRepeatingQuantifierAt(pattern, inner.next) &&
+        (inner.scan.hasGroup || inner.scan.quantified || inner.scan.alternation)
+      ) {
+        scan.unsafe = true;
+      }
+      if (inner.scan.unsafe) scan.unsafe = true;
+      scan.hasGroup = true;
+      if (quantified) scan.quantified = true;
+      if (inner.scan.quantified || inner.scan.alternation) scan.quantified = true;
+      if (inner.scan.alternation) scan.alternation = true;
+      i = inner.next;
+      continue;
+    }
+    if (ch === '|') {
+      scan.alternation = true;
+      i++;
+      continue;
+    }
+    if (ch === '*' || ch === '+' || ch === '?') {
+      scan.quantified = true;
+      i++;
+      continue;
+    }
+    if (ch === '{' && braceQuantifierAt(pattern, i)) {
+      scan.quantified = true;
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return { scan, next: i };
+}
+
+/**
+ * P1-56: группа под квантификатором, внутри которой есть вложенная группа,
+ * квантификатор или альтернация (`((a)*)*`, `((a|aa))+`, `((a+))+`) — классический
+ * ReDoS. Плоские regex-проверки выше вложенность не видели (`[^)]*` останавливался
+ * на первой `)`), поэтому паттерн разбирается структурно.
+ */
+function hasUnsafeQuantifiedGroup(pattern: string): boolean {
+  return scanPatternSeq(pattern, 0).scan.unsafe;
+}
+
 export function assertSafePattern(pattern: string, ruleId: string, sourcePath: string): void {
   if (pattern.length > 500) {
     throw new Error(`Правило ${ruleId} в ${sourcePath}: паттерн длиннее 500 символов`);
@@ -56,6 +168,13 @@ export function assertSafePattern(pattern: string, ruleId: string, sourcePath: s
     if (re.test(pattern)) {
       throw new Error(`Правило ${ruleId} в ${sourcePath}: небезопасный паттерн (${reason})`);
     }
+  }
+  // P1-56: структурный разбор — вложенные группы под повторяющимся квантификатором
+  // плоские проверки выше не видят из-за первой `)`.
+  if (hasUnsafeQuantifiedGroup(pattern)) {
+    throw new Error(
+      `Правило ${ruleId} в ${sourcePath}: небезопасный паттерн (повторяющаяся группа с вложенным квантификатором/альтернацией/группой — риск ReDoS)`,
+    );
   }
 }
 

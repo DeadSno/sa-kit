@@ -21,7 +21,7 @@ provides:
   config:
     - name: "sa-kit-config.yml"
       template: "config/sa-kit-config.template.yml"
-      description: "SA-Kit lint options for Spec Kit (preset/paths)"
+      description: "Informational template for the SA-Kit lint command (paths/options are command arguments)"
       required: false
 
 hooks:

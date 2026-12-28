@@ -248,6 +248,19 @@ describe('FileCache TTL/LRU (P2-13)', () => {
     expect(fresh.get('new-key')).toBe('{"new":true}');
   });
 
+  it('P2-66.1: get() освежает mtime файла (единый источник времени для TTL/LRU)', async () => {
+    const { utimesSync, statSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'sa-kit-cache-touch-'));
+    const cache = new FileCache({ enabled: true, dir });
+    cache.set('touch-key', '{"x":1}');
+    const p = join(dir, 'touch-key.json');
+    const sixDaysAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000);
+    utimesSync(p, sixDaysAgo, sixDaysAgo);
+    const before = statSync(p).mtimeMs;
+    expect(cache.get('touch-key')).toBe('{"x":1}');
+    expect(statSync(p).mtimeMs).toBeGreaterThan(before);
+  });
+
   it('P2-42: get() просроченной записи возвращает null без промежуточной записи', async () => {
     const { utimesSync, existsSync } = await import('node:fs');
     const dir = mkdtempSync(join(tmpdir(), 'sa-kit-cache-getttl-'));

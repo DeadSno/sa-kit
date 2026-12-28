@@ -28,6 +28,21 @@ describe('F-24.1: Spec Kit extension package (schema 1.0)', () => {
     }
   });
 
+  it('P2-50: шаблон конфигурации информационный (без мёртвых ключей preset/paths/extra_args)', () => {
+    const templatePath = manifest.provides.config?.[0]?.template;
+    expect(templatePath).toBeTruthy();
+    const template = readFileSync(join(dir, templatePath as string), 'utf8');
+    expect(template).not.toMatch(/^\s*(preset|paths|extra_args):/m);
+    expect(parseYaml(template)).toBeFalsy();
+    const lintCmd = readFileSync(join(dir, 'commands/lint.md'), 'utf8');
+    expect(lintCmd).not.toContain('extra_args');
+    expect(lintCmd).not.toContain('Step 0');
+    expect(lintCmd).toContain('--preset speckit $ARGUMENTS');
+    const cfgDesc = (manifest.provides.config?.[0] as { description?: string } | undefined)
+      ?.description;
+    expect(cfgDesc ?? '').not.toContain('preset/paths');
+  });
+
   it('hooks ссылаются на объявленную команду; шаблоны конфигурации существуют', () => {
     const commandNames = new Set(manifest.provides.commands.map((c) => c.name));
     for (const hook of Object.values(manifest.hooks)) {

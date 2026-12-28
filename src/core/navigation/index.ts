@@ -7,7 +7,7 @@ import {
   patternForType,
   TC_ID_RE,
 } from '../ids/index.js';
-import { parseDocument, splitCollection } from '../parser/index.js';
+import { expandCollection, parseDocument } from '../parser/index.js';
 import { EN_VAGUE_WORDS, RU_STEM_BY_WORD, RU_VAGUE_WORDS } from '../rules/dictionaries.js';
 
 export interface NavInput {
@@ -38,7 +38,7 @@ export function buildRequirementIndex(
   const index = new Map<string, RequirementInfo>();
   for (const input of inputs) {
     const doc = parseDocument(input.path, input.source);
-    const docs = config.collections.enabled && !doc.frontmatter?.id ? splitCollection(doc) : [doc];
+    const docs = expandCollection(doc, config);
     for (const d of docs) {
       const declared = collectDeclaredIds(d);
       for (const id of declared) {

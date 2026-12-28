@@ -61,6 +61,8 @@ jobs:
         run: node scripts/sync-templates.mjs && git diff --exit-code templates
       - name: MCP HTTP physical test (реальный процесс, токен)
         run: node scripts/mcp-http-physical-test.mjs
+      - name: RootDir physical test (cwd != rootDir, LSP/MCP)
+        run: node scripts/rootdir-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

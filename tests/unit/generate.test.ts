@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync as readText, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  adocToMarkdown,
   DEFAULT_CONFIG,
   formatJira,
   formatReqif,
@@ -185,6 +186,49 @@ describe('AsciiDoc и ReqIF round-trip (F-13)', () => {
     const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
     expect(ids).not.toContain('SA-STR-007');
     expect(ids).not.toContain('SA-STR-008');
+  });
+
+  it('P2-62: листинги ----/...., комментарии //// и // и атрибуты :key: не линтятся как проза', () => {
+    const adoc = [
+      '= Выбор слота',
+      ':toc: быстро',
+      '',
+      'Как пользователь, я хочу выбирать слот, чтобы планировать день.',
+      '',
+      '----',
+      'const x = 1; // TODO быстро',
+      '----',
+      '',
+      '....',
+      'ещё быстро TODO листинг',
+      '....',
+      '',
+      '////',
+      'комментарий быстро TODO',
+      '////',
+      '',
+      '// строчный комментарий быстро TODO',
+      '',
+      'Система должна быстро работать.',
+      '',
+      '== Критерии приёмки',
+      '',
+      '- AC1: Проверяемо.',
+      '',
+      '== Негативный сценарий',
+      '',
+      'Ошибка ввода.',
+      '',
+    ].join('\n');
+    expect(adocToMarkdown(adoc).split('\n')).toHaveLength(adoc.split('\n').length);
+    const report = runStructural(
+      [{ path: 'us.adoc', source: adoc }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const diags = report.files[0]?.diagnostics ?? [];
+    // Только прозовое «быстро» в обычном абзаце: 006 ×1; TODO в коде/комментариях — без 012.
+    expect(diags.filter((d) => d.ruleId === 'SA-STR-006')).toHaveLength(1);
+    expect(diags.filter((d) => d.ruleId === 'SA-STR-012')).toEqual([]);
   });
 
   it('ReqIF: экспорт и обратный разбор сохраняют id/title/type', () => {

@@ -133,6 +133,20 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(() =>
       validateCustomRules([{ ...MANUAL_RULE, pattern: 'a{2,3}+' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
+    // P1-56: вложенные группы под повторяющимся квантификатором (любая глубина).
+    for (const pattern of ['((a)*)*$', '((a|aa))+$', '((a+))+$', 'x((a|b)+)y$', '((a{2})+)+$']) {
+      expect(
+        () => validateCustomRules([{ ...MANUAL_RULE, pattern }], 'config.json'),
+        pattern,
+      ).toThrow(/небезопасный паттерн/);
+    }
+    // Опциональная группа с ограниченным классом внутри — не повтор, разрешена.
+    expect(() =>
+      validateCustomRules(
+        [{ ...MANUAL_RULE, pattern: '^UC(?:-[A-Z]{2,4})?-\\d{2}$' }],
+        'config.json',
+      ),
+    ).not.toThrow();
     // Обычные паттерны гард пропускает: ограниченные повторы без вложенности,
     // группы без внешнего квантификатора и ленивые квантификаторы.
     expect(() =>

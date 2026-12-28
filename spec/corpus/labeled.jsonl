@@ -446,3 +446,6 @@
 {"id":"S393","text":"Система должна отключиться в течение 2 с.","section":"Формулировка","expect":null,"source":"synthetic F-27 (SA-STR-033): negative-bound"}
 {"id":"S394","text":"As soon as the user submits the form, the system shall process it.","section":"Формулировка","expect":null,"source":"synthetic P1-45: negative-ears-as-soon-as"}
 {"id":"S395","text":"Система способна обрабатывать 100 запросов в секунду.","section":"Формулировка","expect":"SA-STR-031","source":"synthetic P1-47 (SA-STR-031): positive-ru-infinitive"}
+{"id":"S396","text":"Система должна ответить немедленно, но не позднее чем через 2 секунды.","section":"Формулировка","expect":null,"source":"synthetic P1-55 (SA-STR-033): negative-ru-deadline"}
+{"id":"S397","text":"Система должна ответить немедленно.","section":"Формулировка","expect":"SA-STR-033","source":"synthetic P1-55 (SA-STR-033): positive-ru-no-deadline"}
+{"id":"S398","text":"The detector probability will be 95%.","section":"Формулировка","expect":"SA-STR-030","source":"synthetic P2-60 (SA-STR-030): positive-percent-95"}

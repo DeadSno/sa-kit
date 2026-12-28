@@ -1,6 +1,9 @@
-# Настройки команды speckit.sa-kit.lint.
-# Этот файл scaffolding'ится в .specify/extensions/sa-kit/sa-kit-config.yml;
-# команда читает его перед запуском линтера (sa-kit сам эти ключи не парсит).
-preset: speckit # пресет sa-kit (команда всегда запускает --preset speckit)
-paths: "specs" # каталог спецификаций по умолчанию, если аргументы команды пусты
-extra_args: "" # дополнительные аргументы для sa-kit lint, например "--fail-under 80"
+# Информационный шаблон команды speckit.sa-kit.lint (P2-50, контракт P2-41).
+# Ключей настроек здесь НЕТ: файл документирует, где задаются параметры запуска.
+# Этот файл scaffolding'ится в .specify/extensions/sa-kit/sa-kit-config.yml.
+#
+# - Пресет всегда `speckit` (команда запускает `sa-kit lint ... --preset speckit`).
+# - Пути к спецификациям и дополнительные опции — аргументы команды:
+#     /speckit.sa-kit.lint specs/001-feature --fail-under 80
+# - Правила, словари, пороги и прочие настройки линтера — `sa-kit.config.json`
+#   в корне проекта (не этот файл; sa-kit ключи отсюда не читает).

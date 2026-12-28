@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { posix, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { findConfigFile, loadConfig, type SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
-import { parseDocument, splitCollection } from '../parser/index.js';
+import { docsOfInputs } from '../parser/index.js';
 import type { Report } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
 import { computeQualityMetrics, runStructural, scoreBreakdownOf } from '../validator/index.js';
@@ -51,7 +52,8 @@ export class WorkspaceContext {
       }
     | undefined;
   private indexCache: { signature: string; index: WorkspaceIndex } | undefined;
-  private statCache = new Map<string, { mtimeMs: number; size: number }>();
+  /** P2-67.3: кэш содержимого файлов по mtime+size — lintDocument не перечитывает корпус. */
+  private textCache = new Map<string, { mtimeMs: number; size: number; source: string }>();
   /** Файлы, пропущенные последним вызовом listInputs из-за лимита размера (P2-18.5). */
   lastSkippedLarge: { path: string; size: number }[] = [];
 
@@ -167,7 +169,6 @@ export class WorkspaceContext {
     });
     const norm = normalizeWorkspacePath;
     const byRel = new Map<string, InputFile>();
-    const stats = new Map<string, { mtimeMs: number; size: number }>();
     const skipped: { path: string; size: number }[] = [];
     for (const abs of paths) {
       try {
@@ -179,14 +180,22 @@ export class WorkspaceContext {
           skipped.push({ path: rel, size: st.size });
           continue;
         }
-        stats.set(rel, { mtimeMs: st.mtimeMs, size: st.size });
-        byRel.set(rel, { path: rel, source: readFileSync(abs, 'utf8') });
+        const cachedText = this.textCache.get(abs);
+        const source =
+          cachedText && cachedText.mtimeMs === st.mtimeMs && cachedText.size === st.size
+            ? cachedText.source
+            : (() => {
+                const fresh = readFileSync(abs, 'utf8');
+                this.textCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, source: fresh });
+                if (this.textCache.size > 1024) this.textCache.clear();
+                return fresh;
+              })();
+        byRel.set(rel, { path: rel, source });
       } catch {
         // недоступный файл пропускаем
       }
     }
     this.lastSkippedLarge = skipped;
-    this.statCache = stats;
     for (const doc of replacements) {
       const key = norm(doc.path);
       byRel.set(key, { path: key, source: doc.source });
@@ -195,11 +204,10 @@ export class WorkspaceContext {
   }
 
   private signature(inputs: InputFile[]): string {
+    // P2-65: сигнатура по содержимому (как parseCache), а не по disk-stat/length:
+    // несохранённый буфер с тем же размером, но другим ID обязан инвалидировать индекс.
     return inputs
-      .map((i) => {
-        const st = this.statCache.get(i.path);
-        return `${i.path}:${st?.mtimeMs ?? 0}:${st?.size ?? i.source.length}`;
-      })
+      .map((i) => `${i.path}:${createHash('sha256').update(i.source).digest('hex').slice(0, 16)}`)
       .join('|');
   }
 
@@ -208,14 +216,7 @@ export class WorkspaceContext {
     const sig = this.signature(all);
     if (this.indexCache?.signature === sig) return this.indexCache.index;
     const config = this.getConfig();
-    const docs = all.flatMap((f) => {
-      const doc = parseDocument(f.path, f.source);
-      if (config.collections.enabled && !doc.frontmatter?.id) {
-        const parts = splitCollection(doc);
-        if (parts.length > 0) return parts;
-      }
-      return [doc];
-    });
+    const docs = docsOfInputs(all, config);
     const index = buildWorkspaceIndex(docs);
     this.indexCache = { signature: sig, index };
     return index;
@@ -235,14 +236,7 @@ export class WorkspaceContext {
         });
     const targetDocs = inputs
       .filter((i) => files.some((f) => (f.path.split('#')[0] ?? f.path) === i.path))
-      .flatMap((i) => {
-        const parsed = parseDocument(i.path, i.source);
-        if (config.collections.enabled && !parsed.frontmatter?.id) {
-          const parts = splitCollection(parsed);
-          if (parts.length > 0) return parts;
-        }
-        return [parsed];
-      });
+      .flatMap((i) => docsOfInputs([i], config));
     const errors = files.reduce(
       (s, f) => s + f.diagnostics.filter((d) => d.severity === 'error').length,
       0,
