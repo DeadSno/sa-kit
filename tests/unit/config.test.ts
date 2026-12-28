@@ -299,6 +299,23 @@ describe('config', () => {
     expect(loaded.config.customRules.some((r) => r.id === 'SA-CUS-910')).toBe(true);
   });
 
+  it('F-31.2/F-31.3: доменные профили содержат проверки обязательных разделов', () => {
+    const base = parseConfig({}, 'x.json');
+    for (const [domain, ruleId] of [
+      ['bank', 'SA-CUS-911'],
+      ['insurance', 'SA-CUS-921'],
+      ['telecom', 'SA-CUS-931'],
+      ['aspice', 'SA-CUS-941'],
+      ['iec62304', 'SA-CUS-951'],
+      ['gost', 'SA-CUS-961'],
+      ['ecommerce', 'SA-CUS-971'],
+    ] as const) {
+      const cfg = applyDomainProfile(base, domain);
+      const rule = cfg.customRules.find((r) => r.id === ruleId);
+      expect(rule?.kind, domain).toBe('required-section');
+    }
+  });
+
   it('F-32.2: lifecycle-гейты acceptance/test накладывают severity; неизвестный гейт — ошибка', () => {
     const base = parseConfig({}, 'x.json');
     expect(applyLifecycleGate(base, 'acceptance').rules['SA-STR-036']).toBe('error');

@@ -319,6 +319,12 @@
 
 Проверено: YAML-парсинг шаблонов, unit-тест docs-check, typecheck/lint/build, unit/integration suite, физические скрипты PASS.
 
+### Проход 2026-12-28 (43): F-31.2/F-31.3 обязательные разделы доменных профилей
+
+- **F-31.2/F-31.3 (частично)**: в `DOMAIN_PROFILES` добавлены required-section правила: bank (аудит SA-CUS-911), insurance (исключения покрытия SA-CUS-921), telecom (SLA SA-CUS-931), aspice (безопасность/риски SA-CUS-941), iec62304 (риск-контроли/верификация SA-CUS-951), gost (нормативные ссылки SA-CUS-961), ecommerce (возвраты SA-CUS-971).
+
+Проверено: unit-тест наличия required-section правил в каждом профиле, temp-CLI `lint --domain ecommerce` → SA-CUS-971 на документе без раздела возвратов; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
