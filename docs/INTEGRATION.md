@@ -74,6 +74,13 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 вхождения не сдвигает подавление прежних (ordinal сохраняется за позицией в отчёте), а новое
 вхождение падает как новое нарушение.
 
+## Дашборд качества
+
+`sa-kit lint --history history.jsonl` пишет JSONL-историю прогонов; `sa-kit dashboard history.jsonl`
+строит самодостаточный HTML (`--out dashboard.html`) или JSON (`--format json`): тренд score,
+таблица прогонов с метриками, худшие файлы из `--report report.json` и блок baseline↔current
+при `--baseline .sa-kit-baseline.json` (новые/устранённые/подавленные диагностики).
+
 ## GitHub Action
 
 Готовый composite-action лежит в каталоге `action/` этого репозитория:

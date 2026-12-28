@@ -174,6 +174,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'lint --format json report for the worst-files block',
   ],
   [
+    'baseline для отчёта baseline↔current (с --report)',
+    'baseline for baseline↔current report (with --report)',
+  ],
+  [
     'режим коллекций: виртуальные документы по секциям с ID',
     'collections mode: virtual documents by sections with IDs',
   ],

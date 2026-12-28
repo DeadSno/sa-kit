@@ -34,6 +34,7 @@ import {
   createOpenAiCompatibleProvider,
   detectImportFormat,
   diagnosticsFromFindings,
+  diffBaseline,
   docsOfInputs,
   expandCollection,
   FileCache,
@@ -1311,6 +1312,7 @@ program
   .argument('[history]', 'JSONL-история прогонов', '.sa-kit-history.jsonl')
   .option('--out <path>', 'куда писать HTML (по умолчанию dashboard.html)')
   .option('--report <path>', 'JSON-отчёт lint --format json для блока худших файлов')
+  .option('--baseline <path>', 'baseline для отчёта baseline↔current (с --report)')
   .option('--format <format>', 'html|json', 'html')
   .action((history: string, opts) => {
     try {
@@ -1335,6 +1337,14 @@ program
           readFileSync(resolve(cwd, opts.report as string), 'utf8'),
         ) as ReturnType<typeof runStructural>;
       }
+      let baselineDiff: ReturnType<typeof diffBaseline> | undefined;
+      if (typeof opts.baseline === 'string' && opts.baseline) {
+        if (!currentReport) {
+          fail('dashboard --baseline требует --report <json-отчёт>');
+          return;
+        }
+        baselineDiff = diffBaseline(currentReport, loadBaseline(resolve(cwd, opts.baseline)));
+      }
       if (format === 'json') {
         const first = entries[0];
         const last = entries[entries.length - 1];
@@ -1352,6 +1362,7 @@ program
                       .map((f) => ({ path: f.path, id: f.id, score: f.score })),
                   }
                 : {}),
+              ...(baselineDiff ? { baselineDiff } : {}),
             },
             null,
             2,
@@ -1360,7 +1371,10 @@ program
         return;
       }
       const outPath = resolve(cwd, (opts.out as string | undefined) ?? 'dashboard.html');
-      atomicWriteTextFileSync(outPath, renderDashboardHtml(entries, { report: currentReport }));
+      atomicWriteTextFileSync(
+        outPath,
+        renderDashboardHtml(entries, { report: currentReport, baselineDiff }),
+      );
       cliLog(`Дашборд записан: ${outPath} (прогонов: ${entries.length})`);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

@@ -41,10 +41,16 @@ function fmtMetric(v: number | null | undefined): string {
   return v === null || v === undefined ? 'n/a' : String(v);
 }
 
+export interface BaselineDiffSummary {
+  newDiagnostics: { path: string; ruleId: string; severity?: string; message: string }[];
+  resolved: { path: string; ruleId: string; message: string }[];
+  suppressed: number;
+}
+
 /** Самодостаточный HTML-дашборд: тренд score (SVG), таблица прогонов, худшие файлы текущего отчёта. */
 export function renderDashboardHtml(
   entries: HistoryEntry[],
-  opts: { title?: string; report?: Report } = {},
+  opts: { title?: string; report?: Report; baselineDiff?: BaselineDiffSummary } = {},
 ): string {
   const title = opts.title ?? 'SA-Kit — качество требований';
   const last = entries[entries.length - 1];
@@ -84,6 +90,22 @@ export function renderDashboardHtml(
     })
     .join('\n');
 
+  let baselineBlock = '';
+  if (opts.baselineDiff) {
+    const d = opts.baselineDiff;
+    const newRows = d.newDiagnostics
+      .map(
+        (x) =>
+          `<tr><td>${escapeHtml(x.path)}</td><td>${escapeHtml(x.ruleId)}</td><td>${escapeHtml(x.severity ?? '')}</td><td>${escapeHtml(x.message)}</td></tr>`,
+      )
+      .join('\n');
+    baselineBlock = `<h2>Baseline ↔ текущий отчёт</h2><p>Новых: ${d.newDiagnostics.length}, устранено: ${d.resolved.length}, подавлено: ${d.suppressed}</p>${
+      d.newDiagnostics.length > 0
+        ? `<table><thead><tr><th>Файл</th><th>Правило</th><th>Severity</th><th>Сообщение</th></tr></thead><tbody>${newRows}</tbody></table>`
+        : ''
+    }`;
+  }
+
   let worstFiles = '';
   if (opts.report) {
     const worst = [...opts.report.files].sort((a, b) => a.score - b.score).slice(0, 10);
@@ -107,6 +129,7 @@ ${sparkline}
 <h2>История прогонов</h2>
 <table><thead><tr><th>Время</th><th>Score</th><th>Ошибки</th><th>Предупреждения</th><th>Тестируемость</th><th>Трассируемость</th><th>Неоднозначность, %</th><th>Дубли, %</th></tr></thead>
 <tbody>${rows}</tbody></table>
+${baselineBlock}
 ${worstFiles}
 </body>
 </html>

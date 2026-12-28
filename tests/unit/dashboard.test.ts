@@ -1,4 +1,11 @@
-import { parseHistory, renderDashboardHtml } from '../../src/core/index.js';
+import {
+  createBaseline,
+  DEFAULT_CONFIG,
+  diffBaseline,
+  parseHistory,
+  renderDashboardHtml,
+  runStructural,
+} from '../../src/core/index.js';
 
 describe('F-37.2: dashboard', () => {
   it('parseHistory пропускает битые строки и считает пропущенные', () => {
@@ -51,5 +58,19 @@ describe('F-37.2: dashboard', () => {
     expect(html).toContain('bad&lt;script&gt;.md');
     expect(html).not.toContain('bad<script>');
     expect(html.indexOf('bad&lt;script&gt;')).toBeLessThan(html.indexOf('good.md'));
+  });
+
+  it('F-37.2: diffBaseline отделяет новые диагностики от устранённых', () => {
+    const docBad =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nСистема должна работать быстро.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    const docGood = docBad.replace('работать быстро', 'работать за 2 секунды');
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    const baseline = createBaseline(runStructural([{ path: 'a.md', source: docBad }], cfg));
+    const same = diffBaseline(runStructural([{ path: 'a.md', source: docBad }], cfg), baseline);
+    expect(same.newDiagnostics).toEqual([]);
+    expect(same.resolved).toEqual([]);
+    const fixed = diffBaseline(runStructural([{ path: 'a.md', source: docGood }], cfg), baseline);
+    expect(fixed.resolved.length).toBeGreaterThan(0);
+    expect(fixed.newDiagnostics).toEqual([]);
   });
 });

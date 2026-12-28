@@ -123,6 +123,55 @@ export function applyBaseline(
   };
 }
 
+/**
+ * F-37.2: baseline↔current diff — новые нарушения текущего отчёта и устранённые
+ * записи baseline (fingerprint-семантика как в applyBaseline).
+ */
+export function diffBaseline(
+  report: Report,
+  baseline: Baseline,
+): {
+  newDiagnostics: { path: string; ruleId: string; severity: string; message: string }[];
+  resolved: { path: string; ruleId: string; message: string }[];
+  suppressed: number;
+} {
+  const known = new Set(baseline.entries.map((e) => e.fingerprint));
+  const legacyKnown = baseline.version === 1 ? known : new Set<string>();
+  const ordinals = ordinalsFor(report);
+  const currentFp = new Set<string>();
+  const currentLegacy = new Set<string>();
+  const newDiagnostics: { path: string; ruleId: string; severity: string; message: string }[] = [];
+  for (const f of report.files) {
+    for (const d of f.diagnostics) {
+      const fp = fingerprintDiagnostic(f.path, d, ordinals.get(d) ?? 0);
+      const legacy = legacyFingerprintDiagnostic(f.path, d);
+      currentFp.add(fp);
+      currentLegacy.add(legacy);
+      if (known.has(fp) || legacyKnown.has(legacy)) continue;
+      newDiagnostics.push({
+        path: f.path,
+        ruleId: d.ruleId,
+        severity: d.severity,
+        message: d.message,
+      });
+    }
+  }
+  const resolved = baseline.entries
+    .filter((e) => !currentFp.has(e.fingerprint) && !currentLegacy.has(e.fingerprint))
+    .map((e) => ({ path: e.path, ruleId: e.ruleId, message: e.message }));
+  const total = report.files.reduce((s, f) => s + f.diagnostics.length, 0);
+  return {
+    newDiagnostics: newDiagnostics.sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) ||
+        a.ruleId.localeCompare(b.ruleId) ||
+        a.message.localeCompare(b.message),
+    ),
+    resolved,
+    suppressed: total - newDiagnostics.length,
+  };
+}
+
 export function loadBaseline(path: string): Baseline {
   let raw: unknown;
   try {

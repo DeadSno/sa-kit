@@ -410,6 +410,12 @@
 
 Проверено: unit-тест appendDraftProposals; temp-CLI: dry-run не меняет файл (hash равен, отброшен фейковый пункт), `--yes` добавляет пункт атомарно; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (58): F-37.2 baseline↔current в dashboard
+
+- **F-37.2 (частично)**: `diffBaseline(report, baseline)` — новые/устранённые диагностики относительно baseline; CLI `dashboard --baseline <path>` (с `--report`) добавляет блок baseline↔current в HTML и JSON; docs/INTEGRATION.
+
+Проверено: unit-тест diffBaseline (те же/исправленные диагностики), temp-CLI: `lint --baseline-update` → правка → `lint --format json` → `dashboard --report --baseline --format json` → `new=0 resolved=1 suppressed=1`; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
