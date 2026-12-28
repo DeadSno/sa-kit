@@ -38,6 +38,8 @@ export interface RuleContext {
   rootDir?: string;
   /** Покрытые тестами ID из tracer (F-06.4); undefined — проверка отключена. */
   traceCoveredIds?: Set<string>;
+  /** F-30.5: покрытые AC-токены (`US-001.AC1`) из tracer; undefined — AC-проверка отключена. */
+  traceCoveredAcIds?: Set<string>;
 }
 
 export interface RuleDef {
@@ -1714,6 +1716,48 @@ export const RULES: RuleDef[] = [
           );
         }
       }
+      return out;
+    },
+  },
+  {
+    // F-30.5: AC-пункт без покрытия (только при заданном trace-контуре с AC-токенами,
+    // lint --with-trace). Нумерация ACn — по порядку пунктов во всех AC-разделах.
+    id: 'SA-STR-036',
+    title: 'Пункт AC без покрытия тестами (только с трассировкой)',
+    defaultSeverity: 'warn',
+    check: ({ doc, config, traceCoveredAcIds }) => {
+      if (!traceCoveredAcIds) return [];
+      const id = doc.frontmatter?.id;
+      if (!id) return [];
+      const ownBase = baseId(id).toUpperCase();
+      const ranges = acSectionRanges(doc);
+      if (ranges.length === 0) return [];
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      let acIndex = 0;
+      for (const range of ranges) {
+        for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+          const line = lines[idx] ?? '';
+          if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
+          acIndex++;
+          const token = `${ownBase}.AC${acIndex}`;
+          if (traceCoveredAcIds.has(token)) continue;
+          const lineNo = idx + 1;
+          const foundLine = line;
+          countCapped(cap, out, () =>
+            diag(
+              'SA-STR-036',
+              `Пункт ${token} без покрытия тестами (нет ссылки ${token} в тест-контексте)`,
+              {
+                start: { line: lineNo, column: 1 },
+                end: { line: lineNo, column: foundLine.length + 1 },
+              },
+            ),
+          );
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-036', topRange());
       return out;
     },
   },

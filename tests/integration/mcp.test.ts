@@ -67,6 +67,8 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'sa_trace_requirements',
         'sa_trace_impact',
         'sa_trace_gaps',
+        'sa_draft_start',
+        'sa_draft_submit',
         'sa_init_template',
       ]),
     );
@@ -624,6 +626,48 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         files: { diagnostics: { ruleId: string }[] }[];
       };
       expect(second.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-006');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-36: sa_draft_start/submit — промпт, валидация цитат, файл не изменяется', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-draft-'));
+    try {
+      const docPath = join(root, 'a.md');
+      const source =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n';
+      writeFileSync(docPath, source, 'utf8');
+      const started = (await callTool(
+        'sa_draft_start',
+        { kind: 'tc-from-ac', path: 'a.md' },
+        root,
+      )) as {
+        prompt: string;
+        docHash: string;
+        deterministicDraft: { text: string; evidenceQuote: string }[];
+      };
+      expect(started.prompt).toContain('evidenceQuote');
+      expect(started.deterministicDraft).toHaveLength(1);
+      expect(started.deterministicDraft[0]?.evidenceQuote).toContain('Отвечает за 2 секунды');
+
+      const submitted = (await callTool(
+        'sa_draft_submit',
+        {
+          path: 'a.md',
+          docHash: started.docHash,
+          proposal: {
+            items: [
+              { text: 'Хороший кандидат', evidenceQuote: 'Как пользователь, я хочу действие' },
+              { text: 'Выдуманный', evidenceQuote: 'такого текста нет' },
+            ],
+          },
+        },
+        root,
+      )) as { proposals: unknown[]; dropped: string[]; applied: boolean };
+      expect(submitted.proposals).toHaveLength(1);
+      expect(submitted.applied).toBe(false);
+      expect(readFileSync(docPath, 'utf8')).toBe(source);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

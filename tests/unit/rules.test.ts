@@ -1593,6 +1593,43 @@ ${body}
   });
 });
 
+describe('F-30.5: SA-STR-036 AC без покрытия', () => {
+  const doc036 = `---
+id: US-970
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Отвечает за 2 секунды.
+- AC2: Показывает ошибку при пустом вводе.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run036 = (acIds?: string[]) =>
+    (
+      runStructural([{ path: 'a.md', source: doc036 }], structuredClone(DEFAULT_CONFIG), {
+        traceRequirementIds: ['US-970'],
+        traceCoveredAcIds: acIds,
+      }).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-036');
+
+  it('без trace-контура правило выключено; с AC1 покрыт только AC2 флагается', () => {
+    expect(run036(undefined)).toEqual([]);
+    expect(run036(['US-970.AC1'])).toHaveLength(1);
+    expect(run036(['US-970.AC1', 'US-970.AC2'])).toEqual([]);
+    expect(run036([])).toHaveLength(2);
+  });
+});
+
 describe('F-34.1: SA-STR-035 реестры', () => {
   const regDoc = (fmExtra: string, body = 'Текст записи.'): string => `---
 id: US-960

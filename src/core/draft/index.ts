@@ -102,7 +102,7 @@ export function validateDraftProposal(
   if (!Array.isArray(items)) {
     return { proposals: [], dropped: ['нет массива items'] };
   }
-  const haystack = ` ${normalizeForQuote(source)} `;
+  const haystack = normalizeForQuote(source);
   const proposals: DraftProposal[] = [];
   items.slice(0, MAX_ITEMS).forEach((item, idx) => {
     const label = `items[${idx}]`;
@@ -129,7 +129,7 @@ export function validateDraftProposal(
       dropped.push(`${label}: evidenceQuote длиннее ${MAX_QUOTE_CHARS} символов`);
       return;
     }
-    if (!haystack.includes(` ${normalizeForQuote(quote)} `)) {
+    if (!haystack.includes(normalizeForQuote(quote))) {
       dropped.push(`${label}: evidenceQuote не найден в источнике`);
       return;
     }

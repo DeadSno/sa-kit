@@ -110,6 +110,45 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_draft_start',
+    {
+      description:
+        'Шаг 1 черновиков хостом (F-36): промпт и JSON-схема для модели клиента; файлы не пишутся',
+      inputSchema: z.object({
+        kind: z
+          .enum(['ac-from-story', 'tc-from-ac', 'gap-questions', 'meeting-summary'])
+          .describe('Вид черновика'),
+        path: z.string().optional(),
+        content: z.string().optional(),
+      }),
+    },
+    async (args) => runTool('sa_draft_start', args, root),
+  );
+
+  server.registerTool(
+    'sa_draft_submit',
+    {
+      description:
+        'Шаг 2 черновиков хостом (F-36): валидация evidenceQuote по источнику; возвращает только проверенные кандидаты, файлы не пишутся',
+      inputSchema: z.object({
+        kind: z
+          .enum(['ac-from-story', 'tc-from-ac', 'gap-questions', 'meeting-summary'])
+          .optional(),
+        path: z.string().optional(),
+        content: z.string().optional(),
+        proposal: z
+          .unknown()
+          .describe('{"items":[{text, evidenceQuote}]} или массив пунктов от модели'),
+        docHash: z
+          .string()
+          .optional()
+          .describe('Хеш из sa_draft_start; при несовпадении submit отклоняется (TOCTOU)'),
+      }),
+    },
+    async (args) => runTool('sa_draft_submit', args, root),
+  );
+
+  server.registerTool(
     'sa_list_rules',
     {
       description: 'Список правил SA-STR-* и SA-SEM-*',

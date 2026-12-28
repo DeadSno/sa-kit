@@ -6,6 +6,7 @@ import {
   atomicWriteTextFileSync,
   BATCH_FINDINGS_JSON_SCHEMA,
   baseId,
+  buildDraftPrompt,
   buildRequirementGraph,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
@@ -13,8 +14,12 @@ import {
   computeTraceGaps,
   configToJsonSchema,
   createBaseline,
+  DRAFT_JSON_SCHEMA,
+  DRAFT_KINDS,
+  DRAFT_PROMPT_VERSION,
   diagnosticsFromFindings,
   docsOfInputs,
+  draftTcFromAc,
   FINDINGS_JSON_SCHEMA,
   fetchJsonGuarded,
   formatJira,
@@ -35,6 +40,7 @@ import {
   TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
+  validateDraftProposal,
   validateFindings,
   workspaceFor,
 } from '../core/index.js';
@@ -288,6 +294,43 @@ export async function callTool(
         report,
         semantic: { accepted: validated.findings.length, dropped: validated.dropped },
         requirementId: parsed.frontmatter?.id ?? null,
+      };
+    }
+    case 'sa_draft_start': {
+      // F-36.1: промпт черновика для хост-модели; ядро ничего не пишет.
+      const kind = typeof args.kind === 'string' ? args.kind : '';
+      if (!(DRAFT_KINDS as readonly string[]).includes(kind)) {
+        throw new Error(
+          `sa_draft_start: неизвестный kind "${kind}", ожидается ${DRAFT_KINDS.join(', ')}`,
+        );
+      }
+      const doc = resolveDoc(root, args);
+      const parsed = parseDocument(doc.path, doc.source);
+      return {
+        kind,
+        docHash: createHash('sha256').update(doc.source).digest('hex'),
+        promptVersion: DRAFT_PROMPT_VERSION,
+        prompt: buildDraftPrompt(kind as (typeof DRAFT_KINDS)[number], {
+          source: doc.source,
+          path: doc.path,
+        }),
+        outputSchema: DRAFT_JSON_SCHEMA,
+        ...(kind === 'tc-from-ac' ? { deterministicDraft: draftTcFromAc(parsed) } : {}),
+        privacyNote:
+          'sa-kit не отправляет документ в сеть в этом режиме; решает модель вашего MCP-клиента.',
+      };
+    }
+    case 'sa_draft_submit': {
+      // F-36.2: валидация кандидатов модели по источнику; applied всегда false — запись только вручную человеком.
+      const doc = resolveDoc(root, args);
+      assertDocHash(doc.source, args.docHash, doc.path);
+      const rawProposal = Array.isArray(args.proposal) ? { items: args.proposal } : args.proposal;
+      const validated = validateDraftProposal(rawProposal, doc.source);
+      return {
+        proposals: validated.proposals,
+        dropped: validated.dropped,
+        applied: false,
+        docHash: createHash('sha256').update(doc.source).digest('hex'),
       };
     }
     case 'sa_semantic_start_batch': {

@@ -25,6 +25,8 @@ export interface IncrementalState {
    * `null` — trace был выключен; `undefined` — неизвестно (старый state или первый прогон).
    */
   traceIds?: string[] | null;
+  /** F-30.5: покрытые AC-токены предыдущего прогона (для SA-STR-036). */
+  traceAcIds?: string[] | null;
   /** P2-68: наборы слов дедупликации предыдущего прогона (путь → слова). */
   dedupWords?: [string, string[]][];
 }
@@ -66,6 +68,8 @@ function hash(source: string): string {
 export interface RunIncrementalOptions {
   /** Покрытые тестами ID из tracer (для SA-STR-024 на частичном пересчёте, P1-40.2). */
   traceRequirementIds?: Iterable<string>;
+  /** F-30.5: покрытые AC-токены (`US-001.AC1`) для SA-STR-036. */
+  traceCoveredAcIds?: Iterable<string>;
   /** Корень воркспейса для SA-STR-011 (P2-68: LSP не должен зависеть от cwd процесса). */
   rootDir?: string;
 }
@@ -102,13 +106,18 @@ export function runIncremental(
   const newTraceIds = opts.traceRequirementIds
     ? [...new Set([...opts.traceRequirementIds].map((id) => baseId(id)))].sort()
     : null;
+  const newTraceAcIds = opts.traceCoveredAcIds
+    ? [...new Set([...opts.traceCoveredAcIds].map((id) => id.toUpperCase()))].sort()
+    : null;
   const prevTraceIds = state.traceIds;
   const traceUnknown = prevTraceIds === undefined;
   // Включение/выключение trace при пустом diff всё равно меняет SA-STR-024 у всех документов с AC.
   const traceModeToggled = !traceUnknown && (prevTraceIds === null) !== (newTraceIds === null);
   const traceChanged =
     previous !== undefined &&
-    (traceUnknown || JSON.stringify(prevTraceIds) !== JSON.stringify(newTraceIds));
+    (traceUnknown ||
+      JSON.stringify(prevTraceIds) !== JSON.stringify(newTraceIds) ||
+      JSON.stringify(state.traceAcIds ?? null) !== JSON.stringify(newTraceAcIds));
   const traceDiffIds = new Set<string>();
   if (traceChanged && !traceUnknown) {
     const oldSet = new Set(prevTraceIds ?? []);
@@ -117,6 +126,7 @@ export function runIncremental(
     for (const id of newSet) if (!oldSet.has(id)) traceDiffIds.add(id);
   }
   state.traceIds = newTraceIds;
+  state.traceAcIds = newTraceAcIds;
   if (!previous || (changedFiles.length === 0 && !traceChanged)) {
     const docs = docsOfInputs(files, config);
     state.dedupWords = docs.map((d) => [d.path, [...dedupWordsOf(d)]]);
@@ -128,6 +138,7 @@ export function runIncremental(
         previous ??
         runStructural(files, config, {
           traceRequirementIds: opts.traceRequirementIds,
+          traceCoveredAcIds: opts.traceCoveredAcIds,
           rootDir: opts.rootDir,
         }),
     };
@@ -249,7 +260,8 @@ export function runIncremental(
         return true;
       }
       const prevFile = prevFiles.get(doc.path);
-      if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-024')) return true;
+      if (prevFile?.diagnostics.some((d) => d.ruleId === 'SA-STR-024' || d.ruleId === 'SA-STR-036'))
+        return true;
     }
     // P1-48.2: локальная markdown-ссылка на изменённый/добавленный/удалённый файл —
     // SA-STR-011 у ссылающегося документа мог появиться или исчезнуть.
@@ -281,6 +293,7 @@ export function runIncremental(
     indexOverride: workspaceIndex,
     // P1-40.2: без этого частичный пересчёт терял SA-STR-024 после правки файла.
     traceRequirementIds: opts.traceRequirementIds,
+    traceCoveredAcIds: opts.traceCoveredAcIds,
     rootDir: opts.rootDir,
   });
   // P2-66.2: поиск по Map вместо линейного find на каждый документ (не O(N²)).

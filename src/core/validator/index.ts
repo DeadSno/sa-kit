@@ -171,6 +171,8 @@ export interface RunStructuralOptions {
   traceRequirementIds?: Iterable<string>;
   /** Предпостроенный индекс воркспейса (частичный пересчёт инкремента, P2-20.3). */
   indexOverride?: WorkspaceIndex;
+  /** F-30.5: покрытые AC-токены (`US-001.AC1`) для SA-STR-036. */
+  traceCoveredAcIds?: Iterable<string>;
 }
 
 export function runStructural(
@@ -186,9 +188,19 @@ export function runStructural(
   const traceCoveredIds = opts.traceRequirementIds
     ? new Set([...opts.traceRequirementIds].map((i) => i.split('.')[0] ?? i))
     : undefined;
+  const traceCoveredAcIds = opts.traceCoveredAcIds
+    ? new Set([...opts.traceCoveredAcIds].map((i) => i.toUpperCase()))
+    : undefined;
   const fileReports: FileReport[] = docs.map((doc) => {
     const diagnostics = sortDiagnostics(
-      runStructuralRules({ doc, config, index, rootDir: opts.rootDir, traceCoveredIds }),
+      runStructuralRules({
+        doc,
+        config,
+        index,
+        rootDir: opts.rootDir,
+        traceCoveredIds,
+        traceCoveredAcIds,
+      }),
     );
     return {
       path: doc.path,

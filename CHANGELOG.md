@@ -261,6 +261,13 @@
 
 Проверено: typecheck/lint/build, unit/integration suite, corpus-eval gate 100% (production TP=301), физические cli/lsp/mcp-http/rootdir PASS, temp-прогоны CLI trace/MCP SDK по новым поверхностям.
 
+### Проход 2026-12-28 (34): F-36 MCP, SA-STR-036 (AC-покрытие)
+
+- **F-36.1/F-36.2 (MCP)**: `sa_draft_start` (промпт хост-модели с разделителями + JSON-схема + детерминированный Gherkin-черновик для tc-from-ac) и `sa_draft_submit` (docHash TOCTOU, валидация evidenceQuote, `applied: false` всегда — запись только человеком вручную).
+- **F-30.5 (SA-STR-036)**: новое правило «пункт AC без покрытия тестами» при заданном trace-контуре; AC-токены (`US-001.AC1`) проброшены трейсер → CLI `--with-trace` → validator/incremental (traceAcIds в state); диапазон правил расширен до `SA-STR-001…036` (README/ru+en, ARCHITECTURE, сайт, Spec Kit lint).
+
+Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/mcp-http/rootdir PASS, SDK-проба draft-инструментов и CLI `--with-trace` с AC1-покрытием (флагается только AC2).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

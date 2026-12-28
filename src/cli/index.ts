@@ -427,6 +427,7 @@ program
         cliErr(`sa-kit: --fix изменил файлов: ${changed}`);
       }
       let traceRequirementIds: string[] | undefined;
+      let traceCoveredAcIds: string[] | undefined;
       if (opts.withTrace) {
         const parsedInputs = inputs.map((i) => parseDocument(i.path, i.source));
         const traceIds = [...buildWorkspaceIndex(parsedInputs).keys()];
@@ -438,6 +439,10 @@ program
         traceRequirementIds = traceReport.requirements
           .filter((r) => r.refs.length > 0)
           .map((r) => r.id);
+        // F-30.5: AC-покрытие по refs с .ACn-тегами для SA-STR-036.
+        traceCoveredAcIds = traceReport.requirements.flatMap((r) =>
+          r.refs.filter((x) => x.ac).map((x) => `${r.id}.${x.ac}`),
+        );
       }
       const statePath = opts.incrementalState as string | undefined;
       const configFingerprint = createHash('sha256').update(JSON.stringify(config)).digest('hex');
@@ -454,6 +459,7 @@ program
               configHash?: string;
               report?: ReturnType<typeof runStructural>;
               traceIds?: string[] | null;
+              traceAcIds?: string[] | null;
               dedupWords?: [string, string[]][];
             };
             if (saved.configHash && saved.configHash !== configFingerprint) {
@@ -465,6 +471,7 @@ program
               state = {
                 hashes: new Map(saved.hashes ?? []),
                 traceIds: saved.traceIds === undefined ? undefined : saved.traceIds,
+                traceAcIds: saved.traceAcIds === undefined ? undefined : saved.traceAcIds,
                 dedupWords: saved.dedupWords,
               };
               if (saved.report && Array.isArray(saved.report.files)) {
@@ -486,13 +493,14 @@ program
         // пересчитываются только изменённые/затронутые файлы с полным индексом.
         const inc = runIncremental(inputs, config, state, previousReport, {
           traceRequirementIds,
+          traceCoveredAcIds,
         });
         report = inc.report;
         cliErr(
           `sa-kit: incremental changed=${inc.changedFiles.length} affected=${inc.affectedFiles.length} unchanged=${inc.unchangedFiles.length}`,
         );
       } else {
-        report = runStructural(inputs, config, { traceRequirementIds });
+        report = runStructural(inputs, config, { traceRequirementIds, traceCoveredAcIds });
         if (stateFile) {
           // Первый прогон: заполняем hashes без повторного полного пересчёта.
           state.hashes = new Map(
@@ -501,6 +509,9 @@ program
           // P1-48.1: первый прогон фиксирует trace-контекст в state (runIncremental не вызывался).
           state.traceIds = traceRequirementIds
             ? [...new Set(traceRequirementIds.map((id) => baseId(id)))].sort()
+            : null;
+          state.traceAcIds = traceCoveredAcIds
+            ? [...new Set(traceCoveredAcIds.map((id) => id.toUpperCase()))].sort()
             : null;
           cliErr(`sa-kit: incremental changed=${inputs.length} affected=0 unchanged=0`);
         }
@@ -657,7 +668,7 @@ program
               ? { path: i.path, source: readFileSync(resolve(cwd, i.path), 'utf8') }
               : i,
           );
-          report = runStructural(inputs, config, { traceRequirementIds });
+          report = runStructural(inputs, config, { traceRequirementIds, traceCoveredAcIds });
           for (const [realPath, findings] of semanticFindingsByPath) {
             // P2-44: пересчитываем семантические диагностики по актуальному тексту;
             // если после --fix-semantic цитата исчезла — помечаем диагностику
@@ -814,7 +825,7 @@ program
               path: i.path,
               source: workSource.get(i.path) ?? i.source,
             }));
-            report = runStructural(inputs, config, { traceRequirementIds });
+            report = runStructural(inputs, config, { traceRequirementIds, traceCoveredAcIds });
             for (const [path, diags] of semanticByPath) {
               report = mergeDiagnostics(report, path, diags, config);
             }
@@ -864,6 +875,7 @@ program
                 configHash: configFingerprint,
                 report: stateReportSnapshot,
                 traceIds: state.traceIds ?? null,
+                traceAcIds: state.traceAcIds ?? null,
                 dedupWords: state.dedupWords ?? [],
               },
               null,
