@@ -95,6 +95,11 @@ MCP prompt `analyst-interview` (path/content) возвращает детерм�
 требования: по диагностикам (`SA-STR-*`), по непокрытым AC (`[TRACE] ID.ACn`) и по реестровым
 реквизитам (`[REGISTRY]` owner/due для `registry: question|risk|assumption`); ничего не пишет.
 
+CLI-режим (F-36.3): `sa-kit interview [paths...] --format text|json [--fail-on-questions]` —
+те же детерминированные вопросы по всем документам (диагностики, непокрытые AC по trace-контуру,
+реестры) без текста источника/секретов; `--fail-on-questions` возвращает exit 1, если вопросы
+есть (гейт готовности к интервью). Ответы по-прежнему фиксируются только человеком.
+
 ## GitHub Action
 
 Готовый composite-action лежит в каталоге `action/` этого репозитория:

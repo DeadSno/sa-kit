@@ -8,8 +8,8 @@ import {
   BATCH_FINDINGS_JSON_SCHEMA,
   baseId,
   buildAcMatrix,
+  buildDocumentInterviewQuestions,
   buildDraftPrompt,
-  buildInterviewQuestions,
   buildRequirementGraph,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
@@ -1024,55 +1024,29 @@ export async function getInterviewMessages(args: Record<string, unknown>, root: 
   const fileReport = structural.files.find(
     (f) => f.path === normalizeWorkspacePath(doc.path) || f.path === doc.path,
   );
-  const questions = buildInterviewQuestions(fileReport?.diagnostics ?? []);
-  const extra: string[] = [];
   const parsed = parseDocument(doc.path, doc.source);
   const fm = parsed.frontmatter;
   // Вопросы по покрытию AC: непокрытые тестами пункты (по trace-контуру root).
   const reqId = fm?.id ? baseId(String(fm.id)) : undefined;
-  if (reqId) {
-    const ranges = acSectionRanges(parsed);
-    if (ranges.length > 0) {
-      const trace = await traceRequirements({
-        rootDir: root,
-        requirementIds: [reqId],
-        exclude: config.exclude,
-      });
-      const covered = new Set(
-        (trace.requirements[0]?.refs ?? [])
-          .filter((r) => r.ac && r.status !== 'skipped')
-          .map((r) => r.ac),
-      );
-      const lines = doc.source.split('\n');
-      let acIndex = 0;
-      for (const range of ranges) {
-        for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
-          if (!/^\s*([-*]|(\d+)\.)\s+/.test(lines[idx] ?? '')) continue;
-          acIndex++;
-          if (!covered.has(`AC${acIndex}`)) {
-            extra.push(
-              `[TRACE] ${reqId}.AC${acIndex} не покрыт тестом: какой тест подтверждает этот критерий?`,
-            );
-          }
-        }
-      }
-    }
+  let coveredAc: Set<string> | undefined;
+  if (reqId && acSectionRanges(parsed).length > 0) {
+    const trace = await traceRequirements({
+      rootDir: root,
+      requirementIds: [reqId],
+      exclude: config.exclude,
+    });
+    coveredAc = new Set(
+      (trace.requirements[0]?.refs ?? [])
+        .filter((r) => r.ac && r.status !== 'skipped')
+        .map((r) => r.ac as string),
+    );
   }
-  // Вопросы по реестровым записям (открытые вопросы/риски/допущения).
-  const registry = typeof fm?.registry === 'string' ? fm.registry.toLowerCase() : undefined;
-  if (registry === 'question' || registry === 'risk' || registry === 'assumption') {
-    const owner = fm?.owner;
-    if (!(typeof owner === 'string' && owner.trim())) {
-      extra.push(`[REGISTRY] Кто владелец записи (${registry}) — заполните поле owner?`);
-    }
-    if (typeof fm?.due !== 'string' || !fm.due.trim()) {
-      extra.push('[REGISTRY] Какой срок пересмотра/ответа (поле due в формате ГГГГ-ММ-ДД)?');
-    }
-  }
-  const lines = [
-    ...questions.map((q, i) => `${i + 1}. [${q.ruleId}, строка ${q.line}] ${q.question}`),
-    ...extra.map((q, i) => `${questions.length + i + 1}. ${q}`),
-  ];
+  const questions = buildDocumentInterviewQuestions(
+    parsed,
+    fileReport?.diagnostics ?? [],
+    coveredAc ? { coveredAc } : {},
+  );
+  const lines = questions.map((q, i) => `${i + 1}. ${q.text}`);
   const text = [
     'Ты — интервьюер аналитика требований. Задай перечисленные вопросы владельцу требования, не выдумывай факты.',
     'Ответы и решения фиксируются только после явного подтверждения человеком; сам ты файлы не меняешь и статусы не ставишь.',

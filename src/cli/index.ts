@@ -9,6 +9,7 @@ import {
   ARTIFACT_TEMPLATE_DOCS,
   ARTIFACT_TEMPLATE_FILES,
   ARTIFACT_TEMPLATES,
+  acSectionRanges,
   appendDraftProposals,
   applyBaseline,
   applyDomainProfile,
@@ -22,6 +23,7 @@ import {
   atomicWriteTextFileSync,
   baseId,
   buildAcMatrix,
+  buildDocumentInterviewQuestions,
   buildFixPrompt,
   buildNfrGapReport,
   buildRequirementGraph,
@@ -1520,6 +1522,94 @@ program
       const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
       const report = buildNfrGapReport(docs);
       cliLog(format === 'json' ? JSON.stringify(report, null, 2) : formatNfrReport(report));
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('interview')
+  .description('Вопросы интервьюера аналитика по диагностикам, покрытию AC и реестрам (text|json)')
+  .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--format <format>', 'text|json', 'text')
+  .option('--fail-on-questions', 'exit 1, если есть вопросы (гейт готовности к интервью)')
+  .action(async (paths: string[], opts) => {
+    try {
+      const format = opts.format as string;
+      if (format !== 'text' && format !== 'json') {
+        fail(`Неизвестный формат "${format}": ожидается text|json`);
+        return;
+      }
+      const cwd = process.cwd();
+      const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+      const files = collectFiles(paths, config, cwd, { warnUnmatched: true });
+      if (files.length === 0) {
+        fail(
+          'Не найдено файлов требований: укажите пути или настройте "include" в sa-kit.config.json',
+        );
+        return;
+      }
+      const inputs = readInputs(files, cwd);
+      if (inputs.length === 0) {
+        fail(
+          `Все файлы (${files.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего интервьюировать`,
+        );
+        return;
+      }
+      const docs = docsOfInputs(inputs, config);
+      const report = runStructural(inputs, config);
+      // Trace-контур: непокрытые AC по покрытым тестами ссылкам с .ACn-тегами.
+      const coveredAcByReq = new Map<string, Set<string>>();
+      const acDocs = docs.filter((d) => d.frontmatter?.id && acSectionRanges(d).length > 0);
+      if (acDocs.length > 0) {
+        const reqIds = [...new Set(acDocs.map((d) => baseId(String(d.frontmatter?.id))))];
+        const traceReport = await traceRequirements({
+          rootDir: cwd,
+          requirementIds: reqIds,
+          exclude: config.exclude,
+        });
+        for (const r of traceReport.requirements) {
+          coveredAcByReq.set(
+            baseId(r.id).toUpperCase(),
+            new Set(
+              r.refs.filter((x) => x.ac && x.status !== 'skipped').map((x) => x.ac as string),
+            ),
+          );
+        }
+      }
+      const documents = docs.map((doc) => {
+        const fileReport = report.files.find((f) => f.path === doc.path);
+        const reqId = doc.frontmatter?.id
+          ? baseId(String(doc.frontmatter.id)).toUpperCase()
+          : undefined;
+        const hasAc = acSectionRanges(doc).length > 0;
+        const questions = buildDocumentInterviewQuestions(doc, fileReport?.diagnostics ?? [], {
+          ...(hasAc && reqId ? { coveredAc: coveredAcByReq.get(reqId) ?? new Set<string>() } : {}),
+        });
+        return {
+          ...(doc.frontmatter?.id ? { id: String(doc.frontmatter.id) } : {}),
+          path: doc.path,
+          questions,
+        };
+      });
+      const total = documents.reduce((n, d) => n + d.questions.length, 0);
+      if (format === 'json') {
+        cliLog(JSON.stringify({ total, documents }, null, 2));
+      } else {
+        const lines: string[] = [];
+        for (const d of documents) {
+          lines.push(`${d.id ?? '—'} (${d.path}):`);
+          if (d.questions.length === 0) {
+            lines.push('  вопросов нет: структурных пробелов не обнаружено');
+          } else {
+            for (const [i, q] of d.questions.entries()) lines.push(`  ${i + 1}. ${q.text}`);
+          }
+        }
+        lines.push('', `Всего вопросов: ${total}`);
+        cliLog(lines.join('\n'));
+      }
+      if (opts.failOnQuestions === true && total > 0) process.exitCode = 1;
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

@@ -1,5 +1,6 @@
 import { extractAcceptanceItems } from '../generate/index.js';
-import { parseDocument } from '../parser/index.js';
+import { baseId } from '../ids/index.js';
+import { acSectionRanges, parseDocument } from '../parser/index.js';
 import { delimiters, escapeDelimiters } from '../semantic/prompts.js';
 import type { ParsedDocument } from '../types/index.js';
 
@@ -192,6 +193,83 @@ export function buildInterviewQuestions(
     seen.add(key);
     out.push({ ruleId: d.ruleId, line: d.range.start.line, question: template });
     if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export interface InterviewQuestion {
+  kind: 'diagnostic' | 'trace' | 'registry';
+  ruleId?: string;
+  line?: number;
+  question: string;
+  /** Готовая строка для промпта/CLI: `[SA-STR-006, строка 9] …`, `[TRACE] …`, `[REGISTRY] …`. */
+  text: string;
+}
+
+/**
+ * F-36.3: детерминированные вопросы интервьюера аналитика по документу —
+ * диагностики (статические шаблоны без текста документа), непокрытые AC
+ * (`coveredAc` — покрытые ACn из trace-контура; undefined отключает trace-вопросы)
+ * и реестровые реквизиты (owner/due). Никакие секреты/текст источника не попадают
+ * в вопросы — только ID, номера строк и фиксированные формулировки.
+ */
+export function buildDocumentInterviewQuestions(
+  doc: ParsedDocument,
+  diagnostics: {
+    ruleId: string;
+    message: string;
+    severity: string;
+    range: { start: { line: number } };
+  }[],
+  opts: { coveredAc?: ReadonlySet<string> } = {},
+): InterviewQuestion[] {
+  const out: InterviewQuestion[] = [];
+  for (const q of buildInterviewQuestions(diagnostics)) {
+    out.push({
+      kind: 'diagnostic',
+      ruleId: q.ruleId,
+      line: q.line,
+      question: q.question,
+      text: `[${q.ruleId}, строка ${q.line}] ${q.question}`,
+    });
+  }
+  const fm = doc.frontmatter;
+  const reqId = fm?.id ? baseId(String(fm.id)) : undefined;
+  if (reqId && opts.coveredAc) {
+    const lines = doc.source.split('\n');
+    let acIndex = 0;
+    for (const range of acSectionRanges(doc)) {
+      for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+        if (!/^\s*([-*]|(\d+)\.)\s+/.test(lines[idx] ?? '')) continue;
+        acIndex++;
+        const ac = `AC${acIndex}`;
+        if (opts.coveredAc.has(ac)) continue;
+        out.push({
+          kind: 'trace',
+          line: idx + 1,
+          question: `Какой тест подтверждает ${reqId}.${ac}?`,
+          text: `[TRACE] ${reqId}.${ac} не покрыт тестом: какой тест подтверждает этот критерий?`,
+        });
+      }
+    }
+  }
+  const registry = typeof fm?.registry === 'string' ? fm.registry.toLowerCase() : undefined;
+  if (registry === 'question' || registry === 'risk' || registry === 'assumption') {
+    const owner = fm?.owner;
+    if (!(typeof owner === 'string' && owner.trim())) {
+      out.push({
+        kind: 'registry',
+        question: `Кто владелец записи (${registry})?`,
+        text: `[REGISTRY] Кто владелец записи (${registry}) — заполните поле owner?`,
+      });
+    }
+    if (typeof fm?.due !== 'string' || !fm.due.trim()) {
+      out.push({
+        kind: 'registry',
+        question: 'Какой срок пересмотра/ответа?',
+        text: '[REGISTRY] Какой срок пересмотра/ответа (поле due в формате ГГГГ-ММ-ДД)?',
+      });
+    }
   }
   return out;
 }

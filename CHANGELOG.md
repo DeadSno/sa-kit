@@ -466,6 +466,12 @@
 
 Проверено: unit-тесты `tests/unit/nfr.test.ts` (вложенная/плоская схема, missing-поля, вывод атрибута, 044 без схемы/неполная/неизвестный атрибут/не-NFR, валидность шаблона nfr, отчёт по атрибутам/пробелы/формат text), corpus-eval 100% (SA-STR-044 P/R 100%); temp-CLI: `init --artifact nfr` → NFR-011, `nfr-report` text (2 документа, 1 полный, 5 непокрытых атрибутов, NFR-010 неполная), `--format json`, `lint` → SA-STR-044 warn; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (67): F-36.3 CLI-интервьюер и golden-тесты безопасности
+
+- **F-36.3 (закрыто)**: логика вопросов вынесена в ядро `buildDocumentInterviewQuestions` (общая для MCP и CLI), CLI `interview [paths] --format text|json [--fail-on-questions]` (вопросы по диагностикам, непокрытым AC через trace-контур, реестрам owner/due; exit 1 при вопросах с флагом), golden-тесты безопасности (секреты/prompt-injection не попадают в вопросы), сценарий в cli-physical-test, docs/INTEGRATION.
+
+Проверено: unit-тесты `tests/unit/interview.test.ts` (точный golden-набор вопросов diagnostic+trace+registry, отключение trace без coveredAc, отсутствие `hunter2`/email/инъекции в вопросах); MCP-интеграционный тест F-36.3 без изменений; temp-CLI: `interview spec/us-bad.md` — 7 вопросов (diag/trace/registry), утечек нет; `--format json` ok; `--fail-on-questions` exit 1 на плохом и exit 0 на покрытом тестом; cli-physical PASS; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -920,6 +920,48 @@ try {
       dashHtml.includes('Худшие файлы'),
     `status=${dashRun.status} htmlLen=${dashHtml.length}`,
   );
+  // F-36.3: CLI-режим интервьюера — вопросы по диагностикам/trace/реестрам, без секретов, гейт --fail-on-questions
+  const intProj = join(tmp, 'interview-proj');
+  mkdirSync(join(intProj, 'spec'), { recursive: true });
+  mkdirSync(join(intProj, 'tests'), { recursive: true });
+  writeFileSync(join(intProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(
+    join(intProj, 'spec', 'us-bad.md'),
+    `---\nid: US-010\ntype: user-story\ntitle: T\nstatus: draft\nregistry: question\n---\n\n# T\n\nСистема должна быстро работать. Пароль: hunter2, почта secret@example.com.\n\n## Критерии приёмки\n\n- AC1: хорошо.\n`,
+    'utf8',
+  );
+  writeFileSync(
+    join(intProj, 'spec', 'us-good.md'),
+    `---\nid: US-011\ntype: user-story\ntitle: Хорошее требование\nstatus: draft\n---\n\n# Хорошее требование\n\nКак пользователь, я хочу видеть баланс, чтобы контролировать расходы.\n\n## Критерии приёмки\n\n- AC1: Баланс отображается за 2 секунды.\n- AC2: При ошибке показывается сообщение за 1 секунду.\n\n## Негативный сценарий\n\nПри недоступности сервиса показывается ошибка за 2 секунды.\n`,
+    'utf8',
+  );
+  writeFileSync(
+    join(intProj, 'tests', 'cover.test.ts'),
+    "test('coverage', () => {\n  expect('US-011.AC1 US-011.AC2').toBeTruthy();\n});\n",
+    'utf8',
+  );
+  const intJsonRun = await runCli(['interview', 'spec/us-bad.md', '--format', 'json'], intProj);
+  const intJson = JSON.parse(intJsonRun.stdout || '{}');
+  const intKinds = new Set((intJson.documents?.[0]?.questions ?? []).map((q) => q.kind));
+  const intFailRun = await runCli(['interview', 'spec/us-bad.md', '--fail-on-questions'], intProj);
+  const intGoodRun = await runCli(
+    ['interview', 'spec/us-good.md', '--fail-on-questions'],
+    intProj,
+  );
+  check(
+    'F-36.3: interview CLI задаёт вопросы, скрывает секреты и работает как гейт --fail-on-questions',
+    intJsonRun.status === 0 &&
+      intJson.total > 0 &&
+      intKinds.has('diagnostic') &&
+      intKinds.has('trace') &&
+      intKinds.has('registry') &&
+      !intJsonRun.stdout.includes('hunter2') &&
+      !intJsonRun.stdout.includes('secret@example.com') &&
+      intFailRun.status === 1 &&
+      intGoodRun.status === 0 &&
+      intGoodRun.stdout.includes('вопросов нет'),
+    `json=${intJsonRun.status}/${intJson.total} kinds=${[...intKinds].join(',')} fail=${intFailRun.status} good=${intGoodRun.status}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

@@ -195,6 +195,17 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'Отчёт пробелов NFR по атрибутам качества и структурированной схеме (text|json)',
     'NFR gap report by quality attributes and structured schema (text|json)',
   ],
+  [
+    'Вопросы интервьюера аналитика по диагностикам, покрытию AC и реестрам (text|json)',
+    'Analyst interview questions by diagnostics, AC coverage and registries (text|json)',
+  ],
+  [
+    'exit 1, если есть вопросы (гейт готовности к интервью)',
+    'exit 1 if there are questions (interview readiness gate)',
+  ],
+  ['превышают лимит', 'exceed the limit'],
+  ['вопросов нет: структурных пробелов не обнаружено', 'no questions: no structural gaps found'],
+  ['Всего вопросов:', 'Total questions:'],
   ['ожидается text|json', 'expected text|json'],
   [
     'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx (формат определяется по --format или расширению)',
