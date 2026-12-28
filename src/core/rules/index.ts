@@ -1909,6 +1909,74 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.2: детерминированное кросс-документное противоречие «должен / не должен»
+    // для одинакового нормализованного предиката в разных документах воркспейса.
+    id: 'SA-STR-039',
+    title: 'Противоречие между документами: «должен» и «не должен» об одном предикате',
+    defaultSeverity: 'warn',
+    check: ({ doc, index, config }) => {
+      const cap = diagCap(config);
+      const out: Diagnostic[] = [];
+      const normalize = (s: string): string =>
+        s
+          .toLowerCase()
+          .replaceAll('ё', 'е')
+          .replace(/[.,;:!?…]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const NEG_RE =
+        /(?<![A-Za-zА-Яа-яЁё])(не\s+(?:должен|должна|должно|должны|обязан|обязана)|shall\s+not|must\s+not|should\s+not|shalln'?t|shouldn'?t|mustn'?t)(?![A-Za-zА-Яа-яЁё])/i;
+      const POS_RE =
+        /(?<![A-Za-zА-Яа-яЁё])(должен|должна|должно|должны|обязан|обязана|обязаны|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
+      const extract = (d: ParsedDocument): { predicate: string; polarity: 'pos' | 'neg' }[] => {
+        const items: { predicate: string; polarity: 'pos' | 'neg' }[] = [];
+        for (const segment of d.segments) {
+          const section = sectionHeadingAt(d, segment.range.start.line);
+          if (section && !isNormativeSection(section.text)) continue;
+          for (const raw of segment.text.split(/[.!?…\n]+/)) {
+            const sentence = raw.trim();
+            if (!sentence) continue;
+            const neg = NEG_RE.exec(sentence);
+            if (neg) {
+              const predicate = normalize(sentence.replace(NEG_RE, ' '));
+              if (predicate.length >= 12) items.push({ predicate, polarity: 'neg' });
+              continue;
+            }
+            if (POS_RE.test(sentence)) {
+              const predicate = normalize(sentence.replace(POS_RE, ' '));
+              if (predicate.length >= 12) items.push({ predicate, polarity: 'pos' });
+            }
+          }
+        }
+        return items;
+      };
+      const own = extract(doc);
+      if (own.length === 0) return [];
+      const ownMap = new Map(own.map((x) => [x.predicate, x.polarity] as const));
+      const seen = new Set<ParsedDocument>([doc]);
+      for (const docs of index.values()) {
+        for (const other of docs) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          const otherItems = extract(other);
+          for (const item of otherItems) {
+            const ownPolarity = ownMap.get(item.predicate);
+            if (ownPolarity === undefined || ownPolarity === item.polarity) continue;
+            countCapped(cap, out, () =>
+              diag(
+                'SA-STR-039',
+                `Противоречие с документом ${other.path}: «${item.predicate}» ${ownPolarity === 'pos' ? 'должен' : 'не должен'} / ${item.polarity === 'pos' ? 'должен' : 'не должен'}`,
+                topRange(),
+              ),
+            );
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-039', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

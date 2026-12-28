@@ -1630,6 +1630,67 @@ status: draft
   });
 });
 
+describe('F-33.2: SA-STR-039 кросс-документные противоречия', () => {
+  const doc = (id: string, body: string): string => `---
+id: ${id}
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run039 = (docs: { path: string; source: string }[]) =>
+    runStructural(docs, structuredClone(DEFAULT_CONFIG)).files.map((f) => ({
+      path: f.path,
+      ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-039').map((d) => d.message),
+    }));
+
+  it('«должен» и «не должен» об одном предикате в разных документах — warn; одинаковые полярности — чисто', () => {
+    const conflict = run039([
+      {
+        path: 'a.md',
+        source: doc('FR-01', 'Система должна сохранять журнал входов в базу данных.'),
+      },
+      {
+        path: 'b.md',
+        source: doc('FR-02', 'Система не должна сохранять журнал входов в базу данных.'),
+      },
+    ]);
+    expect(conflict[0]?.ids.join(' ')).toContain('b.md');
+    expect(conflict[1]?.ids.join(' ')).toContain('a.md');
+
+    const same = run039([
+      {
+        path: 'a.md',
+        source: doc('FR-01', 'Система должна сохранять журнал входов в базу данных.'),
+      },
+      {
+        path: 'b.md',
+        source: doc('FR-02', 'Система должна сохранять журнал входов в базу данных.'),
+      },
+    ]);
+    expect(same.every((r) => r.ids.length === 0)).toBe(true);
+
+    const unrelated = run039([
+      {
+        path: 'a.md',
+        source: doc('FR-01', 'Система должна сохранять журнал входов в базу данных.'),
+      },
+      { path: 'b.md', source: doc('FR-02', 'The system must not send emails without consent.') },
+    ]);
+    expect(unrelated.every((r) => r.ids.length === 0)).toBe(true);
+  });
+});
+
 describe('F-34.3: SA-STR-038 термин глоссария', () => {
   const termDoc = (term: string, body: string): string => `---
 id: US-990
