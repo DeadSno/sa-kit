@@ -461,3 +461,5 @@
 {"id":"S408","text":"Диаграмма графа:\n\n```dot\ndigraph G {\n  A -> B;\n}\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-040): negative-dot-ok"}
 {"id":"S409","text":"Сценарий:\nScenario: Вход\n  Given пользователь на странице\n  When нажимает кнопку\n","section":"Формулировка","expect":"SA-STR-041","source":"synthetic F-33.3 (SA-STR-041): positive-gherkin-no-then"}
 {"id":"S410","text":"Scenario: Вход\n  Given пользователь на странице\n  When нажимает кнопку\n  Then открывается главная\n","section":"Формулировка","expect":null,"source":"synthetic F-33.3 (SA-STR-041): negative-gherkin-ok"}
+{"id":"S411","text":"Система обрабатывает заказ пользователя.","section":"Формулировка","expect":"SA-STR-042","source":"synthetic F-30.2 (SA-STR-042): positive-uc-no-alternative","type":"use-case","idOverride":"UC-900"}
+{"id":"S412","text":"Альтернативный поток: при ошибке ввода система показывает сообщение.","section":"Формулировка","expect":null,"source":"synthetic F-30.2 (SA-STR-042): negative-uc-alternative","type":"use-case","idOverride":"UC-900"}

@@ -2115,6 +2115,34 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-30.2/F-33.3: use-case без альтернативного потока/исключений (UC должен описывать
+    // не только основной сценарий; SA-STR-009 проверяет негатив в целом по документу).
+    id: 'SA-STR-042',
+    title: 'Use-case без альтернативного потока или исключений',
+    defaultSeverity: 'warn',
+    check: ({ doc }) => {
+      const type = doc.frontmatter?.type;
+      const id = doc.frontmatter?.id;
+      const isUseCase = type === 'use-case' || /^UC-/.test(id ?? '');
+      if (!isUseCase) return [];
+      const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
+      if (
+        /(альтернатив|alternative|исключен|исключительн|exception|отклон|rejected|отмен|cancel)/i.test(
+          haystack,
+        )
+      ) {
+        return [];
+      }
+      return [
+        diag(
+          'SA-STR-042',
+          'Use-case без альтернативного потока или исключений: опишите ветвления, ошибки и отказные сценарии',
+          topRange(),
+        ),
+      ];
+    },
+  },
 ];
 
 export {

@@ -440,6 +440,12 @@
 
 Проверено: интеграционный MCP-тест на локальном GitLab-стабе (pull `GL-group_proj-1.md`, dryRun не пишет, push делает PUT /issues/1), SDK-проба реального dist/mcp/server.js по stdio: pull документ, dryRun writes=0, push writes=1; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (63): F-30.2/F-33.3 SA-STR-042 use-case без альтернатив
+
+- **F-30.2/F-33.3 (частично)**: новое правило SA-STR-042 — use-case (type `use-case`/ID `UC-*`) без альтернативного потока/исключений; диапазон правил до `SA-STR-001…042`, +2 корпусных кейса (465; TP=306).
+
+Проверено: unit-тест (UC без альтернатив — warn, с альтернативой/исключением — чисто, не-UC не проверяется), temp-CLI: UC без альтернатив → SA-STR-042; corpus-eval 100%; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

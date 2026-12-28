@@ -1647,6 +1647,44 @@ status: draft
   });
 });
 
+describe('F-30.2: SA-STR-042 use-case без альтернатив', () => {
+  const doc042 = (body: string): string => `---
+id: UC-900
+type: use-case
+title: Заказ
+status: draft
+---
+
+# Заказ
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+
+## Негативный сценарий
+
+Ошибка ввода.
+`;
+  const run042 = (body: string) =>
+    (
+      runStructural([{ path: 'uc.md', source: doc042(body) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-042');
+
+  it('UC без альтернативного потока/исключений — warn; с альтернативой — чисто; не-UC не проверяется', () => {
+    expect(run042('Система обрабатывает заказ пользователя.')).toHaveLength(1);
+    expect(run042('Альтернативный поток: при ошибке показывается сообщение.')).toHaveLength(0);
+    expect(run042('Исключение: если товар не найден — отказ.')).toHaveLength(0);
+    const usDoc = doc042('Система обрабатывает заказ.')
+      .replace('id: UC-900', 'id: US-900')
+      .replace('type: use-case', 'type: user-story');
+    const us = runStructural([{ path: 'us.md', source: usDoc }], structuredClone(DEFAULT_CONFIG));
+    expect((us.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-042')).toEqual([]);
+  });
+});
+
 describe('F-33.3: SA-STR-041 Gherkin-сценарии', () => {
   const doc041 = (body: string): string => `---
 id: US-992
