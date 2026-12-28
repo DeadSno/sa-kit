@@ -197,6 +197,20 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     expect(interviewText).toContain('интервьюер');
     expect(interviewText).toMatch(/1\. \[SA-STR-/);
     expect(interviewText).toContain('после явного подтверждения человеком');
+
+    // F-36.3: вопросы по непокрытым AC (trace) и реестровым реквизитам.
+    // ID собираем динамически: иначе сам тест-файл становится покрытием в trace.
+    const interviewId = ['US', '881'].join('-');
+    const interviewDoc = `---\nid: ${interviewId}\ntype: user-story\ntitle: T\nstatus: draft\nregistry: question\n---\n\n# T\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+    const interview2 = await client.getPrompt({
+      name: 'analyst-interview',
+      arguments: { content: interviewDoc },
+    });
+    const interviewText2 =
+      (interview2.messages[0] as { content: { text?: string } }).content.text ?? '';
+    expect(interviewText2).toContain(`[TRACE] ${interviewId}.AC1 не покрыт тестом`);
+    expect(interviewText2).toContain('[REGISTRY] Кто владелец записи (question)');
+    expect(interviewText2).toContain('[REGISTRY] Какой срок пересмотра/ответа');
   });
 
   it('P0-1: sa_lint_structural строит индекс по воркспейсу (нет ложного SA-STR-010, дубликат → SA-STR-003)', async () => {

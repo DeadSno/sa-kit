@@ -81,6 +81,10 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 таблица прогонов с метриками, худшие файлы из `--report report.json` и блок baseline↔current
 при `--baseline .sa-kit-baseline.json` (новые/устранённые/подавленные диагностики).
 
+MCP prompt `analyst-interview` (path/content) возвращает детерминированные вопросы владельцу
+требования: по диагностикам (`SA-STR-*`), по непокрытым AC (`[TRACE] ID.ACn`) и по реестровым
+реквизитам (`[REGISTRY]` owner/due для `registry: question|risk|assumption`); ничего не пишет.
+
 ## GitHub Action
 
 Готовый composite-action лежит в каталоге `action/` этого репозитория:
