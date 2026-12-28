@@ -411,8 +411,10 @@ export const SaKitConfigSchema = z.strictObject({
           }),
         )
         .default([]),
+      // F-34.3: требовать документ registry: term для каждого термина глоссария.
+      requireDefinitions: z.boolean().default(false),
     })
-    .default(() => ({ terms: [] })),
+    .default(() => ({ terms: [], requireDefinitions: false })),
   ids: z
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),

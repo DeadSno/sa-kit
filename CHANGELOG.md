@@ -485,6 +485,12 @@
 
 Проверено: unit-тесты `tests/unit/gate.test.ts` (валидация полей/диапазонов/неизвестных ключей, pass/fail нарушений с actual/threshold, null-метрика, baseline maxNewDiagnostics, просроченные реестры); temp-CLI: policy-pass → PASS/exit 0/«Гейт пройден», policy-fail → FAIL minScore/maxErrors/maxOverdueRegistries/exit 1, `--format json` violations; cli-physical PASS; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (70): F-34.3 онтология терминов и requireDefinitions
+
+- **F-34.3 (частично)**: SA-STR-038 расширен: `synonyms` (самосовпадение, совпадение с термином другого документа, дубль синонима), `termRelations` narrower/broader/related/part-of/replaces (неизвестный тип, самоссылка, неопределённый термин, циклы broader/narrower/part-of, ссылка на синоним считается определённой), `glossary.requireDefinitions` (термин глоссария встречается в документе без `registry: term`/синонима — warn с RU-морфологией); JSON-схема конфига обновлена, docs/INTEGRATION.
+
+Проверено: unit-тесты SA-STR-038 (синонимы/связи/циклы, requireDefinitions on/off, определение через синоним); temp-CLI на двух проектах: `ok` (термин определён синонимом + связи) → SA-STR-038 count=0, `nodef` → «Термин глоссария «заявка» не определён: добавьте документ registry: term с term: заявка»; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -1215,6 +1215,7 @@ ${body}
     if (withGlossary) {
       config.glossary = {
         terms: [{ preferred: 'заявка', forbidden: ['обращение пользователя'] }],
+        requireDefinitions: false,
       };
     }
     const report = runStructural([{ path: 'a.md', source: doc029(body) }], config);
@@ -1236,7 +1237,10 @@ ${body}
     expect(run029('Заявки пользователей обрабатываются системой.')).toHaveLength(0);
     const config = structuredClone(DEFAULT_CONFIG);
     config.dictionaries.stemmed = false;
-    config.glossary = { terms: [{ preferred: 'заявка', forbidden: ['обращение пользователя'] }] };
+    config.glossary = {
+      terms: [{ preferred: 'заявка', forbidden: ['обращение пользователя'] }],
+      requireDefinitions: false,
+    };
     const report = runStructural(
       [{ path: 'a.md', source: doc029('Обращения пользователей обрабатываются системой.') }],
       config,
@@ -1938,6 +1942,124 @@ ${body}
     ]);
     expect(conflict[0]?.ids.join(' ')).toContain('b.md');
     expect(conflict[1]?.ids.join(' ')).toContain('a.md');
+  });
+
+  it('F-34.3: онтология — синонимы и termRelations: конфликты, неизвестные цели/типы, самоссылки, циклы', () => {
+    const base = (extra: string, body = 'Определение.') => termDoc(`term: заявка\n${extra}`, body);
+    const selfSyn = run038([{ path: 'a.md', source: base('synonyms: [заявка]\n') }]);
+    expect(selfSyn[0]?.ids.join(' ')).toContain('синоним совпадает с термином');
+
+    const clash = run038([
+      { path: 'a.md', source: base('synonyms: [обращение]\n') },
+      {
+        path: 'b.md',
+        source: termDoc('term: обращение\n', 'Действие.').replace('US-990', 'US-991'),
+      },
+    ]);
+    expect(clash[0]?.ids.join(' ')).toContain('совпадает с термином другого документа b.md');
+
+    const dupSyn = run038([
+      { path: 'a.md', source: base('synonyms: [запрос]\n') },
+      {
+        path: 'b.md',
+        source: termDoc('term: обращение\nsynonyms: [запрос]\n', 'Действие.').replace(
+          'US-990',
+          'US-991',
+        ),
+      },
+    ]);
+    expect(dupSyn[0]?.ids.join(' ')).toContain('уже объявлен у термина');
+
+    const okRel = run038([
+      {
+        path: 'a.md',
+        source: base('termRelations:\n  - broader: обращение\n  - related: документ\n'),
+      },
+      {
+        path: 'b.md',
+        source: termDoc('term: обращение\n', 'Действие.').replace('US-990', 'US-991'),
+      },
+      { path: 'c.md', source: termDoc('term: документ\n', 'Файл.').replace('US-990', 'US-992') },
+    ]);
+    expect(okRel.every((r) => r.ids.length === 0)).toBe(true);
+
+    const badRel = run038([
+      {
+        path: 'a.md',
+        source: base('termRelations:\n  - broader: нечто\n  - magic: x\n  - related: заявка\n'),
+      },
+    ]);
+    const badMsgs = badRel[0]?.ids.join(' | ') ?? '';
+    expect(badMsgs).toContain('неопределённый термин «нечто»');
+    expect(badMsgs).toContain('неизвестный тип связи «magic»');
+    expect(badMsgs).toContain('ссылается на сам термин');
+
+    const cyc = run038([
+      { path: 'a.md', source: base('termRelations:\n  - broader: обращение\n') },
+      {
+        path: 'b.md',
+        source: termDoc(
+          'term: обращение\ntermRelations:\n  - broader: заявка\n',
+          'Действие.',
+        ).replace('US-990', 'US-991'),
+      },
+    ]);
+    expect(cyc[0]?.ids.join(' ')).toContain('цикл отношений');
+    expect(cyc[1]?.ids.join(' ')).toContain('цикл отношений');
+  });
+
+  it('F-34.3: glossary.requireDefinitions — термин глоссария без документа registry: term — warn при использовании', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.glossary = {
+      terms: [{ preferred: 'заявка', forbidden: [] }],
+      requireDefinitions: true,
+    };
+    const doc = `---\nid: US-995\ntype: user-story\ntitle: Заявка\nstatus: draft\n---\n\n# Заявка\n\nКак пользователь, я хочу создать заявку, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const noDef =
+      runStructural([{ path: 'a.md', source: doc }], cfg).files[0]?.diagnostics.filter(
+        (d) => d.ruleId === 'SA-STR-038',
+      ) ?? [];
+    expect(noDef).toHaveLength(1);
+    expect(noDef[0]?.message).toContain('не определён');
+
+    const withDef =
+      runStructural(
+        [
+          { path: 'a.md', source: doc },
+          { path: 'term.md', source: termDoc('term: заявка\n', 'Обращение клиента.') },
+        ],
+        cfg,
+      )
+        .files.find((f) => f.path === 'a.md')
+        ?.diagnostics.filter((d) => d.ruleId === 'SA-STR-038') ?? [];
+    expect(withDef).toHaveLength(0);
+
+    // Синоним термина в term-документе тоже закрывает определение.
+    const withSyn =
+      runStructural(
+        [
+          { path: 'a.md', source: doc },
+          {
+            path: 'term.md',
+            source: termDoc('term: обращение\nsynonyms: [заявка]\n', 'Действие клиента.'),
+          },
+        ],
+        cfg,
+      )
+        .files.find((f) => f.path === 'a.md')
+        ?.diagnostics.filter((d) => d.ruleId === 'SA-STR-038') ?? [];
+    expect(withSyn).toHaveLength(0);
+
+    const cfgOff = structuredClone(DEFAULT_CONFIG);
+    cfgOff.glossary = {
+      terms: [{ preferred: 'заявка', forbidden: [] }],
+      requireDefinitions: false,
+    };
+    const off =
+      runStructural([{ path: 'a.md', source: doc }], cfgOff).files[0]?.diagnostics.filter(
+        (d) => d.ruleId === 'SA-STR-038',
+      ) ?? [];
+    expect(off).toHaveLength(0);
   });
 });
 

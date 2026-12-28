@@ -234,6 +234,84 @@ function hasRegistryLink(text: string): boolean {
   );
 }
 
+const TERM_RELATION_TYPES = ['broader', 'narrower', 'related', 'part-of', 'replaces'] as const;
+
+/** F-34.3: синонимы термина из frontmatter (`synonyms`: массив или строка через ,/;). */
+function termSynonymsOf(doc: ParsedDocument): string[] {
+  const raw = doc.frontmatter?.synonyms;
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((x): x is string => typeof x === 'string')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split(/[,;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+/** F-34.3: связи онтологии термина (`termRelations`: строки `type: term` или объекты). */
+function termRelationsOf(doc: ParsedDocument): { type: string; target: string }[] {
+  const raw = doc.frontmatter?.termRelations;
+  const out: { type: string; target: string }[] = [];
+  const pushEntry = (entry: unknown): void => {
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (!trimmed) return;
+      const m = /^([A-Za-z_-]+)\s*:\s*(.+)$/.exec(trimmed);
+      if (m?.[1] && m[2]) {
+        out.push({
+          type: m[1].toLowerCase().replaceAll('_', '-'),
+          target: m[2].trim(),
+        });
+      } else {
+        out.push({ type: 'related', target: trimmed });
+      }
+      return;
+    }
+    if (entry && typeof entry === 'object') {
+      const rec = entry as Record<string, unknown>;
+      // YAML `- broader: термин` парсится как { broader: "термин" }.
+      const typeKeys = Object.keys(rec).filter((k) =>
+        (TERM_RELATION_TYPES as readonly string[]).includes(k.toLowerCase().replaceAll('_', '-')),
+      );
+      const hasExplicit =
+        rec.type !== undefined ||
+        rec.relation !== undefined ||
+        rec.term !== undefined ||
+        rec.target !== undefined;
+      const candidateKeys =
+        typeKeys.length > 0 ? typeKeys : hasExplicit ? [] : Object.keys(rec).slice(0, 1);
+      if (candidateKeys.length > 0) {
+        for (const key of candidateKeys) {
+          const value = rec[key];
+          out.push({
+            type: key.toLowerCase().replaceAll('_', '-'),
+            target: (typeof value === 'string' ? value : String(value ?? '')).trim(),
+          });
+        }
+        return;
+      }
+      const typeRaw = String(rec.type ?? rec.relation ?? 'related')
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '-');
+      const target = String(rec.term ?? rec.target ?? '').trim();
+      out.push({ type: typeRaw || 'related', target });
+    }
+  };
+  if (Array.isArray(raw)) {
+    for (const entry of raw) pushEntry(entry);
+  } else if (typeof raw === 'string') {
+    for (const part of raw.split(/[,;]/)) pushEntry(part);
+  }
+  return out;
+}
+
 /** F-34.1: роль колонки табличного реестра по заголовку. */
 function registryColumnRole(header: string): string | undefined {
   const h = header.trim().toLowerCase().replaceAll('ё', 'е');
@@ -2018,16 +2096,77 @@ export const RULES: RuleDef[] = [
     id: 'SA-STR-038',
     title: 'Термин глоссария: нет определения или конфликт определений',
     defaultSeverity: 'warn',
-    check: ({ doc, index }) => {
-      if (doc.frontmatter?.registry !== 'term') return [];
-      const termRaw = doc.frontmatter?.term;
-      const term = typeof termRaw === 'string' ? termRaw.trim() : '';
+    check: ({ doc, index, config }) => {
       const out: Diagnostic[] = [];
-      if (!term) {
-        out.push(diag('SA-STR-038', 'Термин-документ: не указано поле term', topRange()));
+      const cap = diagCap(config);
+      const push = (message: string): void => {
+        countCapped(cap, out, () => diag('SA-STR-038', message, topRange()));
+      };
+      const normalize = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
+      const termOf = (d: ParsedDocument): string =>
+        typeof d.frontmatter?.term === 'string' ? normalize(d.frontmatter.term) : '';
+      // Все term-документы воркспейса — для онтологии и проверки определений глоссария.
+      const termDocs: ParsedDocument[] = [];
+      const seenAll = new Set<ParsedDocument>();
+      for (const docs of index.values()) {
+        for (const other of docs) {
+          if (seenAll.has(other)) continue;
+          seenAll.add(other);
+          if (other.frontmatter?.registry === 'term') termDocs.push(other);
+        }
+      }
+      if (doc.frontmatter?.registry !== 'term') {
+        // F-34.3: «термин не определён» по глоссарию при glossary.requireDefinitions.
+        if (config.glossary?.requireDefinitions) {
+          const defined = new Set<string>();
+          for (const td of termDocs) {
+            const t = termOf(td);
+            if (t) defined.add(t);
+            for (const syn of termSynonymsOf(td)) defined.add(normalize(syn));
+          }
+          const haystack = `${doc.frontmatter?.title ?? ''}\n${doc.source}`;
+          const ruEndings =
+            '(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)?';
+          const wordPattern = (word: string): string => {
+            if (!config.dictionaries.stemmed || !/^[а-яё]+$/i.test(word) || word.length < 4) {
+              return escapeRegExp(word);
+            }
+            const stem = word.replace(
+              /(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)$/i,
+              '',
+            );
+            if (stem.length < 3) return escapeRegExp(word);
+            return `${escapeRegExp(stem)}${ruEndings}`;
+          };
+          const appears = (phrase: string): boolean => {
+            const pattern = phrase
+              .split(/\s+/)
+              .map((w) => wordPattern(w))
+              .join('\\s+');
+            const re = cachedRegExp(`${BOUNDARY_BEFORE}${pattern}${BOUNDARY_AFTER}`, 'giu');
+            re.lastIndex = 0;
+            return re.test(haystack);
+          };
+          for (const entry of config.glossary.terms) {
+            const preferred = entry.preferred.trim();
+            if (!preferred || defined.has(normalize(preferred))) continue;
+            if (appears(preferred)) {
+              push(
+                `Термин глоссария «${preferred}» не определён: добавьте документ registry: term с term: ${preferred}`,
+              );
+            }
+          }
+        }
+        finishDiagCap(cap, out, 'SA-STR-038', topRange());
         return out;
       }
-      const normalize = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
+      const termRaw = doc.frontmatter?.term;
+      const term = typeof termRaw === 'string' ? termRaw.trim() : '';
+      if (!term) {
+        push('Термин-документ: не указано поле term');
+        return out;
+      }
+      const ownKey = normalize(term);
       const definition = (d: ParsedDocument): string => {
         const fromFm = d.frontmatter?.definition;
         if (typeof fromFm === 'string' && fromFm.trim()) return normalize(fromFm);
@@ -2045,40 +2184,111 @@ export const RULES: RuleDef[] = [
       };
       const ownDef = definition(doc);
       if (!ownDef) {
-        out.push(
-          diag(
-            'SA-STR-038',
-            `Термин «${term}»: не задано определение (поле definition или текст)`,
-            topRange(),
-          ),
-        );
+        push(`Термин «${term}»: не задано определение (поле definition или текст)`);
         return out;
       }
-      const seen = new Set<ParsedDocument>([doc]);
-      for (const docs of index.values()) {
-        for (const other of docs) {
-          if (seen.has(other)) continue;
-          seen.add(other);
-          if (other.frontmatter?.registry !== 'term') continue;
-          const otherTerm = other.frontmatter?.term;
-          if (
-            typeof otherTerm !== 'string' ||
-            otherTerm.trim().toLowerCase() !== term.toLowerCase()
-          ) {
-            continue;
-          }
-          const otherDef = definition(other);
-          if (otherDef && otherDef !== ownDef) {
-            out.push(
-              diag(
-                'SA-STR-038',
-                `Термин «${term}»: определение конфликтует с документом ${other.path}`,
-                topRange(),
-              ),
+      // Конфликт определений того же термина в другом документе.
+      for (const other of termDocs) {
+        if (other === doc) continue;
+        if (termOf(other) !== ownKey) continue;
+        const otherDef = definition(other);
+        if (otherDef && otherDef !== ownDef) {
+          push(`Термин «${term}»: определение конфликтует с документом ${other.path}`);
+        }
+      }
+      // F-34.3: онтология — синонимы (конфликты владения/совпадение с термином).
+      const synonyms = termSynonymsOf(doc);
+      const seenSyn = new Set<string>();
+      for (const synRaw of synonyms) {
+        const syn = normalize(synRaw);
+        if (!syn || seenSyn.has(syn)) continue;
+        seenSyn.add(syn);
+        if (syn === ownKey) {
+          push(`Термин «${term}»: синоним совпадает с термином`);
+          continue;
+        }
+        for (const other of termDocs) {
+          if (other === doc) continue;
+          const otherTerm = termOf(other);
+          if (!otherTerm) continue;
+          if (otherTerm === syn) {
+            push(
+              `Термин «${term}»: синоним «${synRaw}» совпадает с термином другого документа ${other.path}`,
+            );
+          } else if (termSynonymsOf(other).some((s) => normalize(s) === syn)) {
+            push(
+              `Термин «${term}»: синоним «${synRaw}» уже объявлен у термина «${String(other.frontmatter?.term ?? '')}» (${other.path})`,
             );
           }
         }
       }
+      // Онтологические связи: типы, самоссылки, неопределённые цели, циклы.
+      const defined = new Map<string, ParsedDocument>();
+      for (const td of termDocs) {
+        const t = termOf(td);
+        if (t && !defined.has(t)) defined.set(t, td);
+        for (const syn of termSynonymsOf(td)) {
+          const key = normalize(syn);
+          if (key && !defined.has(key)) defined.set(key, td);
+        }
+      }
+      const relations = termRelationsOf(doc);
+      for (const rel of relations) {
+        if (!(TERM_RELATION_TYPES as readonly string[]).includes(rel.type)) {
+          push(
+            `Термин «${term}»: неизвестный тип связи «${rel.type}» (ожидается ${TERM_RELATION_TYPES.join('|')})`,
+          );
+          continue;
+        }
+        const targetKey = normalize(rel.target);
+        if (!targetKey) {
+          push(`Термин «${term}»: связь ${rel.type} без целевого термина`);
+          continue;
+        }
+        if (targetKey === ownKey) {
+          push(`Термин «${term}»: связь ${rel.type} ссылается на сам термин`);
+          continue;
+        }
+        if (!defined.has(targetKey)) {
+          push(
+            `Термин «${term}»: связь ${rel.type} ссылается на неопределённый термин «${rel.target}»`,
+          );
+        }
+      }
+      // Циклы broader/narrower/part-of, содержащие этот термин.
+      const parentEdges = new Map<string, string[]>();
+      const addEdge = (child: string, parent: string): void => {
+        if (!child || !parent) return;
+        const list = parentEdges.get(child) ?? [];
+        list.push(parent);
+        parentEdges.set(child, list);
+      };
+      for (const td of termDocs) {
+        const t = termOf(td);
+        if (!t) continue;
+        for (const rel of termRelationsOf(td)) {
+          const target = normalize(rel.target);
+          if (!target) continue;
+          if (rel.type === 'broader' || rel.type === 'part-of') addEdge(t, target);
+          else if (rel.type === 'narrower') addEdge(target, t);
+        }
+      }
+      const stack = [...(parentEdges.get(ownKey) ?? [])];
+      const visited = new Set<string>();
+      let cycle = false;
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        if (cur === undefined) break;
+        if (cur === ownKey) {
+          cycle = true;
+          break;
+        }
+        if (visited.has(cur)) continue;
+        visited.add(cur);
+        for (const next of parentEdges.get(cur) ?? []) stack.push(next);
+      }
+      if (cycle) push(`Термин «${term}»: цикл отношений broader/narrower/part-of`);
+      finishDiagCap(cap, out, 'SA-STR-038', topRange());
       return out;
     },
   },

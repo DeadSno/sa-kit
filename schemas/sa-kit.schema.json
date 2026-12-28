@@ -83,7 +83,8 @@
     },
     "glossary": {
       "default": {
-        "terms": []
+        "terms": [],
+        "requireDefinitions": false
       },
       "type": "object",
       "properties": {
@@ -112,10 +113,15 @@
             ],
             "additionalProperties": false
           }
+        },
+        "requireDefinitions": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
-        "terms"
+        "terms",
+        "requireDefinitions"
       ],
       "additionalProperties": false
     },
