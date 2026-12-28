@@ -526,6 +526,61 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
   };
 }
 
+export interface AcMatrixRow {
+  id: string;
+  ac: string;
+  /** Имена тестов/файлов покрытия (covers-ссылки с этим .ACn), отсортированы. */
+  coveredBy: string[];
+  covered: boolean;
+}
+
+/**
+ * F-30.3: матрица AC×TC — пункты AC всех документов (id.ACn) и покрывающие их
+ * тесты из `refs[].ac` (covers-ссылки трейсера с .ACn-тегом).
+ */
+export function buildAcMatrix(report: TraceReport, docs: ParsedDocument[]): AcMatrixRow[] {
+  const refsById = new Map(report.requirements.map((r) => [r.id, r.refs] as const));
+  const rows: AcMatrixRow[] = [];
+  for (const doc of docs) {
+    const fmId = doc.frontmatter?.id ? baseId(doc.frontmatter.id).toUpperCase() : undefined;
+    if (!fmId) continue;
+    const lines = doc.source.split('\n');
+    let acIndex = 0;
+    for (const range of acSectionRanges(doc)) {
+      for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+        const line = lines[idx] ?? '';
+        if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
+        acIndex++;
+        const ac = `AC${acIndex}`;
+        const refs = (refsById.get(fmId) ?? []).filter(
+          (r) => r.kind !== 'mention' && r.ac === ac && r.status !== 'skipped',
+        );
+        const coveredBy = [...new Set(refs.map((r) => r.testName ?? `${r.file}:${r.line}`))].sort();
+        rows.push({ id: fmId, ac, coveredBy, covered: coveredBy.length > 0 });
+      }
+    }
+  }
+  return rows;
+}
+
+/** F-30.3: CSV-экспорт трассировки (требование → покрытие → упоминания). */
+export function formatTraceCsv(report: TraceReport): string {
+  const esc = (s: string): string => (/[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
+  const lines = ['id,covered,passed,refs,mentions'];
+  for (const r of report.requirements) {
+    const covered = r.refs.some((x) => x.status !== 'skipped');
+    const passed = r.refs.some(
+      (x) => x.status === undefined || x.status === 'passed' || x.status === 'unknown',
+    );
+    const refs = r.refs
+      .map((x) => `${x.file}:${x.line}${x.status ? `[${x.status}]` : ''}`)
+      .join(';');
+    const mentions = r.mentions.map((x) => `${x.file}:${x.line}`).join(';');
+    lines.push([r.id, covered ? '1' : '0', passed ? '1' : '0', esc(refs), esc(mentions)].join(','));
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 export interface TraceGaps {
   uncovered: string[];
   acWithoutTc: string[];

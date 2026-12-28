@@ -266,6 +266,10 @@ SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.d
 
 ## Трассировка и статусы JUnit
 
+CLI: `sa-kit trace --matrix` (требование×тест и матрица AC×TC по ссылкам `ID.ACn` в тест-контексте),
+`--gaps` (без покрытия/AC без TC/orphan-тесты/циклы связей), `--impact <ID>` (транзитивный impact по
+типизированному графу), `--format csv|json|text`.
+
 Политика покрытия (`sa-kit trace`, `sa_trace_requirements`): `coverage.covered` — требование
 имеет ссылку из кода/тест-документов или JUnit-прогона, **кроме** `skipped` (тест не запускался —
 покрытием не считается); `coverage.passed` — есть «зелёная» ссылка: JUnit `passed` или ссылка из

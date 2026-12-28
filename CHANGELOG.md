@@ -282,6 +282,13 @@
 
 Проверено: typecheck/lint/build, unit/integration suite, corpus-eval gate 100%, физические cli/lsp/mcp-http/rootdir PASS; temp-прогоны: висячий FR-99 в Mermaid → SA-STR-037; `--gate test` даёт SA-STR-036 warn, `--gate acceptance` — error/exit 1.
 
+### Проход 2026-12-28 (37): F-30.3 AC-матрица и CSV, F-32.1 артефакты этапов
+
+- **F-30.3**: `buildAcMatrix` — матрица AC×TC (пункты AC всех документов × покрывающие тесты по `.ACn`-тегам), выводится в `trace --matrix` и JSON; `formatTraceCsv` + `trace --format csv`.
+- **F-32.1**: `ARTIFACT_TEMPLATES` (adr, test-plan, acceptance-checklist, elicitation-brief) + `init --artifact <name>` (свободный ID вместо дубликата, `--force`, `--dir/--name`).
+
+Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/lsp/mcp-http/rootdir PASS; temp-прогоны: `trace --matrix` показывает US-001.AC1 покрыт `covers ac1`, AC2 — нет; CSV строка `US-001,1,1,...`; `init --artifact` создаёт все 4 артефакта со свободными ID (FR-001/FR-002/US-001/US-002), повтор — exit 2.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

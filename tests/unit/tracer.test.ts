@@ -1,9 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseDocument } from '../../src/core/index.js';
 import {
+  buildAcMatrix,
   findCodeReferences,
   findCodeReferencesDetailed,
+  formatTraceCsv,
   parseJUnitXml,
   traceRequirements,
 } from '../../src/core/tracer/index.js';
@@ -311,6 +314,29 @@ describe('traceRequirements', () => {
     expect(names('US-004')[0]).toContain('Оплата заказа');
     expect(report.requirements.find((r) => r.id === 'US-005')?.refs.length).toBeGreaterThan(0);
     expect(report.coverage.percent).toBe(100);
+  });
+
+  it('F-30.3: buildAcMatrix сопоставляет AC-пункты с покрывающими тестами; formatTraceCsv', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-acmatrix-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    try {
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// covers US-001.AC1\n');
+      const source =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n- AC2: за 3 с.\n';
+      writeFileSync(join(root, 'tests', 'doc.md'), source, 'utf8');
+      const report = await traceRequirements({ rootDir: root, requirementIds: ['US-001'] });
+      const doc = parseDocument('tests/doc.md', source);
+      const matrix = buildAcMatrix(report, [doc]);
+      expect(matrix).toEqual([
+        { id: 'US-001', ac: 'AC1', coveredBy: ['tests/a.test.ts:1'], covered: true },
+        { id: 'US-001', ac: 'AC2', coveredBy: [], covered: false },
+      ]);
+      const csv = formatTraceCsv(report);
+      expect(csv.split('\n')[0]).toBe('id,covered,passed,refs,mentions');
+      expect(csv).toContain('US-001,1,1,tests/a.test.ts:1,');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('F-30.5: токен с .ACn сохраняет ac-тег; продакшн-строка — mention, тест-файл — covers', async () => {

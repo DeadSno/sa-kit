@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
 import {
+  ARTIFACT_TEMPLATE_DOCS,
+  ARTIFACT_TEMPLATE_FILES,
+  ARTIFACT_TEMPLATES,
   applyBaseline,
   applyDomainProfile,
   applyLifecycleGate,
@@ -16,6 +19,7 @@ import {
   assessDocument,
   atomicWriteTextFileSync,
   baseId,
+  buildAcMatrix,
   buildFixPrompt,
   buildRequirementGraph,
   buildWorkspaceIndex,
@@ -36,6 +40,7 @@ import {
   formatJira,
   formatReport,
   formatReqif,
+  formatTraceCsv,
   type GraphFormat,
   generateTests,
   graphImpact,
@@ -46,6 +51,7 @@ import {
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  isArtifactTemplate,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -956,7 +962,7 @@ program
   .description('Матрица трассировки требование → тесты (поиск ID в коде)')
   .argument('[root]', 'корень кодовой базы', '.')
   .option('--config <path>', 'путь к sa-kit.config.json')
-  .option('--format <format>', 'text|json', 'text')
+  .option('--format <format>', 'text|json|csv', 'text')
   .option(
     '--fail-under-coverage <n>',
     'минимальный процент покрытых требований (0..100)',
@@ -1019,7 +1025,13 @@ program
           }
         | undefined;
       let impact: { id: string; distance: number }[] | undefined;
-      let matrix: { tests: string[]; rows: { id: string; coveredBy: string[] }[] } | undefined;
+      let matrix:
+        | {
+            tests: string[];
+            rows: { id: string; coveredBy: string[] }[];
+            ac: { id: string; ac: string; coveredBy: string[]; covered: boolean }[];
+          }
+        | undefined;
       if (wantGaps || wantMatrix || impactId !== undefined) {
         const graphDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
         const graph = buildRequirementGraph(graphDocs);
@@ -1042,10 +1054,14 @@ program
                 .filter((t) => t.requirements.includes(r.id))
                 .map((t) => t.name),
             })),
+            // F-30.3: матрица AC×TC по .ACn-тегам покрытия.
+            ac: buildAcMatrix(report, graphDocs),
           };
         }
       }
-      if (opts.format === 'json') {
+      if (opts.format === 'csv') {
+        cliLog(formatTraceCsv(report).trimEnd());
+      } else if (opts.format === 'json') {
         cliLog(
           JSON.stringify(
             {
@@ -1108,6 +1124,14 @@ program
               .map((name) => (row.coveredBy.includes(name) ? '●' : '·'))
               .join(' ');
             cliLog(`  ${row.id}: ${cells}`);
+          }
+          if (matrix.ac.length > 0) {
+            cliLog('Матрица AC×TC:');
+            for (const row of matrix.ac) {
+              cliLog(
+                `  ${row.id}.${row.ac}: ${row.covered ? row.coveredBy.join(', ') : '— НЕ ПОКРЫТ —'}`,
+              );
+            }
           }
         }
         // P2-58: файлы за лимитом размера не участвовали в покрытии — озвучиваем.
@@ -1419,8 +1443,59 @@ program
   .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
   .option('--force', 'перезаписать существующий файл')
   .option('--target <target>', 'speckit|openspec|gost|ears: шаблон под фреймворк/стиль')
+  .option(
+    '--artifact <name>',
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+  )
   .action((opts) => {
     try {
+      const artifact = opts.artifact as string | undefined;
+      if (artifact !== undefined) {
+        if (!isArtifactTemplate(artifact)) {
+          fail(`Неизвестный артефакт "${artifact}": ожидается ${ARTIFACT_TEMPLATES.join('|')}`);
+          return;
+        }
+        const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? 'spec/artifacts');
+        mkdirSync(dir, { recursive: true });
+        const target = join(
+          dir,
+          (opts.name as string | undefined) ?? ARTIFACT_TEMPLATE_FILES[artifact],
+        );
+        if (existsSync(target) && !opts.force) {
+          fail(`Файл уже существует: ${target} (используйте --force)`);
+          return;
+        }
+        const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
+        const content = ARTIFACT_TEMPLATE_DOCS[artifact];
+        // Свободный ID для артефакта (как init): не дублировать занятый US-001.
+        const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+        let finalContent = content;
+        if (templateId) {
+          const corpus = readInputs(
+            collectFiles(['**/*.md'], config, process.cwd()),
+            process.cwd(),
+          );
+          const [gen] = planFixes(
+            [{ path: target, source: content.replace(/^id:.*\n/m, '') }],
+            config,
+            { onlyRule: 'SA-STR-001', workspaceInputs: corpus },
+          );
+          const genId = gen?.source.match(/^id:\s*(\S+)/m)?.[1];
+          if (genId) {
+            const m = /^(.*?)(\d+)$/.exec(genId);
+            const tm = /(\d+)$/.exec(templateId);
+            const nextId =
+              m?.[1] !== undefined && m?.[2] !== undefined && tm?.[1] !== undefined
+                ? `${m[1]}${String(Number(m[2])).padStart(tm[1].length, '0')}`
+                : genId;
+            if (nextId !== templateId) finalContent = content.split(templateId).join(nextId);
+          }
+        }
+        writeFileSync(target, finalContent, 'utf8');
+        const contentId = finalContent.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+        cliLog(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
+        return;
+      }
       const targetKind = opts.target as string | undefined;
       if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
         fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost|ears`);

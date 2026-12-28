@@ -182,3 +182,118 @@ priority: must
 Поведение при недопустимых входных данных … .
 `,
 };
+
+/** F-32.1: шаблоны артефактов этапов жизненного цикла (BA/SA/архитектор/QA). */
+export const ARTIFACT_TEMPLATES = [
+  'adr',
+  'test-plan',
+  'acceptance-checklist',
+  'elicitation-brief',
+] as const;
+export type ArtifactTemplate = (typeof ARTIFACT_TEMPLATES)[number];
+
+export function isArtifactTemplate(v: string): v is ArtifactTemplate {
+  return (ARTIFACT_TEMPLATES as readonly string[]).includes(v);
+}
+
+export const ARTIFACT_TEMPLATE_FILES: Record<ArtifactTemplate, string> = {
+  adr: 'adr-001.md',
+  'test-plan': 'test-plan.md',
+  'acceptance-checklist': 'acceptance-checklist.md',
+  'elicitation-brief': 'elicitation-brief.md',
+};
+
+export const ARTIFACT_TEMPLATE_DOCS: Record<ArtifactTemplate, string> = {
+  adr: `---
+id: FR-001
+type: prd
+title: ADR-001 — Решение
+status: draft
+registry: adr
+owner: владелец решения
+---
+
+# ADR-001 — Решение
+
+## Контекст
+
+Какая проблема и ограничения привели к решению.
+
+## Решение
+
+Что выбрано и почему. Связанные требования: US-001.
+
+## Последствия
+
+Плюсы, минусы, риски и что требуется пересмотреть.
+`,
+  'test-plan': `---
+id: FR-001
+type: prd
+title: План тестирования
+status: draft
+---
+
+# План тестирования
+
+## Область
+
+Что входит и не входит в тестирование. Связанные требования: US-001.
+
+## Подход
+
+Уровни и виды тестирования, окружения, данные.
+
+## Критерии входа и выхода
+
+- Вход: критерии приёмки проверяемы (SA-STR-021), тесты покрывают AC (SA-STR-036).
+- Выход: все AC покрыты TC со ссылками ID.ACn, критичные дефекты закрыты.
+
+## Риски
+
+Непокрытые AC и граничные сценарии.
+`,
+  'acceptance-checklist': `---
+id: US-001
+type: user-story
+title: Чек-лист приёмки
+status: draft
+---
+
+# Чек-лист приёмки
+
+Как пользователь, я хочу принять результат, чтобы убедиться в соответствии.
+
+## Критерии приёмки
+
+- AC1: Каждый пункт проверен за 2 минуты и отмечен «да/нет».
+
+## Негативный сценарий
+
+Ошибка приёмочного прогона фиксируется как блокирующий дефект.
+`,
+  'elicitation-brief': `---
+id: US-001
+type: user-story
+title: Бриф выявления требований
+status: draft
+---
+
+# Бриф выявления требований
+
+Как аналитик, я хочу зафиксировать пробелы выявления, чтобы закрыть их до разработки.
+
+## Вопросы к стейкхолдерам
+
+- Кто пользователь и какая цель? (роль → цель → ценность)
+- Какие ограничения, допущения и риски? (поле registry: assumption/risk/question)
+
+## Критерии приёмки
+
+- AC1: Каждый вопрос имеет владельца и срок ответа за 2 дня.
+
+## Негативный сценарий
+
+Вопрос без владельца фиксируется как пробел выявления.
+`,
+};

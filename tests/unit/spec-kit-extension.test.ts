@@ -1,6 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import {
+  ARTIFACT_TEMPLATE_DOCS,
+  ARTIFACT_TEMPLATES,
+  isArtifactTemplate,
+  parseDocument,
+} from '../../src/core/index.js';
 
 describe('F-24.1: Spec Kit extension package (schema 1.0)', () => {
   const dir = join(process.cwd(), 'spec-kit-extension');
@@ -41,6 +47,18 @@ describe('F-24.1: Spec Kit extension package (schema 1.0)', () => {
     const cfgDesc = (manifest.provides.config?.[0] as { description?: string } | undefined)
       ?.description;
     expect(cfgDesc ?? '').not.toContain('preset/paths');
+  });
+
+  it('F-32.1: шаблоны артефактов этапов — валидные документы с id/title/Criteria', () => {
+    expect(ARTIFACT_TEMPLATES.length).toBeGreaterThanOrEqual(4);
+    expect(isArtifactTemplate('adr')).toBe(true);
+    expect(isArtifactTemplate('nope')).toBe(false);
+    for (const name of ARTIFACT_TEMPLATES) {
+      const doc = parseDocument(`${name}.md`, ARTIFACT_TEMPLATE_DOCS[name]);
+      expect(doc.frontmatter?.id, name).toBeTruthy();
+      expect(doc.frontmatter?.title, name).toBeTruthy();
+      expect(doc.frontmatterError, name).toBeNull();
+    }
   });
 
   it('hooks ссылаются на объявленную команду; шаблоны конфигурации существуют', () => {

@@ -106,6 +106,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['корень кодовой базы', 'codebase root'],
   [
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+    'stage artifact: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+  ],
+  [
     'минимальный процент покрытых требований (0..100)',
     'minimum covered requirements percentage (0..100)',
   ],
