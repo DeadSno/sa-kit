@@ -73,6 +73,7 @@ import {
   type SemanticProvider,
   type SuggestionRangeFix,
   saveBaseline,
+  suggestFrontmatterRelations,
   TARGET_TEMPLATES,
   TEMPLATES,
   type TestFramework,
@@ -957,7 +958,7 @@ program
     }
   });
 
-program
+const traceCommand = program
   .command('trace')
   .description('Матрица трассировки требование → тесты (поиск ID в коде)')
   .argument('[root]', 'корень кодовой базы', '.')
@@ -1146,6 +1147,43 @@ program
       } else if (report.coverage.covered < report.coverage.total) {
         // P2-54: требование только со skipped-junit ссылкой покрытым не считается.
         process.exitCode = 1;
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+// F-30.4: миграция inline-связей в frontmatter `relations` (dry-run по умолчанию — ничего не пишет).
+traceCommand
+  .command('migrate')
+  .description('Предложить перенос inline-связей в frontmatter relations (F-30.4)')
+  .option('--config <path>', 'путь к sa-kit.config.json')
+  .option('--dry-run', 'только показать предложения, файлы не менять', true)
+  .option('--json', 'вывести предложения в JSON')
+  .action((opts) => {
+    try {
+      const cwd = process.cwd();
+      const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+      const docs = docsOfInputs(readInputs(collectFiles([], config, cwd), cwd), config);
+      const graph = buildRequirementGraph(docs);
+      const proposals = suggestFrontmatterRelations(docs, graph);
+      if (opts.json === true) {
+        cliLog(
+          JSON.stringify(
+            { dryRun: true, graphSchemaVersion: graph.schemaVersion, proposals },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+      if (proposals.length === 0) {
+        cliLog('Связи уже во frontmatter relations — миграция не требуется.');
+        return;
+      }
+      cliLog(`Предложения frontmatter relations (dry-run, файлы не изменены): ${proposals.length}`);
+      for (const p of proposals) {
+        cliLog(`  ${p.path}: ${p.from} -> ${p.to} (${p.relation}, ${p.source})`);
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

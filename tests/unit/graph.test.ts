@@ -4,6 +4,7 @@ import {
   formatGraph,
   graphImpact,
   parseDocument,
+  suggestFrontmatterRelations,
 } from '../../src/core/index.js';
 
 const wrap = (id: string, type: string, body: string): string => `---
@@ -84,6 +85,30 @@ describe('requirement graph (F-11)', () => {
     expect(buildRequirementGraph(inlineDocs).edges).toEqual([
       { from: 'US-001', to: 'FR-01', relation: 'implements', source: 'inline' },
     ]);
+  });
+
+  it('F-30.4: schemaVersion графа и предложения миграции inline-связей во frontmatter', () => {
+    const graph = buildRequirementGraph(docs);
+    expect(graph.schemaVersion).toBe(1);
+    const proposals = suggestFrontmatterRelations(docs, graph);
+    expect(proposals).toEqual([
+      { path: 'fr.md', from: 'FR-01', relation: 'depends-on', to: 'NFR-01', source: 'inline' },
+      { path: 'us.md', from: 'US-001', relation: 'implements', to: 'FR-01', source: 'inline' },
+    ]);
+    // Уже объявленная во frontmatter связь не предлагается повторно.
+    const withFm = [
+      parseDocument(
+        'us.md',
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nrelations:\n  - implements:FR-01\n---\n\n# T\n\nРеализует FR-01.\n',
+      ),
+      docs[1] as (typeof docs)[number],
+      docs[2] as (typeof docs)[number],
+    ];
+    expect(
+      suggestFrontmatterRelations(withFm, buildRequirementGraph(withFm)).some(
+        (p) => p.from === 'US-001' && p.to === 'FR-01',
+      ),
+    ).toBe(false);
   });
 
   it('F-30.3: graphImpact транзитивен по слоям; findGraphCycles находит цикл supersedes', () => {

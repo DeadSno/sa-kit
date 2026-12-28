@@ -45,8 +45,61 @@ export interface GraphEdge {
 }
 
 export interface RequirementGraph {
+  /** F-30.4: версия JSON-схемы графа (аддитивные поля не ломают потребителей). */
+  schemaVersion: 1;
   nodes: GraphNode[];
   edges: GraphEdge[];
+}
+
+/** F-30.4: предложение перенести inline-связь в frontmatter `relations` (без записи). */
+export interface RelationMigrationProposal {
+  path: string;
+  from: string;
+  relation: GraphRelation;
+  to: string;
+  source: 'inline' | 'explicit-marker';
+}
+
+/**
+ * F-30.4: проецирует inline-связи графа в frontmatter `relations`.
+ * Только значимые связи (не `references`) и ещё не объявленные во frontmatter.
+ */
+export function suggestFrontmatterRelations(
+  docs: ParsedDocument[],
+  graph: RequirementGraph,
+): RelationMigrationProposal[] {
+  const pathById = new Map(graph.nodes.map((n) => [n.id, n.path] as const));
+  const declared = new Set<string>();
+  for (const doc of docs) {
+    const fmRel = frontmatterRelations(doc);
+    const ids = collectDeclaredIds(doc).map(baseId);
+    const supersedes = doc.frontmatter?.supersedes;
+    for (const id of ids) {
+      for (const r of fmRel) declared.add(`${id}|${r.relation}|${r.target}`);
+      if (typeof supersedes === 'string' && supersedes.trim()) {
+        declared.add(`${id}|supersedes|${baseId(supersedes.trim())}`);
+      }
+    }
+  }
+  const out: RelationMigrationProposal[] = [];
+  for (const edge of graph.edges) {
+    if (edge.source === 'frontmatter') continue;
+    if (edge.relation === 'references') continue;
+    const key = `${edge.from}|${edge.relation}|${edge.to}`;
+    if (declared.has(key)) continue;
+    const path = pathById.get(edge.from);
+    if (!path) continue;
+    out.push({
+      path,
+      from: edge.from,
+      relation: edge.relation,
+      to: edge.to,
+      source: edge.source,
+    });
+  }
+  return out.sort((a, b) =>
+    `${a.path}|${a.relation}|${a.to}`.localeCompare(`${b.path}|${b.relation}|${b.to}`),
+  );
 }
 
 export type GraphFormat = 'mermaid' | 'dot' | 'json';
@@ -278,7 +331,11 @@ export function buildRequirementGraph(docs: ParsedDocument[]): RequirementGraph 
   edges.sort((a, b) =>
     `${a.from}->${a.to}|${a.relation}`.localeCompare(`${b.from}->${b.to}|${b.relation}`),
   );
-  return { nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)), edges };
+  return {
+    schemaVersion: 1,
+    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    edges,
+  };
 }
 
 /**
