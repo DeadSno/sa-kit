@@ -289,6 +289,12 @@
 
 Проверено: typecheck/lint/build, unit/integration suite, corpus-eval, физические cli/lsp/mcp-http/rootdir PASS; temp-прогоны: `trace --matrix` показывает US-001.AC1 покрыт `covers ac1`, AC2 — нет; CSV строка `US-001,1,1,...`; `init --artifact` создаёт все 4 артефакта со свободными ID (FR-001/FR-002/US-001/US-002), повтор — exit 2.
 
+### Проход 2026-12-28 (38): F-32.3 QA-контур (MCP sa_trace_matrix)
+
+- **F-32.3 (частично)**: MCP `sa_trace_matrix` — матрица требование×тест и AC×TC поверх `buildAcMatrix` (QA-контур: матрица, статусы, черновики TC через `sa_draft_start tc-from-ac`, пробелы через `sa_trace_gaps`). PM-контур частично: тренды (`dashboard`) и владельцы/сроки реестров.
+
+Проверено: typecheck/lint/build, unit/integration suite, физические cli/lsp/mcp-http/rootdir PASS; интеграционный тест `sa_trace_matrix` (покрыт US-001, не покрыт FR-01, AC1 без покрытия).
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

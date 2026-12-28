@@ -69,6 +69,7 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'sa_trace_gaps',
         'sa_draft_start',
         'sa_draft_submit',
+        'sa_trace_matrix',
         'sa_init_template',
       ]),
     );
@@ -710,6 +711,16 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       expect(gapsRes.coverage).toMatchObject({ covered: 1, total: 2 });
       expect(gapsRes.gaps.uncovered).toEqual(['FR-01']);
       expect(gapsRes.gaps.acWithoutTc).toEqual(['FR-01']);
+
+      const matrixRes = (await callTool('sa_trace_matrix', {}, root)) as {
+        requirements: { id: string; covered: boolean; tests: string[] }[];
+        ac: { id: string; ac: string; covered: boolean }[];
+      };
+      expect(matrixRes.requirements.find((r) => r.id === 'US-001')?.covered).toBe(true);
+      expect(matrixRes.requirements.find((r) => r.id === 'FR-01')?.covered).toBe(false);
+      expect(matrixRes.ac.some((a) => a.id === 'US-001' && a.ac === 'AC1' && !a.covered)).toBe(
+        true,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

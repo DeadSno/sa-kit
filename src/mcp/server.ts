@@ -204,6 +204,19 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_trace_matrix',
+    {
+      description: 'Матрица требование×тест и AC×TC по трейсеру (F-32.3 QA-контур)',
+      inputSchema: z.object({
+        root: z.string().optional(),
+        includeDocs: z.boolean().optional(),
+        junitFiles: z.array(z.string()).optional(),
+      }),
+    },
+    async (args) => runTool('sa_trace_matrix', args, root),
+  );
+
+  server.registerTool(
     'sa_plan_fixes',
     {
       description:

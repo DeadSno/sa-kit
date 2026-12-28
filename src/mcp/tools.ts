@@ -6,6 +6,7 @@ import {
   atomicWriteTextFileSync,
   BATCH_FINDINGS_JSON_SCHEMA,
   baseId,
+  buildAcMatrix,
   buildDraftPrompt,
   buildRequirementGraph,
   buildSemanticBatchPrompt,
@@ -503,6 +504,38 @@ export async function callTool(
         throw new Error(`Неизвестный узел графа для sa_trace_impact: ${targetId}`);
       }
       return { id: baseId(targetId), impact: graphImpact(graph, targetId) };
+    }
+    case 'sa_trace_matrix': {
+      // F-32.3 QA-контур: матрица требование×тест и AC×TC по трейсеру.
+      const codeRoot = typeof args.root === 'string' ? resolveConfined(root, args.root) : root;
+      const docs = docsOfInputs(workspaceFor(root).listInputs(), config);
+      const ids = [...buildWorkspaceIndex(docs).keys()];
+      const includeDocs = args.includeDocs === true;
+      const junitFiles = Array.isArray(args.junitFiles)
+        ? args.junitFiles
+            .filter((p): p is string => typeof p === 'string')
+            .map((p) => resolveConfined(root, p))
+        : undefined;
+      const trace = await traceRequirements({
+        rootDir: codeRoot,
+        requirementIds: ids,
+        exclude: config.exclude,
+        includeDocs,
+        excludeDocs: includeDocs ? config.include : undefined,
+        junitFiles,
+      });
+      return {
+        coverage: trace.coverage,
+        requirements: trace.requirements.map((r) => ({
+          id: r.id,
+          covered: r.refs.some((x) => x.status !== 'skipped'),
+          passed: r.refs.some(
+            (x) => x.status === undefined || x.status === 'passed' || x.status === 'unknown',
+          ),
+          tests: trace.tests.filter((t) => t.requirements.includes(r.id)).map((t) => t.name),
+        })),
+        ac: buildAcMatrix(trace, docs),
+      };
     }
     case 'sa_trace_gaps': {
       // F-30.3: пробелы покрытия (без тестов / AC без TC / orphan-тесты / циклы).
