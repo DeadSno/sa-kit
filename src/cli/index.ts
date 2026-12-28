@@ -26,10 +26,12 @@ import {
   buildDocumentInterviewQuestions,
   buildFixPrompt,
   buildNfrGapReport,
+  buildRegistryOwners,
   buildRequirementGraph,
   buildWorkspaceIndex,
   CORE_VERSION,
   collectDeclaredIds,
+  collectReportBlockers,
   computeTraceGaps,
   createAgentProvider,
   createAnthropicProvider,
@@ -85,6 +87,7 @@ import {
   type SuggestionRangeFix,
   saveBaseline,
   suggestFrontmatterRelations,
+  summarizeHistoryBy,
   TARGET_TEMPLATES,
   TEMPLATES,
   type TestFramework,
@@ -398,6 +401,8 @@ program
   .option('--baseline [path]', 'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)')
   .option('--incremental-state <path>', 'файл состояния для инкрементального прогона (F-02.2)')
   .option('--history <path>', 'JSONL-история score/metrics для тренда (F-14)')
+  .option('--history-version <version>', 'метка версии для записи истории (тренды по версиям)')
+  .option('--history-team <team>', 'метка команды для записи истории (тренды по командам)')
   .option('--baseline-update [path]', 'записать baseline текущих нарушений и подавить их')
   .option('--fix', 'автоматически добавить скелеты frontmatter/критериев/негативного сценария')
   .option(
@@ -948,6 +953,12 @@ program
           errors: report.summary.errors,
           warnings: report.summary.warnings,
           metrics: report.summary.metrics ?? null,
+          ...(typeof opts.historyVersion === 'string' && opts.historyVersion
+            ? { version: opts.historyVersion }
+            : {}),
+          ...(typeof opts.historyTeam === 'string' && opts.historyTeam
+            ? { team: opts.historyTeam }
+            : {}),
         };
         try {
           writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
@@ -1319,6 +1330,7 @@ program
   .option('--out <path>', 'куда писать HTML (по умолчанию dashboard.html)')
   .option('--report <path>', 'JSON-отчёт lint --format json для блока худших файлов')
   .option('--baseline <path>', 'baseline для отчёта baseline↔current (с --report)')
+  .option('--config <path>', 'путь к sa-kit.config.json (для сводки реестров)')
   .option('--format <format>', 'html|json', 'html')
   .action((history: string, opts) => {
     try {
@@ -1351,6 +1363,19 @@ program
         }
         baselineDiff = diffBaseline(currentReport, loadBaseline(resolve(cwd, opts.baseline)));
       }
+      // F-32.3/F-37.2: владельцы и сроки реестров из документов воркспейса (config.include).
+      let registryRows: ReturnType<typeof buildRegistryOwners> = [];
+      try {
+        const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+        registryRows = buildRegistryOwners(collectDocs([], config, cwd));
+      } catch (err) {
+        cliErr(
+          `sa-kit: предупреждение: сводка реестров недоступна: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      const blockers = currentReport ? collectReportBlockers(currentReport) : undefined;
+      const byVersion = summarizeHistoryBy(entries, 'version');
+      const byTeam = summarizeHistoryBy(entries, 'team');
       if (format === 'json') {
         const first = entries[0];
         const last = entries[entries.length - 1];
@@ -1360,6 +1385,10 @@ program
               entries,
               skipped,
               ...(first && last && entries.length > 1 ? { delta: last.score - first.score } : {}),
+              ...(byVersion.length > 0 ? { byVersion } : {}),
+              ...(byTeam.length > 0 ? { byTeam } : {}),
+              ...(blockers ? { blockers } : {}),
+              registry: registryRows,
               ...(currentReport
                 ? {
                     worstFiles: [...currentReport.files]
@@ -1379,7 +1408,11 @@ program
       const outPath = resolve(cwd, (opts.out as string | undefined) ?? 'dashboard.html');
       atomicWriteTextFileSync(
         outPath,
-        renderDashboardHtml(entries, { report: currentReport, baselineDiff }),
+        renderDashboardHtml(entries, {
+          report: currentReport,
+          baselineDiff,
+          registry: registryRows,
+        }),
       );
       cliLog(`Дашборд записан: ${outPath} (прогонов: ${entries.length})`);
     } catch (err) {

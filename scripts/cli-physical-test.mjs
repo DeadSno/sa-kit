@@ -902,22 +902,38 @@ try {
     `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: ${bad ? 'плохо' : 'Отвечает за 2 секунды'}.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
   writeFileSync(join(dashProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
   writeFileSync(join(dashProj, 'spec', 'a.md'), dashDoc(true), 'utf8');
-  const histRun1 = await runCli(['lint', '--history', 'history.jsonl', '--format', 'json', 'spec'], dashProj);
+  writeFileSync(
+    join(dashProj, 'spec', 'risk.md'),
+    '---\nid: R-1\nregistry: risk\nowner: anna\ndue: 2020-01-01\nstatus: draft\n---\n\n# Потеря данных\n',
+    'utf8',
+  );
+  const histRun1 = await runCli(
+    ['lint', '--history', 'history.jsonl', '--history-version', '1.0', '--history-team', 'core', '--format', 'json', 'spec'],
+    dashProj,
+  );
   writeFileSync(join(dashProj, 'report.json'), histRun1.stdout, 'utf8');
   writeFileSync(join(dashProj, 'spec', 'a.md'), dashDoc(false), 'utf8');
-  await runCli(['lint', '--history', 'history.jsonl', 'spec'], dashProj);
+  await runCli(
+    ['lint', '--history', 'history.jsonl', '--history-version', '1.1', '--history-team', 'core', 'spec'],
+    dashProj,
+  );
   const dashRun = await runCli(
     ['dashboard', 'history.jsonl', '--report', 'report.json', '--out', 'dashboard.html'],
     dashProj,
   );
   const dashHtml = readFileSync(join(dashProj, 'dashboard.html'), 'utf8');
   check(
-    'F-37.3: dashboard по двум прогонам истории строит HTML с трендом и худшими файлами',
+    'F-37.3: dashboard по двум прогонам истории строит HTML с трендом, блокерами, реестрами и версиями',
     dashRun.status === 0 &&
       existsSync(join(dashProj, 'history.jsonl')) &&
       dashHtml.includes('<svg') &&
       dashHtml.includes('Прогонов: 2') &&
-      dashHtml.includes('Худшие файлы'),
+      dashHtml.includes('Худшие файлы') &&
+      dashHtml.includes('Блокеры (error)') &&
+      dashHtml.includes('Владельцы и сроки реестров') &&
+      dashHtml.includes('R-1') &&
+      dashHtml.includes('Тренды по версиям') &&
+      dashHtml.includes('1.1'),
     `status=${dashRun.status} htmlLen=${dashHtml.length}`,
   );
   // F-36.3: CLI-режим интервьюера — вопросы по диагностикам/trace/реестрам, без секретов, гейт --fail-on-questions

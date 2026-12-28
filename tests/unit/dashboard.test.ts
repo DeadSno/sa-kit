@@ -1,10 +1,14 @@
 import {
+  buildRegistryOwners,
+  collectReportBlockers,
   createBaseline,
   DEFAULT_CONFIG,
   diffBaseline,
+  parseDocument,
   parseHistory,
   renderDashboardHtml,
   runStructural,
+  summarizeHistoryBy,
 } from '../../src/core/index.js';
 
 describe('F-37.2: dashboard', () => {
@@ -58,6 +62,78 @@ describe('F-37.2: dashboard', () => {
     expect(html).toContain('bad&lt;script&gt;.md');
     expect(html).not.toContain('bad<script>');
     expect(html.indexOf('bad&lt;script&gt;')).toBeLessThan(html.indexOf('good.md'));
+  });
+
+  it('F-37.2: тренды по версиям/командам, блокеры и владельцы реестров в дашборде', () => {
+    const entries = [
+      { ts: '2026-01-01', score: 70, errors: 2, version: '1.0', team: 'core' },
+      { ts: '2026-01-02', score: 80, errors: 1, version: '1.0', team: 'core' },
+      { ts: '2026-01-03', score: 90, errors: 0, version: '1.1', team: 'qa' },
+    ];
+    expect(summarizeHistoryBy(entries, 'version')).toEqual([
+      { key: '1.0', runs: 2, lastScore: 80, delta: 10, errors: 1 },
+      { key: '1.1', runs: 1, lastScore: 90, errors: 0 },
+    ]);
+    expect(summarizeHistoryBy(entries, 'team').map((g) => g.key)).toEqual(['core', 'qa']);
+    expect(summarizeHistoryBy([{ score: 50 }], 'team')).toEqual([]);
+
+    const docs = [
+      parseDocument(
+        'risks-a.md',
+        '---\nid: R-1\nregistry: risk\nowner: anna\ndue: 2020-01-01\nstatus: draft\n---\n\n# T\n',
+      ),
+      parseDocument(
+        'questions-b.md',
+        '---\nid: Q-1\nregistry: question\ndue: 2999-01-01\nstatus: closed\n---\n\n# T\n',
+      ),
+      parseDocument('fr-c.md', '---\nid: FR-1\ntype: prd\nstatus: draft\n---\n\n# T\n'),
+    ];
+    const owners = buildRegistryOwners(docs);
+    expect(owners).toHaveLength(2);
+    expect(owners[0]).toMatchObject({ id: 'R-1', owner: 'anna', overdue: true });
+    expect(owners[1]).toMatchObject({ id: 'Q-1', owner: '', due: '2999-01-01', overdue: false });
+
+    const report = {
+      schemaVersion: 1 as const,
+      files: [
+        {
+          path: 'bad.md',
+          id: 'US-1',
+          score: 40,
+          diagnostics: [
+            {
+              ruleId: 'SA-STR-005',
+              severity: 'error' as const,
+              message: 'Нет триады',
+              range: { start: { line: 3, column: 1 }, end: { line: 3, column: 1 } },
+              source: 'structural' as const,
+            },
+            {
+              ruleId: 'SA-STR-006',
+              severity: 'warn' as const,
+              message: 'Туман',
+              range: { start: { line: 4, column: 1 }, end: { line: 4, column: 1 } },
+              source: 'structural' as const,
+            },
+          ],
+        },
+      ],
+      summary: { errors: 1, warnings: 1, infos: 0, score: 40 },
+      exitCode: 1 as const,
+    };
+    const blockers = collectReportBlockers(report);
+    expect(blockers.total).toBe(1);
+    expect(blockers.items[0]).toMatchObject({ path: 'bad.md', ruleId: 'SA-STR-005', line: 3 });
+
+    const html = renderDashboardHtml(entries, { report, registry: owners });
+    expect(html).toContain('Тренды по версиям');
+    expect(html).toContain('Тренды по командам');
+    expect(html).toContain('Блокеры (error)');
+    expect(html).toContain('Всего: 1');
+    expect(html).toContain('SA-STR-005');
+    expect(html).toContain('Владельцы и сроки реестров');
+    expect(html).toContain('anna');
+    expect(html).toContain('<td>да</td>');
   });
 
   it('F-37.2: diffBaseline отделяет новые диагностики от устранённых', () => {

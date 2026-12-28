@@ -472,6 +472,13 @@
 
 Проверено: unit-тесты `tests/unit/interview.test.ts` (точный golden-набор вопросов diagnostic+trace+registry, отключение trace без coveredAc, отсутствие `hunter2`/email/инъекции в вопросах); MCP-интеграционный тест F-36.3 без изменений; temp-CLI: `interview spec/us-bad.md` — 7 вопросов (diag/trace/registry), утечек нет; `--format json` ok; `--fail-on-questions` exit 1 на плохом и exit 0 на покрытом тестом; cli-physical PASS; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (68): F-32.3/F-37.2 дашборд — блокеры, реестры, тренды по версиям/командам
+
+- **F-37.2 (частично)**: `HistoryEntry.version/team` + `summarizeHistoryBy` (тренды по версиям/командам в HTML/JSON), `buildRegistryOwners` (владельцы/сроки frontmatter-реестров, overdue), `collectReportBlockers` (error-диагностики) в `renderDashboardHtml` и CLI `dashboard` (`--config` для сводки реестров); `lint --history-version/--history-team`.
+- **F-32.3 (закрыто)**: сводка блокеров и владельцы/сроки реестров добавлены в дашборд (PM-контур завершён).
+
+Проверено: unit-тесты dashboard (summarizeHistoryBy version/team, buildRegistryOwners owner/overdue/закрытый, collectReportBlockers total/line, HTML-блоки трендов/блокеров/реестров); temp-CLI: lint с version/team → dashboard `--format json` byVersion/1.0/1.1, byTeam core,qa, blockers=4, registry R-1 anna overdue=True; cli-physical обновлён (dashboard HTML включает тренды, блокеры, реестры); typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

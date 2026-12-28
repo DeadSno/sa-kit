@@ -86,10 +86,14 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 
 ## Дашборд качества
 
-`sa-kit lint --history history.jsonl` пишет JSONL-историю прогонов; `sa-kit dashboard history.jsonl`
-строит самодостаточный HTML (`--out dashboard.html`) или JSON (`--format json`): тренд score,
-таблица прогонов с метриками, худшие файлы из `--report report.json` и блок baseline↔current
-при `--baseline .sa-kit-baseline.json` (новые/устранённые/подавленные диагностики).
+`sa-kit lint --history history.jsonl` пишет JSONL-историю прогонов; метки прогона
+`--history-version <v>` / `--history-team <t>` включают тренды по версиям и командам.
+`sa-kit dashboard history.jsonl` строит самодостаточный HTML (`--out dashboard.html`) или JSON
+(`--format json`): тренд score, таблица прогонов с метриками, тренды по версиям/командам,
+блокеры (`error`-диагностики из `--report`), владельцы и сроки реестров из воркспейса
+(`--config`, frontmatter `registry`: owner/due/status, просроченные), худшие файлы из
+`--report report.json` и блок baseline↔current при `--baseline .sa-kit-baseline.json`
+(новые/устранённые/подавленные диагностики).
 
 MCP prompt `analyst-interview` (path/content) возвращает детерминированные вопросы владельцу
 требования: по диагностикам (`SA-STR-*`), по непокрытым AC (`[TRACE] ID.ACn`) и по реестровым

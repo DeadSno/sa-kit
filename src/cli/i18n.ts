@@ -203,6 +203,18 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'exit 1, если есть вопросы (гейт готовности к интервью)',
     'exit 1 if there are questions (interview readiness gate)',
   ],
+  [
+    'метка версии для записи истории (тренды по версиям)',
+    'version label for history entry (version trends)',
+  ],
+  [
+    'метка команды для записи истории (тренды по командам)',
+    'team label for history entry (team trends)',
+  ],
+  [
+    'путь к sa-kit.config.json (для сводки реестров)',
+    'path to sa-kit.config.json (for registry summary)',
+  ],
   ['превышают лимит', 'exceed the limit'],
   ['вопросов нет: структурных пробелов не обнаружено', 'no questions: no structural gaps found'],
   ['Всего вопросов:', 'Total questions:'],
