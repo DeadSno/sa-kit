@@ -255,6 +255,58 @@ export function holdoutSplit<T extends { text: string }>(
 }
 
 /** Текстовое представление provenance для `sa-kit rules --provenance`. */
+/**
+ * P2-36.1/F-33.1: разбор PROMISE_exp CSV (Lima et al., SBES 2019; колонки
+ * ProjectID,RequirementText,_class_) с минимальным CSV-парсером (кавычки/экранирование).
+ */
+export interface PromiseRow {
+  text: string;
+  cls: string;
+  project: string;
+}
+
+export function parsePromiseCsv(raw: string): PromiseRow[] {
+  const lines = raw.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const header = splitCsvLine(lines[0] ?? '');
+  const textIdx = header.findIndex((h) => /requirement|text/i.test(h));
+  const clsIdx = header.findIndex((h) => /class|label/i.test(h));
+  const projIdx = header.findIndex((h) => /project/i.test(h));
+  if (textIdx < 0 || clsIdx < 0) {
+    throw new Error('PROMISE CSV: отсутствуют колонки RequirementText/class');
+  }
+  const out: PromiseRow[] = [];
+  for (const line of lines.slice(1)) {
+    if (!line.trim()) continue;
+    const cells = splitCsvLine(line);
+    const text = (cells[textIdx] ?? '').trim();
+    const cls = (cells[clsIdx] ?? '').trim().toUpperCase();
+    if (!text || !cls) continue;
+    out.push({ text, cls, project: projIdx >= 0 ? (cells[projIdx] ?? '').trim() : '' });
+  }
+  return out;
+}
+
+function splitCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i] as string;
+    if (ch === '"') {
+      if (quoted && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (ch === ',' && !quoted) {
+      cells.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  cells.push(cur);
+  return cells;
+}
+
 /** Текстовое представление внешних метрик для `sa-kit rules --provenance --external-metrics`. */
 export function formatExternalMetrics(report: ExternalMetricsReport): string {
   return [

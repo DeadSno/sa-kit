@@ -5,6 +5,7 @@ import {
   formatExternalMetrics,
   formatRuleProvenance,
   holdoutSplit,
+  parsePromiseCsv,
 } from '../../src/core/index.js';
 
 const CORPUS = [
@@ -51,6 +52,24 @@ describe('P2-36.2: группы одинаковых текстов корпус
     expect(groups[0]?.ids).toEqual(['S1', 'S2', 'S3']);
     expect(groups[0]?.expects).toEqual(['"SA-STR-021"', 'null']);
     expect(cloneGroupsOf([{ text: 'один' }])).toEqual([]);
+  });
+});
+
+describe('P2-36.1: парсер PROMISE_exp CSV', () => {
+  it('разбирает кавычки, экранированные кавычки и классы; пустые строки пропускает', () => {
+    const rows = parsePromiseCsv(
+      [
+        'ProjectID,RequirementText,_class_',
+        '1,"The system shall refresh every 60 seconds.",PE',
+        '2,"The ""system"" shall be available 99% of the time.",A',
+        '3,,F',
+      ].join('\n'),
+    );
+    expect(rows).toEqual([
+      { text: 'The system shall refresh every 60 seconds.', cls: 'PE', project: '1' },
+      { text: 'The "system" shall be available 99% of the time.', cls: 'A', project: '2' },
+    ]);
+    expect(() => parsePromiseCsv('a,b\n1,2')).toThrow(/RequirementText\/class/);
   });
 });
 

@@ -42,6 +42,31 @@ try {
     out.includes('### INCOSE test');
   console.log(`${ok ? 'PASS' : 'FAIL'}  P2-36.2: INCOSE hold-out dev/test метрики раздельны`);
   if (!ok) process.exitCode = 1;
+  // P2-36.1/F-33.1: третий независимый корпус PROMISE_exp — dev/test отчёт по SA-STR-034
+  const promiseCsv = [
+    'ProjectID,RequirementText,_class_',
+    '1,"The system shall respond within 2 seconds.",PE',
+    '1,"The product shall be available 99.9% of the time.",A',
+    '2,"The system shall be easy to operate.",US',
+    '2,"The system shall display the user name.",F',
+  ].join('\n');
+  const promisePath = join(tmp, 'promise.csv');
+  writeFileSync(promisePath, promiseCsv, 'utf8');
+  const promiseRun = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'corpus-eval.mjs'), '--promise-csv', promisePath],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const promiseOut = `${promiseRun.stdout ?? ''}${promiseRun.stderr ?? ''}`;
+  const promiseOk =
+    promiseRun.status === 0 &&
+    promiseOut.includes('## PROMISE_exp') &&
+    promiseOut.includes('### PROMISE dev') &&
+    promiseOut.includes('### PROMISE test') &&
+    promiseOut.includes('SA-STR-034 TP=1 FP=0 FN=2') &&
+    promiseOut.includes('PROMISE профиль Structural-правил');
+  console.log(`${promiseOk ? 'PASS' : 'FAIL'}  P2-36.1/F-33.1: PROMISE_exp --promise-csv даёт dev/test SA-STR-034`);
+  if (!promiseOk) process.exitCode = 1;
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

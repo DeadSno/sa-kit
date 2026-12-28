@@ -592,6 +592,13 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (99): третий внешний корпус PROMISE_exp; F-33.1 закрыта
+
+- **P2-36.1/F-33.1**: подключён третий независимый корпус PROMISE_exp (Lima et al., SBES 2019; 969 требований из 47 проектов) — `parsePromiseCsv` в `src/core/rules/provenance.ts` и флаг `scripts/corpus-eval.mjs --promise-csv <PROMISE_exp.csv>` с hold-out dev/test; информационный отчёт без провала основного gate (маппинг приблизительный: не каждый NFR содержит числовой порог). SA-STR-034 на 525 NFR/444 F: **TP=371, FP=0, FN=154, P=100%, R=71%** (dev 70%, test 72%); это закрывает остаток F-33.1 по внешним метрикам точности. docs/BENCHMARK, unit-тест парсера и физический сценарий в `scripts/holdout-physical-test.mjs`.
+- **F-33.4 (частично)**: внешний частотный профиль Structural-правил на 969 требованиях PROMISE_exp (`--promise-csv`): 034=371, 006=126, 031=111, 030=47, 022=45, 032=28, 018=21, 028=13, 017=5, 019=4, 033=1; служебный ID документа выбирается по типу (`NFR-001`/`FR-001`), чтобы не давать ложный SA-STR-002 из-за несогласованности id/type. Метрика информационная (не precision/recall), остаток — размеченные внешние данные под остальные проверки (P2-36.1).
+
+Проверено: `npm run build`, `vitest tests/unit/provenance.test.ts` (5 тестов), `corpus-eval --promise-csv` на реальном PROMISE_exp (all/dev/test + профиль), `scripts/holdout-physical-test.mjs` PASS.
+
 ### Проход 2026-12-28 (98): P2-71 защита реестра `RULES`; P2-71 закрыта
 
 - **P2-71 (закрыто)**: `pickRule(id)` вместо `BY_ID.get(id) as RuleDef` при сборке `RULES` по семействам — явное исключение с именем отсутствующего ID, проверка уникальности ID между семействами и полноты (`used.size === ALL_FAMILY_RULES.length`, иначе исключение со списком неподключённых правил); unit-тест целостности всех 54 правил в `tests/unit/rules.test.ts`.

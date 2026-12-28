@@ -7,7 +7,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cloneGroupsOf, DEFAULT_CONFIG, holdoutSplit, runStructural } from '../dist/index.js';
+import {
+  cloneGroupsOf,
+  DEFAULT_CONFIG,
+  holdoutSplit,
+  parsePromiseCsv,
+  runStructural,
+} from '../dist/index.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const corpusPath = join(repoRoot, 'spec', 'corpus', 'labeled.jsonl');
@@ -365,6 +371,68 @@ if (incoseArg && existsSync(resolve(incoseArg))) {
       );
     }
   }
+}
+
+// P2-36.1/F-33.1: третий независимый корпус PROMISE_exp (Lima et al., SBES 2019) —
+// 969 требований из 47 проектов с разметкой F/PE/A/SE/...; информационный отчёт
+// без провала основного gate: маппинг приблизительный (не все NFR имеют числовой порог).
+const promiseArg = (() => {
+  const idx = args.indexOf('--promise-csv');
+  if (idx >= 0) return args[idx + 1];
+  const eq = args.find((a) => a.startsWith('--promise-csv='));
+  return eq ? eq.slice('--promise-csv='.length) : undefined;
+})();
+if (promiseArg && existsSync(resolve(promiseArg))) {
+  const rows = parsePromiseCsv(readFileSync(resolve(promiseArg), 'utf8'));
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.dictionaries.languages = ['en'];
+  const evaluatePromise = (splitRows) => {
+    const out = { nfr: 0, func: 0, tp: 0, fp: 0, fn: 0, d30: 0, d6: 0, byRule: {} };
+    for (const row of splitRows) {
+      const isNfr = row.cls !== 'F';
+      const src = `---\nid: ${isNfr ? 'NFR-001' : 'FR-001'}\ntype: ${isNfr ? 'nfr' : 'prd'}\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Формулировка\n\n${row.text}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+      const diags = (runStructural([{ path: 'promise.md', source: src }], config).files[0]?.diagnostics ?? []).map(
+        (d) => d.ruleId,
+      );
+      const hit034 = diags.includes('SA-STR-034');
+      if (isNfr) out.nfr++;
+      else out.func++;
+      if (hit034 && isNfr) out.tp++;
+      else if (hit034 && !isNfr) out.fp++;
+      else if (!hit034 && isNfr) out.fn++;
+      if (diags.includes('SA-STR-030')) out.d30++;
+      if (diags.includes('SA-STR-006')) out.d6++;
+      for (const ruleId of new Set(diags.filter((id) => id.startsWith('SA-STR-')))) {
+        out.byRule[ruleId] = (out.byRule[ruleId] ?? 0) + 1;
+      }
+    }
+    return out;
+  };
+  const holdout = holdoutSplit(rows, 0.7);
+  console.log('## PROMISE_exp (внешний, информационный; SA-STR-034 ~ NFR-измеримость)');
+  console.log(`Hold-out (P2-36.2): dev=${holdout.dev.length}, test=${holdout.test.length}`);
+  let allStats = null;
+  for (const [name, splitRows] of [
+    ['all', rows],
+    ['dev', holdout.dev],
+    ['test', holdout.test],
+  ]) {
+    const s = evaluatePromise(splitRows);
+    if (name === 'all') allStats = s;
+    console.log(
+      `### PROMISE ${name}: NFR=${s.nfr} F=${s.func} | SA-STR-034 TP=${s.tp} FP=${s.fp} FN=${s.fn} P=${fmtPercent(s.tp, s.tp + s.fp)} R=${fmtPercent(s.tp, s.tp + s.fn)} | справочно 030=${s.d30} 006=${s.d6}`,
+    );
+  }
+  // F-33.4: внешний профиль частот срабатываний Structural-правил (проверка на массовые FP).
+  const profile = Object.entries(allStats?.byRule ?? {})
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([id, n]) => `${id}=${n}`)
+    .join(', ');
+  console.log(`### PROMISE профиль Structural-правил (969 req): ${profile || '—'}`);
+  console.log(
+    'Примечание: маппинг приблизительный — не каждый NFR из PROMISE_exp содержит числовой порог; частота срабатываний правил не является precision/recall (внешняя разметка не покрывает Structural-правила), метрика не gate и не сертификация.',
+  );
+  console.log('');
 }
 
 if (gateFailed) process.exit(1);
