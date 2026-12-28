@@ -1,6 +1,8 @@
 import {
+  buildExternalMetrics,
   buildRuleProvenance,
   cloneGroupsOf,
+  formatExternalMetrics,
   formatRuleProvenance,
   holdoutSplit,
 } from '../../src/core/index.js';
@@ -49,6 +51,45 @@ describe('P2-36.2: группы одинаковых текстов корпус
     expect(groups[0]?.ids).toEqual(['S1', 'S2', 'S3']);
     expect(groups[0]?.expects).toEqual(['"SA-STR-021"', 'null']);
     expect(cloneGroupsOf([{ text: 'один' }])).toEqual([]);
+  });
+});
+
+describe('P2-36.3: метрики на внешних/живых кейсах отдельно от gate', () => {
+  it('считает precision и нижнюю границу recall только по external-кейсам, игнорируя synthetic', () => {
+    const corpus = [
+      JSON.stringify({
+        id: 'C1',
+        text: 'Система работает быстро.',
+        expect: 'SA-STR-006',
+        source: 'sa-portfolio a.md:1',
+      }),
+      JSON.stringify({
+        id: 'C2',
+        text: 'Система должна отвечать за 2 секунды.',
+        expect: null,
+        source: 'sa-portfolio b.md:1',
+      }),
+      JSON.stringify({
+        id: 'S1',
+        text: 'Система работает быстро.',
+        expect: 'SA-STR-006',
+        source: 'synthetic F-25: positive',
+      }),
+    ].join('\n');
+    const report = buildExternalMetrics(corpus);
+    expect(report.totalExternalCases).toBe(2);
+    const r006 = report.byRule.find((r) => r.ruleId === 'SA-STR-006');
+    expect(r006).toMatchObject({
+      positives: 1,
+      negatives: 0,
+      tp: 1,
+      fp: 0,
+      fn: 0,
+      precision: 100,
+      recallLowerBound: 100,
+    });
+    expect(formatExternalMetrics(report)).toContain('SA-STR-006: external(+1/-0)');
+    expect(report.note).toContain('нижняя граница');
   });
 });
 

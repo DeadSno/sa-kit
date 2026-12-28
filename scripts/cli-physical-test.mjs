@@ -1364,6 +1364,28 @@ try {
     `status=${provJson.status} ext=${provData?.externalCases} syn=${provData?.syntheticCases}`,
   );
 
+  // P2-36.3 (остаток): precision/нижняя граница recall на внешних/живых кейсах отдельно от gate
+  const extProv = await runCli(
+    ['rules', '--provenance', '--external-metrics', '--format', 'json'],
+    repoRoot,
+  );
+  let extProvData = null;
+  try {
+    extProvData = JSON.parse(extProv.stdout);
+  } catch {
+    extProvData = null;
+  }
+  const ext018 = extProvData?.externalMetrics?.byRule?.find((r) => r.ruleId === 'SA-STR-018');
+  check(
+    'P2-36.3: --external-metrics считает precision и нижнюю границу recall на external отдельно от gate',
+    extProv.status === 0 &&
+      extProvData?.externalMetrics?.totalExternalCases === 53 &&
+      ext018?.precision === 100 &&
+      ext018?.recallLowerBound === 25 &&
+      extProvData.externalMetrics.note.includes('нижняя граница'),
+    `ext=${extProvData?.externalMetrics?.totalExternalCases} 018=${JSON.stringify(ext018)}`,
+  );
+
   // F-33.2: SA-STR-043 противоречия диапазонов и статусов между документами
   const c43Proj = join(tmp, 'contradictions-43');
   mkdirSync(join(c43Proj, 'spec'), { recursive: true });
@@ -1396,6 +1418,34 @@ try {
       c43Msgs.some((m) => m.includes('от 2 до 5 секунд vs от 3 до 5 секунд')) &&
       c43Msgs.some((m) => m.includes('Противоречие статуса') && m.includes('b.md:')),
     `status=${c43Run.status} found=${c43Msgs.length}`,
+  );
+
+  // F-33.2 (остаток): расширенные единицы времени/скорости/частоты в SA-STR-043
+  writeFileSync(
+    join(c43Proj, 'spec', 'a.md'),
+    c43Doc('FR-01', 'Система должна хранить данные 2 недели. Система должна передавать 100 Мбит/с.'),
+    'utf8',
+  );
+  writeFileSync(
+    join(c43Proj, 'spec', 'b.md'),
+    c43Doc('FR-02', 'Система должна хранить данные 10 дней. Система должна передавать 1 Гбит/с.'),
+    'utf8',
+  );
+  const c43Units = await runCli(['lint', '--format', 'json'], c43Proj);
+  let c43UnitsMsgs = [];
+  try {
+    c43UnitsMsgs = (JSON.parse(c43Units.stdout)?.files ?? []).flatMap((f) =>
+      (f.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
+    );
+  } catch {
+    c43UnitsMsgs = [];
+  }
+  check(
+    'F-33.2: SA-STR-043 сверяет недели/дни и Мбит/с/Гбит/с в разных документах',
+    c43Units.status === 0 &&
+      c43UnitsMsgs.some((m) => m.includes('2 недели vs 10 дней')) &&
+      c43UnitsMsgs.some((m) => m.includes('100 Мбит/с vs 1 Гбит/с')),
+    `found=${c43UnitsMsgs.length}`,
   );
 
   // F-32.2: gate с историей (maxScoreDrop / maxScoreDropFromBest) в едином pipeline
@@ -1868,6 +1918,42 @@ try {
       f30Bad.status === 2 &&
       f30Bad.stderr.includes('schemaVersion 2'),
     `diff=${JSON.stringify(f30Json?.graphDiff)} badStatus=${f30Bad.status}`,
+  );
+
+  // F-30.4: подкоманда trace migrate (вынесена в src/cli/commands/migrate.ts)
+  const migProj = join(tmp, 'migrate-proj');
+  mkdirSync(join(migProj, 'spec'), { recursive: true });
+  writeFileSync(join(migProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const migDoc = (id, type, body) =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(join(migProj, 'spec', 'a.md'), migDoc('US-001', 'user-story', 'Реализует FR-01.'), 'utf8');
+  writeFileSync(join(migProj, 'spec', 'b.md'), migDoc('FR-01', 'prd', 'Зависит от NFR-01.'), 'utf8');
+  writeFileSync(join(migProj, 'spec', 'c.md'), migDoc('NFR-01', 'nfr', 'Система должна отвечать за 2 секунды.'), 'utf8');
+  const migDry = await runCli(['trace', 'migrate', '--json'], migProj);
+  let migDryJson = null;
+  try {
+    migDryJson = JSON.parse(migDry.stdout);
+  } catch {
+    migDryJson = null;
+  }
+  const migApply = await runCli(['trace', 'migrate', '--apply'], migProj);
+  const migAfter = await runCli(['trace', 'migrate', '--json'], migProj);
+  let migAfterJson = null;
+  try {
+    migAfterJson = JSON.parse(migAfter.stdout);
+  } catch {
+    migAfterJson = null;
+  }
+  check(
+    'F-30.4: trace migrate --dry-run/--apply переносит inline-связи во frontmatter relations',
+    migDryJson?.dryRun === true &&
+      migDryJson?.proposals?.length === 2 &&
+      migApply.status === 0 &&
+      migApply.stdout.includes('Обновлено файлов: 2') &&
+      migAfterJson?.proposals?.length === 0 &&
+      readFileSync(join(migProj, 'spec', 'a.md'), 'utf8').includes('relations:') &&
+      readFileSync(join(migProj, 'spec', 'b.md'), 'utf8').includes('relations:'),
+    `dry=${migDryJson?.proposals?.length} after=${migAfterJson?.proposals?.length}`,
   );
 
   // F-31.3: SA-CUS-932/942 трафик/протоколы и интерфейсы/время (telecom/aspice)

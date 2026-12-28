@@ -1,0 +1,197 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { Command } from 'commander';
+import {
+  ARTIFACT_TEMPLATE_DOCS,
+  ARTIFACT_TEMPLATE_FILES,
+  ARTIFACT_TEMPLATES,
+  type ArtifactTemplate,
+  domainTemplateDoc,
+  isArtifactTemplate,
+  isTargetTemplateType,
+  isTemplateType,
+  planFixes,
+  TARGET_TEMPLATES,
+  TEMPLATES,
+  workspaceFor,
+} from '../../core/index.js';
+import type { DocCollector } from '../collect.js';
+import type { CliIo } from '../io.js';
+
+/** P2-70.3: команда `init` вынесена из cli/index.ts. */
+export function registerInitCommand(program: Command, io: CliIo, collector: DocCollector): void {
+  const { collectFiles, readInputs } = collector;
+
+  program
+    .command('init')
+    .description('Создать шаблон требования')
+    .option('--config <path>', 'путь к sa-kit.config.json')
+    .option('--type <type>', 'user-story|use-case|prd', 'user-story')
+    .option('--dir <dir>', 'каталог назначения (по умолчанию spec, для --target — по фреймворку)')
+    .option('--name <file>', 'имя файла (по умолчанию <type>.md или spec.md для --target)')
+    .option('--force', 'перезаписать существующий файл')
+    .option('--target <target>', 'speckit|openspec|gost|ears: шаблон под фреймворк/стиль')
+    .option(
+      '--artifact <name>',
+      'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd|nfr (F-32.1)',
+    )
+    .option(
+      '--domain-template <name>',
+      'доменный шаблон документа по профилю domain/domainProfiles (F-31.1)',
+    )
+    .action((opts) => {
+      try {
+        const artifact = opts.artifact as string | undefined;
+        const domainTemplate =
+          typeof opts.domainTemplate === 'string' && opts.domainTemplate
+            ? (opts.domainTemplate as string)
+            : undefined;
+        if (artifact !== undefined || domainTemplate !== undefined) {
+          if (artifact !== undefined && domainTemplate !== undefined) {
+            io.fail('--domain-template несовместим с --artifact');
+            return;
+          }
+          if (artifact !== undefined && !isArtifactTemplate(artifact)) {
+            io.fail(
+              `Неизвестный артефакт "${artifact}": ожидается ${ARTIFACT_TEMPLATES.join('|')}`,
+            );
+            return;
+          }
+          const dir = resolve(
+            process.cwd(),
+            (opts.dir as string | undefined) ?? (domainTemplate ? 'spec' : 'spec/artifacts'),
+          );
+          mkdirSync(dir, { recursive: true });
+          const target = join(
+            dir,
+            (opts.name as string | undefined) ??
+              (domainTemplate
+                ? `${domainTemplate}.md`
+                : ARTIFACT_TEMPLATE_FILES[artifact as ArtifactTemplate]),
+          );
+          if (existsSync(target) && !opts.force) {
+            io.fail(`Файл уже существует: ${target} (используйте --force)`);
+            return;
+          }
+          const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
+          const content = domainTemplate
+            ? domainTemplateDoc(domainTemplate)
+            : ARTIFACT_TEMPLATE_DOCS[artifact as ArtifactTemplate];
+          // Свободный ID для артефакта (как init): не дублировать занятый US-001.
+          const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+          let finalContent = content;
+          if (templateId) {
+            const corpus = readInputs(
+              collectFiles(['**/*.md'], config, process.cwd()),
+              process.cwd(),
+            );
+            const [gen] = planFixes(
+              [{ path: target, source: content.replace(/^id:.*\n/m, '') }],
+              config,
+              { onlyRule: 'SA-STR-001', workspaceInputs: corpus },
+            );
+            const genId = gen?.source.match(/^id:\s*(\S+)/m)?.[1];
+            if (genId) {
+              const m = /^(.*?)(\d+)$/.exec(genId);
+              const tm = /(\d+)$/.exec(templateId);
+              const nextId =
+                m?.[1] !== undefined && m?.[2] !== undefined && tm?.[1] !== undefined
+                  ? `${m[1]}${String(Number(m[2])).padStart(tm[1].length, '0')}`
+                  : genId;
+              if (nextId !== templateId) finalContent = content.split(templateId).join(nextId);
+            }
+          }
+          writeFileSync(target, finalContent, 'utf8');
+          const contentId = finalContent.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+          io.log(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
+          return;
+        }
+        const targetKind = opts.target as string | undefined;
+        if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
+          io.fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost|ears`);
+          return;
+        }
+        const type = opts.type as string;
+        if (!targetKind && !isTemplateType(type)) {
+          io.fail(`Неизвестный тип "${type}": ожидается user-story|use-case|prd`);
+          return;
+        }
+        const defaultDir = targetKind
+          ? targetKind === 'speckit'
+            ? 'specs/example-feature'
+            : targetKind === 'openspec'
+              ? 'openspec/specs/example-capability'
+              : targetKind === 'ears'
+                ? 'spec/ears'
+                : 'spec/gost'
+          : 'spec';
+        const dir = resolve(process.cwd(), (opts.dir as string | undefined) ?? defaultDir);
+        mkdirSync(dir, { recursive: true });
+        const fileName =
+          (opts.name as string | undefined) ??
+          (targetKind
+            ? targetKind === 'gost' || targetKind === 'ears'
+              ? 'requirement.md'
+              : 'spec.md'
+            : `${type}.md`);
+        const target = join(dir, fileName);
+        if (existsSync(target) && !opts.force) {
+          io.fail(`Файл уже существует: ${target} (используйте --force)`);
+          return;
+        }
+        let content = targetKind
+          ? TARGET_TEMPLATES[targetKind]
+          : TEMPLATES[type as 'user-story' | 'use-case' | 'prd'];
+        // P1-17.1: следующий свободный ID по корпусу и паттернам конфига,
+        // чтобы повторный init в другой каталог не создавал дубликат US-001.
+        const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
+        const corpusPaths = new Set([
+          ...collectFiles([], config, process.cwd()),
+          // Уже созданные init-шаблоны вне config.include тоже не должны дублировать ID.
+          ...collectFiles(['**/*.md'], config, process.cwd()),
+        ]);
+        const corpus = readInputs([...corpusPaths], process.cwd());
+        // P1-53: шаблон со своим id (ears/gost — FR-01, обычные шаблоны) получает следующий
+        // свободный ID корпуса по типу шаблона, а не жёстко зашитый (иначе дубликат FR-01).
+        const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+        if (templateId) {
+          const stripped = content.replace(/^id:.*\n/m, '');
+          const [generatedFromTemplate] = planFixes([{ path: target, source: stripped }], config, {
+            onlyRule: 'SA-STR-001',
+            workspaceInputs: corpus,
+          });
+          const genId = generatedFromTemplate?.source.match(/^id:\s*(\S+)/m)?.[1];
+          if (genId) {
+            // Ширину номера сохраняем как в шаблоне (FR-01 → FR-02, а не FR-002).
+            const numMatch = /^(.*?)(\d+)$/.exec(genId);
+            const tmplNum = /(\d+)$/.exec(templateId);
+            const genPrefix = numMatch?.[1];
+            const genNum = numMatch?.[2];
+            const tmplWidth = tmplNum?.[1]?.length;
+            const nextId =
+              genPrefix !== undefined && genNum !== undefined && tmplWidth !== undefined
+                ? `${genPrefix}${String(Number(genNum)).padStart(tmplWidth, '0')}`
+                : genId;
+            if (nextId !== templateId) {
+              content = content.split(templateId).join(nextId);
+            }
+          }
+        } else {
+          const [generated] = planFixes([{ path: target, source: '' }], config, {
+            onlyRule: 'SA-STR-001',
+            workspaceInputs: corpus,
+          });
+          const nextId = generated?.source.match(/^id:\s*(\S+)/m)?.[1];
+          if (nextId && !targetKind) {
+            content = content.replaceAll(/\b(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/g, nextId);
+          }
+        }
+        writeFileSync(target, content, 'utf8');
+        // Печатаем id, который реально в содержимом (P2-26.2).
+        const contentId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
+        io.log(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+}

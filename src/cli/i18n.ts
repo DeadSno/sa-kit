@@ -340,6 +340,15 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'show validation provenance from the corpus (default spec/corpus/labeled.jsonl; P2-36.3)',
   ],
   ['Корпус provenance не найден:', 'Provenance corpus not found:'],
+  [
+    'вместе с --provenance: precision и нижняя граница recall на внешних/живых кейсах (P2-36.3)',
+    'with --provenance: precision and recall lower bound on external/live cases (P2-36.3)',
+  ],
+  ['Внешних/живых кейсов:', 'External/live cases:'],
+  [
+    'Примечание: precision/recall на внешних/живых кейсах',
+    'Note: precision/recall on external/live cases',
+  ],
   // Ошибки и сообщения CLI
   ['--fail-under должен быть целым числом 0..100', '--fail-under must be an integer 0..100'],
   ['должен быть целым числом >= 1', 'must be an integer >= 1'],

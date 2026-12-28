@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { DEFAULT_CONFIG } from '../config/index.js';
+import { runStructural } from '../validator/index.js';
 
 /**
  * P2-36.3: происхождение валидации правила по размеченному корпусу
@@ -64,6 +66,114 @@ export function cloneGroupsOf(
     .filter((g) => g.ids.length > 1)
     .map((g) => ({ ...g, expects: [...g.expects].sort() }))
     .sort((a, b) => b.ids.length - a.ids.length || (a.ids[0] ?? '').localeCompare(b.ids[0] ?? ''));
+}
+
+export interface ExternalRuleMetrics {
+  ruleId: string;
+  /** Позитивных external-кейсов с этим ожидаемым правилом. */
+  positives: number;
+  /** Негативных external-кейсов (expect без этого правила), где правило не сработало. */
+  negatives: number;
+  /** Позитивов, где правило сработало. */
+  tp: number;
+  /** Негативов, где правило ложно сработало. */
+  fp: number;
+  /** Позитивов, где правило пропущено. */
+  fn: number;
+  /** TP/(TP+FP), % — отдельно от gate на синтетике. */
+  precision: number | null;
+  /** TP/(TP+FN), % — на размеченных external-позитивах (нижняя граница при неполной разметке). */
+  recallLowerBound: number | null;
+}
+
+export interface ExternalMetricsReport {
+  byRule: ExternalRuleMetrics[];
+  totalExternalCases: number;
+  note: string;
+}
+
+const pct = (num: number, den: number): number | null =>
+  den === 0 ? null : Math.round((num / den) * 100);
+
+/**
+ * P2-36.3 (остаток): precision на внешних/живых кейсах и нижняя граница recall
+ * отдельно от gate 100% на собственном (в основном синтетическом) корпусе.
+ * Внешний корпус намеренно размечен не по всем правилам (часть expect=null —
+ * это не суммарный recall, а лишь нижняя граница для правил с external-позитивами).
+ */
+export function buildExternalMetrics(labeledJsonl: string): ExternalMetricsReport {
+  const items: { text: string; expect: string[] }[] = [];
+  for (const rawLine of labeledJsonl.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let row: Record<string, unknown>;
+    try {
+      row = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const source = String(row.source ?? '');
+    if (!source || /synthetic/i.test(source)) continue;
+    if (typeof row.text !== 'string') continue;
+    items.push({ text: row.text, expect: asRules(row.expect) });
+  }
+  const totalExternalCases = items.length;
+  const byRule = new Map<string, ExternalRuleMetrics>();
+  const ensure = (ruleId: string): ExternalRuleMetrics => {
+    let entry = byRule.get(ruleId);
+    if (!entry) {
+      entry = {
+        ruleId,
+        positives: 0,
+        negatives: 0,
+        tp: 0,
+        fp: 0,
+        fn: 0,
+        precision: null,
+        recallLowerBound: null,
+      };
+      byRule.set(ruleId, entry);
+    }
+    return entry;
+  };
+  for (const item of items) {
+    // F-25: harness подставляет общий шаблон документа — воспроизводим его здесь.
+    const section = `\n\n## Формулировка\n${item.text}\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+    const source = `---\nid: US-900\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n${section}`;
+    const predicted = new Set(
+      (
+        runStructural([{ path: 'external.md', source }], structuredClone(DEFAULT_CONFIG)).files[0]
+          ?.diagnostics ?? []
+      ).map((d) => d.ruleId),
+    );
+    const expected = new Set(item.expect);
+    for (const ruleId of new Set([...expected, ...predicted])) {
+      if (!/^SA-(?:STR|SEM)-\d{3}$/.test(ruleId)) continue;
+      const entry = ensure(ruleId);
+      const isExp = expected.has(ruleId);
+      const isPred = predicted.has(ruleId);
+      if (isExp) {
+        entry.positives++;
+        if (isPred) entry.tp++;
+        else entry.fn++;
+      } else {
+        entry.negatives++;
+        if (isPred) entry.fp++;
+      }
+    }
+  }
+  const rows = [...byRule.values()]
+    .sort((a, b) => a.ruleId.localeCompare(b.ruleId))
+    .map((entry) => ({
+      ...entry,
+      precision: pct(entry.tp, entry.tp + entry.fp),
+      recallLowerBound: pct(entry.tp, entry.tp + entry.fn),
+    }));
+  return {
+    byRule: rows,
+    totalExternalCases,
+    note: 'precision/recall на внешних/живых кейсах отдельно от gate на синтетике; recall — нижняя граница (внешняя разметка не покрывает все правила), не сертификация',
+  };
 }
 
 /** Подсчёт provenance по строкам JSONL размеченного корпуса. */
@@ -145,6 +255,18 @@ export function holdoutSplit<T extends { text: string }>(
 }
 
 /** Текстовое представление provenance для `sa-kit rules --provenance`. */
+/** Текстовое представление внешних метрик для `sa-kit rules --provenance --external-metrics`. */
+export function formatExternalMetrics(report: ExternalMetricsReport): string {
+  return [
+    `Внешних/живых кейсов: ${report.totalExternalCases}`,
+    ...report.byRule.map(
+      (r) =>
+        `${r.ruleId}: external(+${r.positives}/-${r.negatives}) TP=${r.tp} FP=${r.fp} FN=${r.fn} P=${r.precision ?? '—'}% R-нижняя=${r.recallLowerBound ?? '—'}%`,
+    ),
+    `Примечание: ${report.note}`,
+  ].join('\n');
+}
+
 export function formatRuleProvenance(report: ProvenanceReport, ruleIds?: string[]): string {
   const ids = ruleIds ?? Object.keys(report.byRule).sort();
   const lines = [

@@ -1,0 +1,212 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import type { Command } from 'commander';
+import { parse as parseYaml } from 'yaml';
+import {
+  detectImportFormat,
+  formatJira,
+  formatReqif,
+  type ImportFile,
+  importDocx,
+  importDoorstop,
+  importOpenApi,
+  importPdf,
+  importReqif,
+  importSphinxNeeds,
+  importStrictDoc,
+  importXlsx,
+  parseReqif,
+  workspaceFor,
+} from '../../core/index.js';
+import type { DocCollector } from '../collect.js';
+import type { CliIo } from '../io.js';
+
+/** P2-70.3: команды `import` и `export` вынесены из cli/index.ts. */
+export function registerExchangeCommand(
+  program: Command,
+  io: CliIo,
+  collector: DocCollector,
+): void {
+  const { collectDocs } = collector;
+
+  program
+    .command('import')
+    .description(
+      'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (формат определяется по --format или расширению)',
+    )
+    .argument('<file>', 'path к файлу/каталогу источника')
+    .option(
+      '--format <format>',
+      'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (по умолчанию — автоопределение)',
+    )
+    .option('--output <dir>', 'каталог вывода', 'spec')
+    .option('--force', 'перезаписывать существующие импортированные документы')
+    .action((file: string, opts) => {
+      try {
+        const abs = resolve(process.cwd(), file);
+        let format = (opts.format as string | undefined)?.toLowerCase();
+        if (
+          format !== undefined &&
+          ![
+            'openapi',
+            'doorstop',
+            'strictdoc',
+            'sphinx-needs',
+            'reqif',
+            'docx',
+            'xlsx',
+            'pdf',
+          ].includes(format)
+        ) {
+          io.fail(
+            `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf`,
+          );
+          return;
+        }
+        if (format === undefined) {
+          const isDir = existsSync(abs) && statSync(abs).isDirectory();
+          format = detectImportFormat(file, isDir);
+        }
+        let docs: ReturnType<typeof importOpenApi>;
+        if (format === 'doorstop') {
+          const dir = existsSync(abs) && statSync(abs).isDirectory() ? abs : dirname(abs);
+          docs = importDoorstop(readYamlTree(dir));
+        } else if (format === 'strictdoc') {
+          let source: string;
+          try {
+            source = readFileSync(abs, 'utf8');
+          } catch (err) {
+            io.fail(
+              `Не читается StrictDoc ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importStrictDoc(source);
+        } else if (format === 'sphinx-needs') {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
+          } catch (err) {
+            io.fail(
+              `Не читается needs.json ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importSphinxNeeds(parsed);
+        } else if (format === 'reqif') {
+          let source: string;
+          try {
+            source = readFileSync(abs, 'utf8');
+          } catch (err) {
+            io.fail(
+              `Не читается ReqIF ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importReqif(parseReqif(source));
+        } else if (format === 'docx' || format === 'xlsx' || format === 'pdf') {
+          let buf: Buffer;
+          try {
+            buf = readFileSync(abs);
+          } catch (err) {
+            io.fail(
+              `Не читается ${format.toUpperCase()} ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs =
+            format === 'docx'
+              ? importDocx(buf, basename(abs))
+              : format === 'xlsx'
+                ? importXlsx(buf, basename(abs))
+                : importPdf(buf, basename(abs));
+        } else {
+          let spec: unknown;
+          try {
+            spec = parseYaml(readFileSync(abs, 'utf8')) as unknown;
+          } catch (err) {
+            io.fail(
+              `Не читается OpenAPI ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importOpenApi(spec);
+        }
+        const outDir = resolve(process.cwd(), opts.output as string);
+        mkdirSync(outDir, { recursive: true });
+        let written = 0;
+        const skipped: string[] = [];
+        for (const doc of docs) {
+          const target = join(outDir, doc.file);
+          // Без --force не затираем отредактированные пользователем документы (P2-15.2).
+          if (existsSync(target) && !opts.force) {
+            skipped.push(target);
+            continue;
+          }
+          writeFileSync(target, doc.content, 'utf8');
+          io.log(`Создан ${target}`);
+          written++;
+        }
+        for (const target of skipped) {
+          io.log(`Пропущен (уже существует; перезапись — с --force): ${target}`);
+        }
+        io.log(
+          `import: сгенерировано документов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
+        );
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+
+  program
+    .command('export')
+    .description('Экспорт требований: reqif|jira (csv — через lint --format csv)')
+    .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
+    .option('--config <path>', 'путь к sa-kit.config.json')
+    .option('--format <format>', 'reqif|jira', 'reqif')
+    .option('--output <file>', 'записать в файл вместо stdout')
+    .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
+    .action((paths: string[], opts) => {
+      try {
+        const format = opts.format as string;
+        if (format !== 'reqif' && format !== 'jira') {
+          io.fail(`Неизвестный формат "${format}": ожидается reqif|jira`);
+          return;
+        }
+        const cwd = process.cwd();
+        const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+        if (opts.collections) config.collections.enabled = true;
+        const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
+        const text = format === 'reqif' ? formatReqif(docs) : formatJira(docs);
+        if (opts.output) {
+          const outputPath = resolve(cwd, opts.output as string);
+          // Каталог вывода создаём как у saveBaseline (P2-24.3), а не падаем ENOENT.
+          mkdirSync(dirname(outputPath), { recursive: true });
+          writeFileSync(outputPath, text, 'utf8');
+          io.err(`export: записан ${opts.output}`);
+        } else {
+          io.log(text);
+        }
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+}
+
+function readYamlTree(dir: string, base = dir): ImportFile[] {
+  const out: ImportFile[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      out.push(...readYamlTree(abs, base));
+    } else if (/\.ya?ml$/i.test(entry.name)) {
+      if (entry.name === 'doorstop.yml' || entry.name === '.doorstop.yml') continue;
+      out.push({
+        path: abs.slice(base.length + 1).replaceAll('\\', '/'),
+        content: readFileSync(abs, 'utf8'),
+      });
+    }
+  }
+  return out;
+}

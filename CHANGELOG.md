@@ -592,6 +592,73 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (96): P2-70.3 `cli/index.ts` сведён к реестру команд
+
+- **P2-70.3 (инкремент, вынос CLI завершён)**: команды `trace`, `lint` и все их хелперы (бюджет семантики, `mapWithConcurrency`, `resolveSemanticProvider`, `parseFormat`, `parsePositiveInt`) вынесены в `src/cli/commands/trace.ts` и `src/cli/commands/lint.ts`; `parseFailUnder` перенесён в `src/cli/io.ts`. `src/cli/index.ts` (было 2516 строк) сведён к определению локали, IO/коллектора и регистрации 11 модулей команд (~50 строк). Поведение всех опций, EN-каталог и локаль из `--config` сохранены.
+
+Проверено: `typecheck`/`lint`/build PASS; полный `scripts/cli-physical-test.mjs` PASS (все сценарии lint: --fix, --semantic, --baseline, --history, --incremental-state, --gate/--role/--domain, --fix-ai; trace: --baseline, --gaps, --impact, --since, --matrix, --format xlsx/reqif, --coverage-feedback, migrate); `corpus-eval` 100%/100%.
+
+### Проход 2026-12-28 (95): P2-70.3 вынос подкоманды `trace migrate`
+
+- **P2-70.3 (инкремент)**: подкоманда `trace migrate` (F-30.4) вынесена в `src/cli/commands/migrate.ts` (`registerMigrateCommand`), добавлен физический регрессионный сценарий dry-run → apply → повторный dry-run в `scripts/cli-physical-test.mjs`; убраны 2 неиспользуемых импорта из `cli/index.ts`.
+
+Проверено: `typecheck`/`lint`/build PASS; `cli-physical-test.mjs` PASS (dry=2, после --apply=0, relations записаны в 2 файла); temp-прогон собранного CLI подтвердил атомарную запись.
+
+### Проход 2026-12-28 (94): P2-70.3 вынос команды `init`
+
+- **P2-70.3 (инкремент)**: команда `init` (шаблоны `--target`/`--artifact`/`--domain-template`, подбор свободного ID) вынесена в `src/cli/commands/init.ts` (`registerInitCommand`), убраны 11 неиспользуемых импортов из `cli/index.ts`; в последнем остались `lint` и `trace` (с `migrate`).
+
+Проверено: `typecheck`/`lint`/build PASS; полный `scripts/cli-physical-test.mjs` PASS (включая `init --target ears/gost` со свободным ID, `init --domain-template bank`).
+
+### Проход 2026-12-28 (93): P1-44 закрыт (README npm отображается), P2-70.3 вынос `draft-apply`/`import`/`export`
+
+- **P1-44 (закрыто визуально)**: по скриншоту мейнтейнера 2026-12-28 страница `https://www.npmjs.com/package/sa-kit` (версия `0.0.3`, «Published a day ago») показывает полный README (`SA-Kit`, описание, демо-скриншот, «Быстрый старт») — дефект рендера staged publishing на стороне npm прошёл сам без повторной публикации. Задача и подзадача P1-44.1 удалены из ROADMAP; пострелиз-гейт P1-44.2 (`scripts/verify-published-readme.mjs`) остаётся в release workflow.
+- **P2-70.3 (инкремент)**: команды `draft-apply` (`src/cli/commands/draft.ts`) и `import`/`export` вместе с `readYamlTree` (`src/cli/commands/exchange.ts`) вынесены из `cli/index.ts`; убраны ставшие неиспользуемыми импорты. В `cli/index.ts` остались только `lint`, `trace` (с `migrate`) и `init`.
+
+Проверено: `typecheck`/`lint`/build PASS; полный `scripts/cli-physical-test.mjs` PASS (включая `import OpenAPI`, `import PDF`, `export reqif/jira`, `draft-apply`, `doctor`, dashboard/gate, interview/generate-tests).
+
+### Проход 2026-12-28 (92): P2-70.3 вынос команд `dashboard` и `gate`
+
+- **P2-70.3 (инкремент)**: команды `dashboard` и `gate` вынесены в `src/cli/commands/dashboard.ts` (`registerDashboardCommand`), `cli/index.ts` сокращён ещё на ~205 строк и убран 9 неиспользуемых импортов. Поведение HTML/JSON дашборда, политик гейта, baseline и времени утверждения сохранено.
+
+Проверено: `typecheck`/`lint`/build PASS; полный `scripts/cli-physical-test.mjs` PASS (включая dashboard HTML, gate по политике, gate --history, time-to-approve).
+
+### Проход 2026-12-28 (91): P2-70.3 вынос команды `doctor`
+
+- **P2-70.3 (инкремент)**: команда `doctor` вынесена в `src/cli/commands/doctor.ts` (`registerDoctorCommand`); `cli/index.ts` убран 5 неиспользуемых импортов. Проверка MCP-handshake по `new URL('../mcp/server.js', import.meta.url)` в собранном бандле сохранена.
+
+Проверено: `typecheck`/`lint`/build PASS; физический прогон `node dist/cli/index.js doctor` — 6/6 PASS, `MCP handshake — tools=17`; полный `scripts/cli-physical-test.mjs` PASS (включая `locale=en` doctor/rules).
+
+### Проход 2026-12-28 (90): P2-70.3 вынос команд `interview` и `generate-tests`
+
+- **P2-70.3 (инкремент)**: команды `interview` и `generate-tests` вынесены в `src/cli/commands/interview.ts` (`registerInterviewCommand`, переиспользует `CliIo`/`DocCollector`); `cli/index.ts` сокращён ещё на ~145 строк, убраны 4 неиспользуемых импорта.
+
+Проверено: `typecheck`/`lint`/build PASS; полный `scripts/cli-physical-test.mjs` PASS (включая `interview --format json --fail-on-questions` и `generate-tests` + `trace`).
+
+### Проход 2026-12-28 (89): P2-70.3 вынос сбора входов и команд `graph`/`nfr-report`
+
+- **P2-70.3 (инкремент)**: общий сбор входов `src/cli/collect.ts` (`createDocCollector` → `collectFiles`/`readInputs`/`collectDocs` с POSIX-нормализацией и капом размера) и команды `graph`/`nfr-report` вынесены в `src/cli/commands/graph.ts` (`registerGraphCommand`); `cli/index.ts` переиспользует коллектор, убраны ставшие неиспользуемыми импорты. Поведение сборки/вывода и EN-каталог сохранены.
+
+Проверено: `typecheck`/`lint` PASS, build PASS, полный `scripts/cli-physical-test.mjs` PASS (включая `graph --format json`, `nfr-report`, lint с капом и предупреждениями путей).
+
+### Проход 2026-12-28 (88): P2-70.3 вынос команды `rules` и IO-слоя CLI
+
+- **P2-70.3 (инкремент)**: общий слой вывода `src/cli/io.ts` (`CliIo`/`createCliIo` с локализацией, `log`/`err`/`fail`) и команда `rules` вынесены в `src/cli/commands/rules.ts` (`registerRulesCommand`); `cli/index.ts` использует `cliIo` и регистрирует команду, убраны 8 ставших неиспользуемыми импортов. Поведение всех режимов (`--format`, `--provenance`, `--external-metrics`, `--domain-metrics`, ошибки корпусов, EN-каталог) сохранено.
+
+Проверено: `typecheck`/`lint` PASS; физический прогон собранного `dist/cli/index.js`: `rules --format json` (60 определений), `rules --provenance --external-metrics` (53 external-кейса, SA-STR-018 100%/25%), `rules --domain-metrics` (7 доменов 100%); полный CLI-физический скрипт PASS.
+
+### Проход 2026-12-28 (87): F-33.2 расширение таблицы единиц SA-STR-043; F-33.2 закрыта
+
+- **F-33.2 (остаток закрыт)**: единицы SA-STR-043 вынесены в общий `UNIT_SRC` (одиночные значения и диапазоны/`±` теперь гарантированно синхронны) и расширены: мкс/`µs`/`us`, `s`/`h`, недели (`нед`/`week`), Мбит/с и Гбит/с (`Mbps`/`Gbps`), Гц/кГц/МГц (`Hz`/`kHz`/`MHz`); `unitInfo` нормализует их в размерности `time`/`bps`/`freq`, поэтому `2 недели` ↔ `14 дней`, `500 мкс` ↔ `0,5 мс`, `100 Мбит/с` ↔ `1 Гбит/с` сверяются корректно. docs/INTEGRATION.
+
+Проверено: unit-тесты в `tests/unit/rules.test.ts` (4 пары новых единиц + равный диапазон 1–2 недели ↔ 7–14 дней); `corpus-eval` production 100%/100% (TP=317); физический сценарий в `scripts/cli-physical-test.mjs` + temp-прогон собранного CLI (2 недели vs 10 дней → SA-STR-043 в обоих файлах со ссылкой `file:line`); build PASS.
+
+### Проход 2026-12-28 (86): P2-36.3 метрики на external отдельно от gate
+
+- **P2-36.3 (остаток частично)**: `buildExternalMetrics`/`formatExternalMetrics` в `src/core/rules/provenance.ts` и флаг `rules --provenance --external-metrics`: precision и нижняя граница recall на 53 внешних/живых кейсах отдельно от gate 100% на синтетике (2026-12-28: SA-STR-006 +16 100%/100%, 017 +4 100%/100%, **018 +4 100%/25%**, 019 +5 100%/100%, 020 +2 100%/100%), с явной оговоркой о неполной внешней разметке. EN-каталог CLI, docs/BENCHMARK, unit- и физический тесты.
+
+Проверено: unit-тест `tests/unit/provenance.test.ts` (external-only подсчёт, synthetic игнорируется, формат и оговорка); физический сценарий в `scripts/cli-physical-test.mjs` + прогон собранного CLI на корпусе (text/json: 53 кейса, 018 P=100% R-нижняя=25%); build PASS.
+
 ### Проход 2026-12-28 (85): прогоны на sa-portfolio — F-30.4 migrate и F-37.3 dashboard; обе закрыты
 
 - **F-30.4 (остаток закрыт)**: физический прогон `trace migrate --dry-run --json` собранным dist на клоне `DeadSno/sa-portfolio` (HEAD `9777663`): 0 предложений — все 26 рёбер графа `references/inline` (проза корпуса не даёт типизированных глаголов связи, `references` миграцией намеренно пропускаются); `git status` чист (только предсуществующие untracked `.sa-kit/`, `sa-kit.config.json`).

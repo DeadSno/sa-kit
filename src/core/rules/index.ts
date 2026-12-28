@@ -2394,12 +2394,17 @@ export const RULES: RuleDef[] = [
         /(?<![A-Za-zА-Яа-яЁё])(не\s+(?:должен|должна|должно|должны|обязан|обязана)|shall\s+not|must\s+not|should\s+not|shalln'?t|shouldn'?t|mustn'?t)(?![A-Za-zА-Яа-яЁё])/i;
       const POS_RE =
         /(?<![A-Za-zА-Яа-яЁё])(должен|должна|должно|должны|обязан|обязана|обязаны|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
-      const NUM_SRC =
-        '(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(%|процент(?:а|ов)?|percent(?:s)?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|hours?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps)(?![A-Za-zА-Яа-яЁё0-9])';
+      // F-33.2 (остаток): единицы вынесены в общие источники для NUM_SRC и RANGE_SRC
+      // и расширены (недели, мкс/µs, Мбит/с и Гбит/с, МБ/ГБ/ТБ латиницей, GB/TB, Гц/кГц/МГц).
+      const UNIT_SRC =
+        '%|процент(?:а|ов)?|percent(?:s)?|мкс|мксек(?:унд[а-яё]*)?|µs|us|microseconds?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|s|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|h|hours?|нед(?:ел[ьяи]|ель|ями|ей)?|week?s?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|мбит\\/с|мбит\\s+в\\s+секунду|mbps|гбит\\/с|гбит\\s+в\\s+секунду|gbps|гц|кгц|мгц|hz|khz|mhz|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps';
+      const NUM_SRC = `(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(${UNIT_SRC})(?![A-Za-zА-Яа-яЁё0-9])`;
       const unitInfo = (rawUnit: string): { dim: string; factor: number } | undefined => {
         const u = rawUnit.toLowerCase().replaceAll('ё', 'е').replace(/\./g, '').trim();
         if (u === '%' || /^процент/.test(u) || /^percent/.test(u))
           return { dim: 'percent', factor: 1 };
+        if (u === 'мкс' || /^мксек/.test(u) || u === 'µs' || u === 'us' || /^microsecond/.test(u))
+          return { dim: 'time', factor: 0.000001 };
         if (u === 'мс' || u === 'ms' || /^миллисекунд/.test(u) || /^millisecond/.test(u))
           return { dim: 'time', factor: 0.001 };
         if (u === 'с' || u === 's' || /^сек/.test(u) || /^sec/.test(u))
@@ -2407,6 +2412,7 @@ export const RULES: RuleDef[] = [
         if (/^мин/.test(u) || /^min/.test(u)) return { dim: 'time', factor: 60 };
         if (u === 'ч' || u === 'h' || /^час/.test(u) || /^hour/.test(u))
           return { dim: 'time', factor: 3600 };
+        if (/^(?:нед|week)/.test(u)) return { dim: 'time', factor: 604800 };
         if (/^(?:дн|день|дня|дней|сут|day)/.test(u)) return { dim: 'time', factor: 86400 };
         if (/^(?:байт|byte)/.test(u)) return { dim: 'bytes', factor: 1 };
         if (u === 'кб' || u === 'kb' || /^килобайт/.test(u)) return { dim: 'bytes', factor: 1024 };
@@ -2421,6 +2427,11 @@ export const RULES: RuleDef[] = [
         if (u === '€' || u === 'eur') return { dim: 'eur', factor: 1 };
         if (u === 'rps' || u === 'qps' || u === 'tps' || /в\s+секунду/.test(u))
           return { dim: 'rps', factor: 1 };
+        if (/^(?:мбит|mbps)/.test(u)) return { dim: 'bps', factor: 1_000_000 };
+        if (/^(?:гбит|gbps)/.test(u)) return { dim: 'bps', factor: 1_000_000_000 };
+        if (u === 'гц' || u === 'hz') return { dim: 'freq', factor: 1 };
+        if (u === 'кгц' || u === 'khz') return { dim: 'freq', factor: 1000 };
+        if (u === 'мгц' || u === 'mhz') return { dim: 'freq', factor: 1_000_000 };
         return undefined;
       };
       interface NumHit {
@@ -2459,8 +2470,7 @@ export const RULES: RuleDef[] = [
                     `${intPartRaw.replace(/[ \u00A0\u202F]/g, '')}${fracPartRaw ? `.${fracPartRaw}` : ''}`,
                   );
                 // F-33.2: диапазоны «от 2 до 5 с», «2–5 с» и допуски «2 ± 0,5 с» / «±10%».
-                const RANGE_SRC =
-                  '(?<![A-Za-zА-Яа-яЁё0-9])(?:от\\s+)?(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(?:до|[-–—]|±)\\s*(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(%|процент(?:а|ов)?|percent(?:s)?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|hours?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps)(?![A-Za-zА-Яа-яЁё0-9])';
+                const RANGE_SRC = `(?<![A-Za-zА-Яа-яЁё0-9])(?:от\\s+)?(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(?:до|[-–—]|±)\\s*(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(${UNIT_SRC})(?![A-Za-zА-Яа-яЁё0-9])`;
                 const rangeRe = new RegExp(RANGE_SRC, 'giu');
                 const re = new RegExp(NUM_SRC, 'giu');
                 const hits: NumHit[] = [];
