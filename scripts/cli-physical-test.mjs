@@ -594,6 +594,19 @@ try {
     `xlsx=${xlsxExport.status}/${xlsxHead} reqif=${reqifExport.status} fbX=${feedbackXlsx.status} fbR=${feedbackReqif.status}/${feedbackReqifJson?.summary?.percent}`,
   );
 
+  // P2-72.2: с --coverage-feedback поддерживаются только text|json
+  const fbBadFmt = await runCli(
+    ['trace', '--coverage-feedback', 'trace.reqif', '--format', 'csv'],
+    traceProj,
+  );
+  check(
+    'P2-72.2: trace --coverage-feedback с --format csv → exit 2',
+    fbBadFmt.status === 2 &&
+      fbBadFmt.stderr.includes('--coverage-feedback') &&
+      fbBadFmt.stderr.includes('text|json'),
+    `status=${fbBadFmt.status} stderr=${fbBadFmt.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
   // F-14: --history дописывает JSONL и печатает тренд score
   const historyPath = join(proj, 'history.jsonl');
   await runCli(['lint', 'spec/a.md', '--history', historyPath], proj);
@@ -644,6 +657,32 @@ try {
     'P0-7: trace --format json без --fail-under-coverage при непокрытом требовании → exit 1',
     traceJson.status === 1 && traceReport?.coverage?.total >= 1,
     `status=${traceJson.status} coverage=${traceReport?.coverage?.percent ?? '?'}`,
+  );
+
+  // P2-72.2: trace --format валидируется, а не молча падает в text
+  const traceBadFmt = await runCli(
+    ['trace', '--format', 'bogus', '--fail-under-coverage', '0'],
+    proj,
+  );
+  check(
+    'P2-72.2: trace --format bogus → exit 2 с перечнем форматов',
+    traceBadFmt.status === 2 &&
+      traceBadFmt.stderr.includes('Неизвестный формат') &&
+      traceBadFmt.stderr.includes('reqif'),
+    `status=${traceBadFmt.status} stderr=${traceBadFmt.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // P2-74.2: --output допустим только с --format xlsx|reqif
+  const traceBadOutput = await runCli(
+    ['trace', '--output', 'out.txt', '--fail-under-coverage', '0'],
+    proj,
+  );
+  check(
+    'P2-74.2: trace --output без xlsx|reqif → exit 2',
+    traceBadOutput.status === 2 &&
+      traceBadOutput.stderr.includes('--output') &&
+      traceBadOutput.stderr.includes('xlsx|reqif'),
+    `status=${traceBadOutput.status} stderr=${traceBadOutput.stderr.trim().split('\n')[0] ?? ''}`,
   );
 
   // P1-19: --fix-semantic без --semantic — явная ошибка exit 2
@@ -1362,6 +1401,42 @@ try {
       provData?.note.includes('не является оценкой precision/recall') &&
       (provData?.byRule?.['SA-STR-006']?.external ?? 0) > 0,
     `status=${provJson.status} ext=${provData?.externalCases} syn=${provData?.syntheticCases}`,
+  );
+
+  // P2-72.1: rules --format валидируется во всех ветках (список/provenance/domain-metrics)
+  const rulesBadFmt = await runCli(['rules', '--format', 'bogus'], repoRoot);
+  const rulesProvBadFmt = await runCli(
+    ['rules', '--provenance', '--format', 'bogus'],
+    repoRoot,
+  );
+  const rulesDomBadFmt = await runCli(
+    ['rules', '--domain-metrics', '--format', 'bogus'],
+    repoRoot,
+  );
+  check(
+    'P2-72.1: rules --format bogus → exit 2 с сообщением (включая --provenance/--domain-metrics)',
+    rulesBadFmt.status === 2 &&
+      rulesBadFmt.stderr.includes('Неизвестный формат') &&
+      rulesProvBadFmt.status === 2 &&
+      rulesProvBadFmt.stderr.includes('text|json') &&
+      rulesDomBadFmt.status === 2 &&
+      rulesDomBadFmt.stderr.includes('text|json'),
+    `status=${rulesBadFmt.status}/${rulesProvBadFmt.status}/${rulesDomBadFmt.status} stderr=${rulesBadFmt.stderr.trim().split('\n')[0] ?? ''}`,
+  );
+
+  // P2-74.1: зависимые/взаимоисключающие опции rules не игнорируются молча
+  const rulesExtAlone = await runCli(['rules', '--external-metrics'], repoRoot);
+  const rulesProvDom = await runCli(
+    ['rules', '--provenance', '--domain-metrics'],
+    repoRoot,
+  );
+  check(
+    'P2-74.1: rules --external-metrics без --provenance и --provenance + --domain-metrics → exit 2',
+    rulesExtAlone.status === 2 &&
+      rulesExtAlone.stderr.includes('--provenance') &&
+      rulesProvDom.status === 2 &&
+      rulesProvDom.stderr.includes('взаимоисключающие'),
+    `status=${rulesExtAlone.status}/${rulesProvDom.status} stderr=${rulesExtAlone.stderr.trim().split('\n')[0] ?? ''}`,
   );
 
   // P2-36.3 (остаток): precision/нижняя граница recall на внешних/живых кейсах отдельно от gate

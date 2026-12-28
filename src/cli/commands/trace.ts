@@ -87,6 +87,31 @@ export function registerTraceCommand(
     )
     .action(async (root: string, opts) => {
       try {
+        const format = opts.format as string;
+        if (!['text', 'json', 'csv', 'html', 'xlsx', 'reqif'].includes(format)) {
+          io.fail(`Неизвестный формат "${format}": ожидается text|json|csv|html|xlsx|reqif`);
+          return;
+        }
+        if (
+          typeof opts.coverageFeedback === 'string' &&
+          opts.coverageFeedback &&
+          format !== 'text' &&
+          format !== 'json'
+        ) {
+          io.fail(
+            `С --coverage-feedback поддерживается только --format text|json, получено "${format}"`,
+          );
+          return;
+        }
+        if (
+          typeof opts.output === 'string' &&
+          opts.output &&
+          format !== 'xlsx' &&
+          format !== 'reqif'
+        ) {
+          io.fail(`--output используется только с --format xlsx|reqif, получено "${format}"`);
+          return;
+        }
         const cwd = process.cwd();
         let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
         for (const preset of (opts.preset as string[]) ?? [])

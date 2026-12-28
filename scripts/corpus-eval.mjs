@@ -131,6 +131,38 @@ const args = process.argv.slice(2);
 function hasFlag(name) {
   return args.includes(name);
 }
+// P2-73: явно переданные опции не должны молча игнорироваться при опечатке.
+function optionValue(name) {
+  const idx = args.indexOf(name);
+  if (idx >= 0) {
+    const value = args[idx + 1];
+    if (value === undefined || value.startsWith('--')) {
+      console.error(`corpus-eval: для ${name} требуется значение`);
+      process.exit(2);
+    }
+    return value;
+  }
+  const eq = args.find((a) => a.startsWith(`${name}=`));
+  if (eq !== undefined) {
+    const value = eq.slice(name.length + 1);
+    if (!value) {
+      console.error(`corpus-eval: для ${name} требуется значение`);
+      process.exit(2);
+    }
+    return value;
+  }
+  return undefined;
+}
+function percentFlag(name) {
+  const raw = optionValue(name);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    console.error(`corpus-eval: ${name} должен быть числом 0..100, получено "${raw}"`);
+    process.exit(2);
+  }
+  return n;
+}
 
 // P2-36.2 (остаток): группы одинаковых текстов — не независимые наблюдения корпуса.
 if (hasFlag('--clone-groups')) {
@@ -146,12 +178,8 @@ if (hasFlag('--clone-groups')) {
   }
   console.log('');
 }
-function flagValue(name) {
-  const idx = args.indexOf(name);
-  return idx >= 0 && args[idx + 1] !== undefined ? Number(args[idx + 1]) : undefined;
-}
-const failPrecision = flagValue('--fail-under-precision');
-const failRecall = flagValue('--fail-under-recall');
+const failPrecision = percentFlag('--fail-under-precision');
+const failRecall = percentFlag('--fail-under-recall');
 let gateFailed = false;
 
 for (const stemmed of [false, true]) {
@@ -220,18 +248,25 @@ for (const stemmed of [false, true]) {
 // P2-36: независимый внешний корпус ReqEval (NLP4RE 2020, CC BY 4.0) —
 // аннотация неоднозначных местоимений, не используется для обучения sa-kit.
 // Путь к клону https://github.com/frieden84/nlp4re-reqeval (или каталог с data/*.tsv).
-const reqEvalArg = (() => {
-  const idx = args.indexOf('--reqeval-dir');
-  if (idx >= 0) return args[idx + 1];
-  const eq = args.find((a) => a.startsWith('--reqeval-dir='));
-  return eq ? eq.slice('--reqeval-dir='.length) : undefined;
-})();
+const reqEvalArg = optionValue('--reqeval-dir');
 const reqEvalDir = reqEvalArg
   ? resolve(reqEvalArg)
   : join(repoRoot, '..', 'nlp4re-reqeval');
 const reqEvalFiles = ['data/training.tsv', 'data/test.tsv']
   .map((rel) => join(reqEvalDir, rel))
   .filter((p) => existsSync(p));
+if (reqEvalArg !== undefined) {
+  if (!existsSync(reqEvalDir)) {
+    console.error(`corpus-eval: каталог ReqEval не найден: ${reqEvalDir}`);
+    process.exit(2);
+  }
+  if (reqEvalFiles.length === 0) {
+    console.error(
+      `corpus-eval: в каталоге ReqEval нет data/training.tsv или data/test.tsv: ${reqEvalDir}`,
+    );
+    process.exit(2);
+  }
+}
 if (reqEvalFiles.length === 0) {
   console.log(
     'Внешний корпус ReqEval не найден (--reqeval-dir <path-to-nlp4re-reqeval>); внешний гейт пропущен.',
@@ -289,12 +324,7 @@ if (reqEvalFiles.length === 0) {
 // Маппинг на правила sa-kit намеренно консервативный/приблизительный: определения
 // INCOSE шире (например R07&08 включает escape clauses, R18 — любой «and»), поэтому
 // это информационный отчёт о границах покрытия, а не строгий per-rule gate.
-const incoseArg = (() => {
-  const idx = args.indexOf('--incose-csv');
-  if (idx >= 0) return args[idx + 1];
-  const eq = args.find((a) => a.startsWith('--incose-csv='));
-  return eq ? eq.slice('--incose-csv='.length) : undefined;
-})();
+const incoseArg = optionValue('--incose-csv');
 const INCOSE_MAP = {
   'R07&08': 'SA-STR-006', // vague terms + escape clauses → словари туманных слов (EN)
   // R09/R26/R32 сюда не маппим: широкий словарь 006 даёт на них P=4–11% (FP от всех
@@ -309,8 +339,13 @@ const INCOSE_MAP = {
   R33: 'SA-STR-030', // range of values → единица без допуска
   R18: 'SA-STR-028', // single thought → составное требование (только ≥2 модальности)
 };
-if (incoseArg && existsSync(resolve(incoseArg))) {
-  const raw = readFileSync(resolve(incoseArg), 'utf8').trim().split(/\r?\n/);
+if (incoseArg !== undefined) {
+  const incosePath = resolve(incoseArg);
+  if (!existsSync(incosePath)) {
+    console.error(`corpus-eval: файл INCOSE CSV не найден: ${incosePath}`);
+    process.exit(2);
+  }
+  const raw = readFileSync(incosePath, 'utf8').trim().split(/\r?\n/);
   const header = raw[0].split(',');
   const config = structuredClone(DEFAULT_CONFIG);
   config.dictionaries.languages = ['en'];
@@ -376,14 +411,14 @@ if (incoseArg && existsSync(resolve(incoseArg))) {
 // P2-36.1/F-33.1: третий независимый корпус PROMISE_exp (Lima et al., SBES 2019) —
 // 969 требований из 47 проектов с разметкой F/PE/A/SE/...; информационный отчёт
 // без провала основного gate: маппинг приблизительный (не все NFR имеют числовой порог).
-const promiseArg = (() => {
-  const idx = args.indexOf('--promise-csv');
-  if (idx >= 0) return args[idx + 1];
-  const eq = args.find((a) => a.startsWith('--promise-csv='));
-  return eq ? eq.slice('--promise-csv='.length) : undefined;
-})();
-if (promiseArg && existsSync(resolve(promiseArg))) {
-  const rows = parsePromiseCsv(readFileSync(resolve(promiseArg), 'utf8'));
+const promiseArg = optionValue('--promise-csv');
+if (promiseArg !== undefined) {
+  const promisePath = resolve(promiseArg);
+  if (!existsSync(promisePath)) {
+    console.error(`corpus-eval: файл PROMISE CSV не найден: ${promisePath}`);
+    process.exit(2);
+  }
+  const rows = parsePromiseCsv(readFileSync(promisePath, 'utf8'));
   const config = structuredClone(DEFAULT_CONFIG);
   config.dictionaries.languages = ['en'];
   const evaluatePromise = (splitRows) => {

@@ -5,7 +5,7 @@
  * Использование: npm run build && node scripts/holdout-physical-test.mjs
  */
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -67,6 +67,55 @@ try {
     promiseOut.includes('PROMISE профиль Structural-правил');
   console.log(`${promiseOk ? 'PASS' : 'FAIL'}  P2-36.1/F-33.1: PROMISE_exp --promise-csv даёт dev/test SA-STR-034`);
   if (!promiseOk) process.exitCode = 1;
+
+  // P2-73: явные внешние пути и пороги валидируются, а не игнорируются молча
+  const evalRun = (args) =>
+    spawnSync(process.execPath, [join(repoRoot, 'scripts', 'corpus-eval.mjs'), ...args], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+  const missingPromise = evalRun(['--promise-csv', join(tmp, 'no-promise.csv')]);
+  const missingIncose = evalRun(['--incose-csv', join(tmp, 'no-incose.csv')]);
+  const missingReqEval = evalRun(['--reqeval-dir', join(tmp, 'no-reqeval')]);
+  const missingValue = evalRun(['--promise-csv']);
+  const badGate = evalRun(['--fail-under-precision', 'abc']);
+  const badRange = evalRun(['--fail-under-recall', '101']);
+  const p731 =
+    missingPromise.status === 2 &&
+    `${missingPromise.stdout}${missingPromise.stderr}`.includes('PROMISE CSV не найден') &&
+    missingIncose.status === 2 &&
+    `${missingIncose.stdout}${missingIncose.stderr}`.includes('INCOSE CSV не найден') &&
+    missingValue.status === 2 &&
+    `${missingValue.stdout}${missingValue.stderr}`.includes('требуется значение');
+  console.log(`${p731 ? 'PASS' : 'FAIL'}  P2-73.1: --promise-csv/--incose-csv без значения или файла → exit 2`);
+  if (!p731) process.exitCode = 1;
+  const reqevalDir = join(tmp, 'reqeval');
+  mkdirSync(join(reqevalDir, 'data'), { recursive: true });
+  writeFileSync(
+    join(reqevalDir, 'data', 'training.tsv'),
+    'id\ttext\tclass\n1\tThe report is generated at night.\tNOCUOUS\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(reqevalDir, 'data', 'test.tsv'),
+    'id\ttext\tclass\n2\tIt is generated.\tINNOCUOUS\n',
+    'utf8',
+  );
+  const validReqEval = evalRun(['--reqeval-dir', reqevalDir]);
+  const p732 =
+    missingReqEval.status === 2 &&
+    `${missingReqEval.stdout}${missingReqEval.stderr}`.includes('каталог ReqEval не найден') &&
+    validReqEval.status === 0 &&
+    `${validReqEval.stdout}${validReqEval.stderr}`.includes('## ReqEval');
+  console.log(`${p732 ? 'PASS' : 'FAIL'}  P2-73.2: --reqeval-dir проверяет каталог/TSV, валидный каталог работает`);
+  if (!p732) process.exitCode = 1;
+  const p733 =
+    badGate.status === 2 &&
+    `${badGate.stdout}${badGate.stderr}`.includes('0..100') &&
+    badRange.status === 2 &&
+    `${badRange.stdout}${badRange.stderr}`.includes('0..100');
+  console.log(`${p733 ? 'PASS' : 'FAIL'}  P2-73.3: --fail-under-precision/recall валидируют число 0..100`);
+  if (!p733) process.exitCode = 1;
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -592,6 +592,31 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (102): P2-74 зависимые/взаимоисключающие опции CLI; P2-74 закрыта
+
+- **P2-74.1**: `rules --external-metrics` без `--provenance` → exit 2 («используется только вместе с --provenance»); `rules --provenance --domain-metrics` одновременно → exit 2 («взаимоисключающие: укажите один режим») вместо молчаливого приоритета domain-metrics.
+- **P2-74.2**: `trace --output <file>` допустим только с `--format xlsx|reqif`; с text/json/csv/html и `--coverage-feedback` → exit 2 вместо молчаливого игнорирования `--output`.
+- Регрессии в `scripts/cli-physical-test.mjs`.
+
+Проверено: физический прогон собранного `dist/cli/index.js` на tmp-проектах: все недопустимые комбинации → exit 2 с сообщением, `rules --provenance --external-metrics --format json` и `trace --format xlsx|reqif --output` работают; `scripts/cli-physical-test.mjs` PASS.
+
+### Проход 2026-12-28 (101): P2-73 валидация аргументов `corpus-eval`; P2-73 закрыта
+
+- **P2-73.1**: явные `--promise-csv`/`--incose-csv` без значения или с несуществующим файлом → stderr «… не найден»/«требуется значение» и exit 2 (раньше молча пропускались с exit 0); отсутствие опции по-прежнему штатный режим без внешнего корпуса.
+- **P2-73.2**: явный `--reqeval-dir` проверяет существование каталога и наличие `data/training.tsv`/`data/test.tsv` (exit 2), неявный путь по умолчанию остаётся мягким пропуском.
+- **P2-73.3**: `--fail-under-precision`/`--fail-under-recall` валидируются как конечное число 0..100 (без значения/NaN/вне диапазона → exit 2; поддержана форма `=значение`).
+- Регрессии в `scripts/holdout-physical-test.mjs` (реальные запуски `corpus-eval.mjs`).
+
+Проверено: физические прогоны `corpus-eval.mjs` на missing-путях/без значений/невалидных порогах → exit 2 с сообщениями, на валидном ReqEval-каталоге и PROMISE/INCOSE — exit 0; `scripts/holdout-physical-test.mjs` PASS (5/5).
+
+### Проход 2026-12-28 (100): P2-72 валидация `--format` в `rules` и `trace`; P2-72 закрыта
+
+- **P2-72.1**: `sa-kit rules --format bogus` (а также с `--provenance`/`--domain-metrics`) больше не печатает молча текст с exit 0 — exit 2 и «Неизвестный формат \"…\": ожидается text|json» (проверка до чтения корпуса).
+- **P2-72.2**: `sa-kit trace` валидирует `--format text|json|csv|html|xlsx|reqif`; с `--coverage-feedback` допускает только `text|json` (остальные форматы — exit 2, раньше молча печатался текст).
+- Регрессии в `scripts/cli-physical-test.mjs` (реальные процессы dist на tmp-проектах).
+
+Проверено: физический прогон собранного `dist/cli/index.js` на tmp-проекте: все невалидные комбинации → exit 2 с сообщением, валидные `--format json|text` и `--coverage-feedback --format json` работают; `scripts/cli-physical-test.mjs` PASS.
+
 ### Проход 2026-12-28 (99): третий внешний корпус PROMISE_exp; F-33.1 закрыта
 
 - **P2-36.1/F-33.1**: подключён третий независимый корпус PROMISE_exp (Lima et al., SBES 2019; 969 требований из 47 проектов) — `parsePromiseCsv` в `src/core/rules/provenance.ts` и флаг `scripts/corpus-eval.mjs --promise-csv <PROMISE_exp.csv>` с hold-out dev/test; информационный отчёт без провала основного gate (маппинг приблизительный: не каждый NFR содержит числовой порог). SA-STR-034 на 525 NFR/444 F: **TP=371, FP=0, FN=154, P=100%, R=71%** (dev 70%, test 72%); это закрывает остаток F-33.1 по внешним метрикам точности. docs/BENCHMARK, unit-тест парсера и физический сценарий в `scripts/holdout-physical-test.mjs`.
