@@ -89,7 +89,16 @@ jobs:
       - name: Обновить npm CLI для OIDC trusted publishing
         run: npm install -g npm@latest
       - name: Publish with provenance
-        run: npm publish --provenance --access public
+        # npm требует --tag при публикации prerelease-версии (0.0.4-alpha падал с
+        # "You must specify a tag using --tag when publishing a prerelease version");
+        # тег берём из первого идентификатора prerelease (alpha/beta/...), latest не двигаем.
+        run: |
+          PUBLISH_TAG=$(node -p "const v=require('./package.json').version; const pre=v.split('-')[1]; pre ? pre.split('.')[0] : ''")
+          if [ -n "$PUBLISH_TAG" ]; then
+            npm publish --provenance --access public --tag "$PUBLISH_TAG"
+          else
+            npm publish --provenance --access public
+          fi
       # P1-44: после публикации проверяем, что packument отдал readme для latest-версии
       # (страница npm без README — известный дефект staged publishing, npm/cli#9405;
       # визуальная проверка страницы остаётся шагом мейнтейнера).

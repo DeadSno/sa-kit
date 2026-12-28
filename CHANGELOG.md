@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-28 (105): фикс публикации prerelease в release workflow
+
+- **Release workflow**: шаг «Publish with provenance» передаёт `--tag <prerelease-id>` (для `0.0.4-alpha` — `alpha`): npm отклоняет публикацию prerelease-версии без `--tag` («You must specify a tag using --tag when publishing a prerelease version») — первый запуск релиза 0.0.4-alpha прошёл verify-джоб, но publish упал на этом шаге (до реестра публикация не дошла, GitHub Release не создан). Для стабильных версий поведение прежнее (`latest` не двигается для prerelease). Тег `v0.0.4-alpha` переставлен на коммит с исправлением.
+
+Проверено: первый запуск `release.yml` (2026-12-28) — verify PASS, publish FAIL с указанной ошибкой npm; локально вычисление тега: `0.0.4-alpha` → `alpha`, стабильная версия → пусто (без `--tag`).
+
 ## [0.0.4-alpha] — 2026-12-28
 
 ### Проход 2026-12-27: P1-36, P1-37, P1-38 (нормализация путей и confinement)
