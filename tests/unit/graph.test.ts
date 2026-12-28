@@ -1,4 +1,5 @@
 import {
+  applyFrontmatterRelations,
   buildRequirementGraph,
   findGraphCycles,
   formatGraph,
@@ -109,6 +110,34 @@ describe('requirement graph (F-11)', () => {
         (p) => p.from === 'US-001' && p.to === 'FR-01',
       ),
     ).toBe(false);
+  });
+
+  it('F-30.4: applyFrontmatterRelations добавляет relations и сохраняет frontmatter валидным', () => {
+    const src =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nРеализует FR-01.\n';
+    const applied = applyFrontmatterRelations(src, [
+      { relation: 'implements', to: 'FR-01' },
+      { relation: 'depends-on', to: 'NFR-01' },
+    ]);
+    expect(applied).not.toBeNull();
+    const parsed = parseDocument('a.md', applied as string);
+    expect(parsed.frontmatterError).toBeNull();
+    expect(Array.isArray(parsed.frontmatter?.relations)).toBe(true);
+    expect(parsed.frontmatter?.relations as unknown[] | undefined).toHaveLength(2);
+    // Повторное применение не дублирует (предложения уже во frontmatter → пусто).
+    const again = applyFrontmatterRelations(applied as string, []);
+    expect(again).toBeNull();
+    // Расширение существующего relations.
+    const existing =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nrelations:\n  - related:FR-02\n---\n\n# T\n\nТекст.\n';
+    const extended = applyFrontmatterRelations(existing, [{ relation: 'implements', to: 'FR-01' }]);
+    const parsed2 = parseDocument('b.md', extended as string);
+    expect(parsed2.frontmatterError).toBeNull();
+    expect(parsed2.frontmatter?.relations as unknown[] | undefined).toHaveLength(2);
+    // Без frontmatter — null.
+    expect(
+      applyFrontmatterRelations('# T\n\nТекст.\n', [{ relation: 'implements', to: 'FR-01' }]),
+    ).toBeNull();
   });
 
   it('F-30.3: graphImpact транзитивен по слоям; findGraphCycles находит цикл supersedes', () => {

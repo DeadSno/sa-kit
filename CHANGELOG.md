@@ -380,6 +380,12 @@
 
 Проверено: unit-тест severity правил в гейтах, temp-CLI `lint --gate discovery` на реестре без владельца → SA-STR-035 error; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (53): F-30.4 `trace migrate --apply`
+
+- **F-30.4 (частично)**: `applyFrontmatterRelations` + `trace migrate --apply` — запись предложенных inline-связей в frontmatter `relations` (новый блок или расширение существующего, атомарная запись, повтор безопасен); `--json` с `updated`.
+
+Проверено: unit-тест (новый/существующий relations, без frontmatter → null), temp-CLI: `--apply` добавил `relations: - implements:FR-01`, повтор → «миграция не требуется», lint без новых ошибок/SA-STR-010.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

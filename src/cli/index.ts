@@ -11,6 +11,7 @@ import {
   ARTIFACT_TEMPLATES,
   applyBaseline,
   applyDomainProfile,
+  applyFrontmatterRelations,
   applyLifecycleGate,
   applyRoleProfile,
   applySaKitPreset,
@@ -1228,9 +1229,10 @@ const traceCommand = program
 // F-30.4: миграция inline-связей в frontmatter `relations` (dry-run по умолчанию — ничего не пишет).
 traceCommand
   .command('migrate')
-  .description('Предложить перенос inline-связей в frontmatter relations (F-30.4)')
+  .description('Перенести inline-связи во frontmatter relations (F-30.4; по умолчанию dry-run)')
   .option('--config <path>', 'путь к sa-kit.config.json')
-  .option('--dry-run', 'только показать предложения, файлы не менять', true)
+  .option('--dry-run', 'только показать предложения, файлы не менять (по умолчанию)')
+  .option('--apply', 'записать предложенные связи во frontmatter relations (атомарно)')
   .option('--json', 'вывести предложения в JSON')
   .action((opts) => {
     try {
@@ -1239,10 +1241,48 @@ traceCommand
       const docs = docsOfInputs(readInputs(collectFiles([], config, cwd), cwd), config);
       const graph = buildRequirementGraph(docs);
       const proposals = suggestFrontmatterRelations(docs, graph);
+      const apply = opts.apply === true;
+      if (apply && proposals.length > 0) {
+        const byPath = new Map<string, typeof proposals>();
+        for (const p of proposals) {
+          const list = byPath.get(p.path) ?? [];
+          list.push(p);
+          byPath.set(p.path, list);
+        }
+        let updated = 0;
+        const skipped: string[] = [];
+        for (const [path, list] of byPath) {
+          const abs = resolve(cwd, path);
+          if (!existsSync(abs)) continue;
+          const source = readFileSync(abs, 'utf8');
+          const next = applyFrontmatterRelations(source, list);
+          if (next === null || next === source) {
+            skipped.push(path);
+            continue;
+          }
+          atomicWriteTextFileSync(abs, next);
+          updated++;
+        }
+        for (const path of skipped) {
+          cliErr(`sa-kit: migrate пропущен ${path}: нет frontmatter или нечего добавлять`);
+        }
+        if (opts.json === true) {
+          cliLog(
+            JSON.stringify(
+              { dryRun: false, graphSchemaVersion: graph.schemaVersion, updated, proposals },
+              null,
+              2,
+            ),
+          );
+          return;
+        }
+        cliLog(`Обновлено файлов: ${updated}, предложений: ${proposals.length}`);
+        return;
+      }
       if (opts.json === true) {
         cliLog(
           JSON.stringify(
-            { dryRun: true, graphSchemaVersion: graph.schemaVersion, proposals },
+            { dryRun: !apply, graphSchemaVersion: graph.schemaVersion, proposals },
             null,
             2,
           ),
@@ -1257,6 +1297,7 @@ traceCommand
       for (const p of proposals) {
         cliLog(`  ${p.path}: ${p.from} -> ${p.to} (${p.relation}, ${p.source})`);
       }
+      cliLog('Для записи добавьте --apply.');
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

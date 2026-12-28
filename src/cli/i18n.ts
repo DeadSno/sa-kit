@@ -55,6 +55,19 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'impact для требований, изменённых с git-рефа (F-30.3)',
     'impact for requirements changed since a git ref (F-30.3)',
   ],
+  [
+    'Перенести inline-связи во frontmatter relations (F-30.4; по умолчанию dry-run)',
+    'Move inline relations into frontmatter relations (F-30.4; dry-run by default)',
+  ],
+  [
+    'только показать предложения, файлы не менять (по умолчанию)',
+    'show proposals only, do not modify files (default)',
+  ],
+  [
+    'записать предложенные связи во frontmatter relations (атомарно)',
+    'write proposed relations into frontmatter relations (atomic)',
+  ],
+  ['вывести предложения в JSON', 'output proposals as JSON'],
   ['не использовать кэш семантики', 'do not use the semantic cache'],
   [
     'режим коллекций: несколько требований в одном файле (### FR-01 …)',

@@ -410,6 +410,54 @@ export function findGraphCycles(graph: RequirementGraph, relations?: GraphRelati
   return cycles;
 }
 
+/**
+ * F-30.4: добавляет предложенные связи в frontmatter `relations` (YAML-список строк
+ * `relation:target`), сохраняя остальной текст. Возвращает null, если frontmatter нет
+ * или добавлять нечего.
+ */
+export function applyFrontmatterRelations(
+  source: string,
+  proposals: Pick<RelationMigrationProposal, 'relation' | 'to'>[],
+): string | null {
+  if (proposals.length === 0) return null;
+  const lines = source.split('\n');
+  if (lines[0]?.trim() !== '---') return null;
+  let close = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]?.trim() === '---') {
+      close = i;
+      break;
+    }
+  }
+  if (close < 0) return null;
+  // Ищем существующий блок relations: верхнеуровневый ключ `relations:`.
+  let relIdx = -1;
+  for (let i = 1; i < close; i++) {
+    if (/^relations\s*:/i.test(lines[i] ?? '')) {
+      relIdx = i;
+      break;
+    }
+  }
+  if (relIdx >= 0) {
+    // Дописываем в конец блока relations (строки с отступом или элементы списка).
+    const isRelLine = (l: string | undefined): boolean =>
+      l === undefined || l === '' || /^\s+/.test(l) || /^\s*-/.test(l);
+    let insertAt = relIdx + 1;
+    while (insertAt < close && isRelLine(lines[insertAt])) {
+      if ((lines[insertAt] ?? '').trim() === '') break;
+      insertAt++;
+    }
+    // Если существующий список без отступа (`- implements:FR-01`) — пишем в том же стиле.
+    const firstItem = lines[relIdx + 1] ?? '';
+    const indent = /^\s*-/.test(firstItem) ? (firstItem.match(/^\s*/)?.[0] ?? '') : '  ';
+    const styledEntries = proposals.map((p) => `${indent}- ${p.relation}:${p.to}`);
+    lines.splice(insertAt, 0, ...styledEntries);
+    return lines.join('\n');
+  }
+  lines.splice(close, 0, 'relations:', ...proposals.map((p) => `  - ${p.relation}:${p.to}`));
+  return lines.join('\n');
+}
+
 function mermaidId(id: string): string {
   return `n_${id.replace(/[^A-Za-z0-9]/g, '')}`;
 }
