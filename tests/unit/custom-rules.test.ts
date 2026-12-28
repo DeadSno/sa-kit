@@ -53,6 +53,44 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(d?.severity).toBe('warn');
   });
 
+  it('P0-20: паттерны с пустым матчем (x*, (?:), ^, a?) не зацикливаются и не дают пустых диагностик', () => {
+    for (const pattern of ['x*', '(?:)', '^', 'a?']) {
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.customRules = [
+        {
+          id: 'SA-CUS-001',
+          title: 't',
+          kind: 'pattern',
+          pattern,
+          message: 'hit «{match}»',
+          severity: 'warn',
+        },
+      ];
+      // До фикса каждый из этих паттернов вешал процесс (exec без сдвига lastIndex).
+      const report = runStructural([{ path: 'a.md', source: wrap('Текст.') }], config);
+      const diags = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-CUS-001');
+      // Пустые матчи не засчитываются: ни одной диагностики с пустым {match}.
+      expect(diags.every((d) => !d.message.includes('«»'))).toBe(true);
+      if (pattern !== 'a?') expect(diags).toHaveLength(0);
+    }
+    // Непустые матчи того же x* по-прежнему находятся.
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-001',
+        title: 't',
+        kind: 'pattern',
+        pattern: 'x+',
+        message: 'hit «{match}»',
+        severity: 'warn',
+      },
+    ];
+    const report = runStructural([{ path: 'a.md', source: wrap('xxx тут.') }], config);
+    const diags = (report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-CUS-001');
+    expect(diags.length).toBeGreaterThan(0);
+    expect(diags[0]?.message).toContain('«xxx»');
+  });
+
   it('F-31.5: required-field и required-section срабатывают и проходят; валидация манифеста', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.customRules = [
@@ -280,6 +318,41 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(() =>
       validateCustomRules([{ ...MANUAL_RULE, pattern: 'a'.repeat(501) }], 'config.json'),
     ).toThrow(/500 символов/);
+    // P2-80: экранирования и классы не флагаются (раньше — ложные отказы):
+    // повтор литерала \*, класс с квантификаторными символами, литеральный бэкслеш в классе.
+    // (Сам [\1] при флагах iu — Invalid decimal escape уже на компиляции регулярки,
+    // а не ложное срабатывание гарда, поэтому в accept-список не входит.)
+    for (const pattern of ['\\*+', '[*+]', '\\}+', '\\\\1', '[\\d*]+', '[\\\\1]']) {
+      expect(
+        () => validateCustomRules([{ ...MANUAL_RULE, pattern }], 'config.json'),
+        pattern,
+      ).not.toThrow();
+    }
+    // Настоящие обратные ссылки вне класса по-прежнему отклоняются.
+    expect(() =>
+      validateCustomRules([{ ...MANUAL_RULE, pattern: '(ab)\\1' }], 'config.json'),
+    ).toThrow(/обратные ссылки/);
+  });
+
+  it('P0-21: ReDoS-гвард применяется к каждой части kind=section-order', () => {
+    const sectionOrder = (pattern: string): CustomRuleConfig => ({
+      id: 'SA-CUS-002',
+      title: 't',
+      kind: 'section-order',
+      pattern,
+      message: 'm',
+      severity: 'warn',
+    });
+    // До фикса части только компилировались — (a+)+$ проходил и вешал .test() на заголовке.
+    expect(() => validateCustomRules([sectionOrder('(a+)+$ > Second')], 'config.json')).toThrow(
+      /небезопасный паттерн/,
+    );
+    expect(() => validateCustomRules([sectionOrder('First > (a|aa)+$')], 'config.json')).toThrow(
+      /небезопасный паттерн/,
+    );
+    expect(() =>
+      validateCustomRules([sectionOrder('контекст>решение>последствия')], 'config.json'),
+    ).not.toThrow();
   });
 
   it('F-03: тематические паки technical/bureaucratic подключаются через packs', () => {

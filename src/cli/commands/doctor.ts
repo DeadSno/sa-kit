@@ -4,7 +4,10 @@ import type { Command } from 'commander';
 import {
   CORE_VERSION,
   findConfigFile,
+  idPatternCacheSize,
   listRuleDefinitions,
+  parseCacheSize,
+  regexCacheSize,
   type SaKitConfig,
   SEMANTIC_RULES,
   workspaceFor,
@@ -59,6 +62,12 @@ export function registerDoctorCommand(program: Command, io: CliIo, collector: Do
           'Файлы требований',
           true,
           `найдено=${collector.collectFiles([], config, cwd).length}`,
+        );
+        // P2-82: размеры долгоживущих кэшей (лимиты — 256 у каждого).
+        check(
+          'Кэши',
+          true,
+          `parse=${parseCacheSize()} regex=${regexCacheSize()} idPatterns=${idPatternCacheSize()} (кап 256)`,
         );
       } catch (err) {
         check('Конфиг', false, err instanceof Error ? err.message : String(err));

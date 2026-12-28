@@ -45,13 +45,15 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
-      - name: Physical tests (LSP, semantic, CLI, Action, MCP HTTP)
+      - name: Physical tests (LSP, semantic, CLI, Action, MCP HTTP, holdout, sync-conflict)
         run: |
           node scripts/lsp-physical-test.mjs
           node scripts/semantic-physical-test.mjs
           node scripts/cli-physical-test.mjs
           node scripts/action-physical-test.mjs
           node scripts/mcp-http-physical-test.mjs
+          node scripts/holdout-physical-test.mjs
+          node scripts/sync-conflict-physical-test.mjs
       - name: Pack smoke
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"

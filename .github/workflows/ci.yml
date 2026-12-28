@@ -63,6 +63,10 @@ jobs:
         run: node scripts/mcp-http-physical-test.mjs
       - name: RootDir physical test (cwd != rootDir, LSP/MCP)
         run: node scripts/rootdir-physical-test.mjs
+      - name: Holdout physical test (INCOSE/PROMISE dev/test split)
+        run: node scripts/holdout-physical-test.mjs
+      - name: Sync conflict physical test (MCP sa_sync_jira + loopback stub)
+        run: node scripts/sync-conflict-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

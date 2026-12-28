@@ -27,12 +27,38 @@ import {
   cachedRegExp,
   escapeRegExp,
   hasHeading,
-  joinedText,
   ROLE_GOAL_RE,
   sectionText,
   stemPattern,
   triadScopeText,
 } from '../helpers.js';
+
+// P2-84: SA-STR-009 — стемы только с начала слова (`terror` не содержит `error`),
+// «сбо» уточнено до словоформ сбоя (не «сбор»). Засчитывается заголовок о негативе/
+// ошибках либо предложение, где совпадение сопровождено условием (при/если/…)
+// или действием обработки (возвращает/показывает/обрабатывает/…): случайное
+// упоминание слова «ошибка» без сценарного контекста не закрывает правило.
+const NEGATIVE_STEM_SRC =
+  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid';
+const NEGATIVE_STEM_RE = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${NEGATIVE_STEM_SRC})`, 'iu');
+const NEGATIVE_CONDITION_RE =
+  /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on)(?![\p{L}])/iu;
+const NEGATIVE_HANDLING_RE =
+  /(?:обраб|возвращ|вывод|вывест|выда|сообщ|показ|отображ|блокир|отклон|отказ|запрещ|заверш|перенаправ|логир|запис|повтор|игнор|сброс|сбрасыв|очист|rollback|retry|handle|return|show|display|report|reject|block|abort|log|ignor|skip|reset)/iu;
+
+function hasNegativeScenario(doc: {
+  headings: { text: string }[];
+  segments: { text: string }[];
+}): boolean {
+  if (doc.headings.some((h) => NEGATIVE_STEM_RE.test(h.text))) return true;
+  for (const segment of doc.segments) {
+    for (const sentence of segment.text.split(/(?<=[.!?…])\s+|\n+/u)) {
+      if (!NEGATIVE_STEM_RE.test(sentence)) continue;
+      if (NEGATIVE_CONDITION_RE.test(sentence) || NEGATIVE_HANDLING_RE.test(sentence)) return true;
+    }
+  }
+  return false;
+}
 
 /** P2-70.3: семейство правил basic (SA-STR-001…SA-STR-016). */
 export const BASIC_RULES: RuleDef[] = [
@@ -278,10 +304,7 @@ export const BASIC_RULES: RuleDef[] = [
     title: 'Нет негативного сценария / обработки ошибок',
     defaultSeverity: 'warn',
     check: ({ doc }) => {
-      const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
-      return /(негативн|ошибк|исключ|сбо|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid)/i.test(
-        haystack,
-      )
+      return hasNegativeScenario(doc)
         ? []
         : [
             diag(
@@ -438,8 +461,19 @@ export const BASIC_RULES: RuleDef[] = [
       // process.cwd() сервера (LSP/VS Code могут стартовать вне проекта).
       const docAbs = root && !isAbsolute(doc.path) ? resolve(root, doc.path) : resolve(doc.path);
       const docDir = dirname(docAbs);
-      const within = (p: string): boolean =>
-        !root || p === root || p.startsWith(root + sep) || p.startsWith(`${root}/`);
+      // P2-85: на Windows сравнение префикса без учёта регистра (root и путь из
+      // LSP-URI могут различаться регистром одного сегмента) — иначе проверка
+      // молча пропускала ссылку, считая её «вне воркспейса». На POSIX регистр значим.
+      const fold =
+        process.platform === 'win32'
+          ? (s: string): string => s.toLowerCase()
+          : (s: string): string => s;
+      const rootCmp = root ? fold(root) : undefined;
+      const within = (p: string): boolean => {
+        if (!rootCmp) return true;
+        const pCmp = fold(p);
+        return pCmp === rootCmp || pCmp.startsWith(rootCmp + sep) || pCmp.startsWith(`${rootCmp}/`);
+      };
       for (const link of doc.links) {
         const url = link.url.trim();
         // P2-64.5: file:/ftp: — не локальные относительные ссылки, SA-STR-011 их не проверяет.
@@ -510,7 +544,7 @@ export const BASIC_RULES: RuleDef[] = [
 
   {
     id: 'SA-STR-015',
-    title: 'Файл назван не по конвенции <ID>.md (опция ids.pathConvention)',
+    title: 'Файл назван не по конвенции <ID>.md/<ID>.adoc (опция ids.pathConvention)',
     defaultSeverity: 'error',
     check: ({ doc, config }) => {
       if (!config.ids.pathConvention) return [];
@@ -518,12 +552,16 @@ export const BASIC_RULES: RuleDef[] = [
       const id = doc.frontmatter?.id;
       if (!id) return [];
       const base = doc.path.split(/[\\/]/).pop() ?? doc.path;
-      return base === `${id}.md`
+      // P2-83: AsciiDoc-документы называются <ID>.adoc — принимаем расширение
+      // исходного файла (.adoc/.md), в сообщении ожидаемое имя с тем же расширением.
+      const ext = base.toLowerCase().endsWith('.adoc') ? '.adoc' : '.md';
+      const expected = `${id}${ext}`;
+      return base === expected
         ? []
         : [
             diag(
               'SA-STR-015',
-              `Имя файла "${base}" не соответствует ID: ожидается ${id}.md`,
+              `Имя файла "${base}" не соответствует ID: ожидается ${expected}`,
               topRange(),
             ),
           ];

@@ -486,6 +486,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Rule-паки и кастомные правила', 'Rule packs and custom rules'],
   ['Правила', 'Rules'],
   ['Файлы требований', 'Requirement files'],
+  ['Кэши', 'Caches'],
+  ['кап 256', 'cap 256'],
   ['defaults (файл не найден)', 'defaults (file not found)'],
   ['· пресеты:', '· presets:'],
   ['найдено=', 'found='],

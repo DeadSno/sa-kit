@@ -286,6 +286,58 @@ describe('formatCsv / formatHtml (P2-22)', () => {
     ).toBe('Semantic budget: time budget exhausted (calls: 3); skipped without semantics: 2');
   });
 
+  it('P2-87: cap-диагностика и notice diagnostics-truncated переводятся при locale=en во всех форматах', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.locale = 'en';
+    cfg.thresholds.maxDiagnosticsPerRule = 2;
+    cfg.customRules = [
+      {
+        id: 'SA-CUS-001',
+        title: 'TODO marker',
+        kind: 'pattern',
+        pattern: 'TODO',
+        message: 'Hit',
+        severity: 'warn',
+      },
+    ];
+    const doc = `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nTODO один.\n\nTODO два.\n\nTODO три.\n\nTODO четыре.\n\n## Критерии приёмки\n\n- AC1: Обработка занимает не более 2 секунд.\n\n## Негативный сценарий\n\nПри ошибке система возвращает код 400.\n`;
+    const report = runStructural([{ path: 'a.md', source: doc }], cfg);
+    const cap = report.files[0]?.diagnostics.find(
+      (d) => d.ruleId === 'SA-CUS-001' && d.severity === 'info',
+    );
+    expect(cap?.message).toContain('Показаны первые 2 из 4 вхождений');
+    expect(report.notices?.some((n) => n.code === 'diagnostics-truncated')).toBe(true);
+
+    const enText = formatText(report, 'en');
+    expect(enText).toContain('Showing the first 2 of 4 occurrences');
+    expect(enText).not.toContain('Показаны первые');
+
+    const json = JSON.parse(formatReport(report, 'json', cfg)) as {
+      files: { diagnostics: { ruleId: string; severity: string; message: string }[] }[];
+      notices?: { code: string; message: string }[];
+    };
+    const jsonCap = json.files[0]?.diagnostics.find(
+      (d) => d.ruleId === 'SA-CUS-001' && d.severity === 'info',
+    );
+    expect(jsonCap?.message).toBe(
+      'Showing the first 2 of 4 occurrences: the rest are hidden by thresholds.maxDiagnosticsPerRule',
+    );
+    expect(json.notices?.every((n) => !/[А-Яа-яЁё]/.test(n.message))).toBe(true);
+    expect(json.notices?.some((n) => n.message.startsWith('Showing the first 2 of 4'))).toBe(true);
+
+    const sarif = formatReport(report, 'sarif', cfg);
+    expect(sarif).toContain('Showing the first 2 of 4 occurrences');
+    expect(sarif).not.toContain('Показаны первые');
+
+    const html = formatReport(report, 'html', cfg);
+    expect(html).toContain('Showing the first 2 of 4 occurrences');
+    expect(html).not.toContain('Показаны первые');
+
+    const csv = formatReport(report, 'csv', cfg);
+    expect(csv).toContain('Showing the first 2 of 4 occurrences');
+    expect(csv).not.toContain('Показаны первые');
+  });
+
   it('F-27.2: scoreBreakdown считается по правилам и печатается в text-отчёте', () => {
     const doc =
       '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nСистема работает быстро и удобно.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n';

@@ -69,8 +69,8 @@ never `error` by default.
 
 Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Config: `sa-kit.config.json`
 (example — `sa-kit.config.example.json`), secrets only via the `SA_KIT_LLM_API_KEY` env var.
-Report language: set `locale: "en"` (or defaults) — reports in all formats
-(text/csv/html/json/sarif) translate built-in rule messages.
+Report language: set `locale: "en"` in the config (default `ru`) — built-in
+rule messages are translated in all formats (text/csv/html/json/sarif).
 
 ## Presets and collection documents
 

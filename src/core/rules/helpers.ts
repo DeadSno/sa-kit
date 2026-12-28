@@ -106,8 +106,16 @@ export function isTableSeparator(cells: string[]): boolean {
   return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
 }
 
-/** F-34.1: проверка due/статуса для записи реестра (frontmatter, таблица, секция). */
-export function registryDueIssue(dueText: string, status: string): string | undefined {
+/**
+ * F-34.1/P2-86: проверка due/статуса для записи реестра (frontmatter, таблица, секция).
+ * `now` инъецируется из контекста правил для детерминированной границы due == today;
+ * по умолчанию — текущая дата (overdue-семантика календарно-зависима по замыслу).
+ */
+export function registryDueIssue(
+  dueText: string,
+  status: string,
+  now: Date = new Date(),
+): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dueText) || Number.isNaN(Date.parse(dueText))) {
     return `due должен быть датой ГГГГ-ММ-ДД, получено «${dueText}»`;
   }
@@ -115,7 +123,7 @@ export function registryDueIssue(dueText: string, status: string): string | unde
     /(resolved|closed|accepted|rejected|done|отклон|закрыт|решён|решен|принят[аоы]?)/.test(
       status.toLowerCase(),
     );
-  const today = new Date();
+  const today = now;
   const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   if (!terminal && dueText < todayText) {
     return `срок due=${dueText} просрочен при незакрытом статусе`;
@@ -463,12 +471,25 @@ export function isMeasurableAcItem(item: string): boolean {
 
 /** Кэш скомпилированных regex по ключу паттерна (P2-2.1): не компилируем на каждый сегмент. */
 export const REGEX_CACHE = new Map<string, RegExp>();
+/** P2-82: кап кэша как у parse-кэша (LRU, доступ обновляет позицию). */
+export const REGEX_CACHE_MAX = 256;
+export function regexCacheSize(): number {
+  return REGEX_CACHE.size;
+}
 export function cachedRegExp(source: string, flags: string): RegExp {
   const key = `${flags}:${source}`;
   let re = REGEX_CACHE.get(key);
-  if (!re) {
-    re = new RegExp(source, flags);
+  if (re) {
+    REGEX_CACHE.delete(key);
     REGEX_CACHE.set(key, re);
+    return re;
+  }
+  re = new RegExp(source, flags);
+  REGEX_CACHE.set(key, re);
+  while (REGEX_CACHE.size > REGEX_CACHE_MAX) {
+    const oldest = REGEX_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    REGEX_CACHE.delete(oldest);
   }
   return re;
 }

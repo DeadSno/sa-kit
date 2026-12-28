@@ -180,6 +180,58 @@ describe('collection mode (документы-коллекции ZooTicket)', ()
     expect(ids).not.toContain('SA-STR-015');
   });
 
+  it('P1-57: равный по глубине не-ID заголовок закрывает секцию (чужой TODO не приписан FR-01)', () => {
+    const source = `# Требования
+
+### FR-01
+
+Система должна показывать слоты.
+
+### Произвольный раздел
+
+TODO дописать чужой раздел.
+`;
+    const doc = parseDocument('foreign-section.md', source);
+    const parts = splitCollection(doc);
+    expect(parts.map((p) => p.frontmatter?.id)).toEqual(['FR-01']);
+    const text = (parts[0]?.segments ?? []).map((s) => s.text).join(' ');
+    expect(text).toContain('показывать слоты');
+    expect(text).not.toContain('TODO');
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.collections.enabled = true;
+    const report = runStructural([{ path: 'foreign-section.md', source }], config);
+    expect(report.files.map((f) => f.id)).toEqual(['FR-01']);
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).not.toContain('SA-STR-012');
+  });
+
+  it('P1-57: равный заголовок после подсекций глубже тоже закрывает секцию, ZooTicket-инверсия остаётся', () => {
+    const source = `# Требования
+
+### FR-01
+
+#### Формулировка
+
+Система должна показывать слоты.
+
+### Произвольный раздел
+
+Чужой текст.
+
+### FR-02
+
+## Критерии приёмки
+
+- AC1: Сумма верна.
+`;
+    const parts = splitCollection(parseDocument('mixed.md', source));
+    expect(parts.map((p) => p.frontmatter?.id)).toEqual(['FR-01', 'FR-02']);
+    const texts = parts.map((p) => p.segments.map((s) => s.text).join(' '));
+    expect(texts[0]).toContain('показывать слоты');
+    expect(texts[0]).not.toContain('Чужой текст');
+    expect(texts[1]).toContain('Сумма верна');
+  });
+
   it('без collections.enabled документ не режется', () => {
     const report = runStructural(
       [{ path: 'fr.md', source: COLLECTION }],

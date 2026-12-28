@@ -60,7 +60,6 @@ export const DomainProfileManifestSchema = z.strictObject({
 export type DomainProfileManifest = z.infer<typeof DomainProfileManifestSchema>;
 
 const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
-  { re: /\\[1-9]/, reason: 'обратные ссылки запрещены (риск ReDoS)' },
   {
     // P1-43: `{` внутри группы тоже квантификатор — `(a{1,2})+$` не должен проходить.
     re: /\([^)]*[*+?{][^)]*\)\s*(?:[*+]|\{\d)/,
@@ -72,12 +71,72 @@ const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
   },
   {
     // P1-43: квантификатор сразу за квантификатором (`a{2,3}+`, `a*+`); ленивые
-    // `*?`/`+?`/`??` не трогаем (второй символ — `?`, не `*`/`+`), экранированный
-    // `\+` после `}` тоже не флагается (между ними `\`).
+    // `*?`/`+?`/`??` не трогаем (второй символ — `?`, не `*`/`+`).
     re: /[*+}][*+]/,
     reason: 'соседние квантификаторы',
   },
 ];
+
+/**
+ * P2-80: маска паттерна для плоских проверок — экранированные последовательности
+ * и классы символов сворачиваются в один атом-заменитель `x`, чтобы `\*+`,
+ * `[\1]`, `[*+]` не флагались как квантификаторы/обратные ссылки. Структура
+ * групп и квантификаторов вне классов/экранирований сохраняется.
+ */
+function maskPatternForFlatChecks(pattern: string): string {
+  let out = '';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i] as string;
+    if (ch === '\\') {
+      out += 'x';
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      i++;
+      if (pattern[i] === '^') i++;
+      if (pattern[i] === ']') i++;
+      while (i < pattern.length && pattern[i] !== ']') {
+        if (pattern[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      out += 'x';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** P2-80: обратная ссылка — `\1`…`\9` вне класса; в классе `\1` — octal-литерал. */
+function hasBackreference(pattern: string): boolean {
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i] as string;
+    if (ch === '\\') {
+      const next = pattern[i + 1];
+      if (next && next >= '1' && next <= '9') return true;
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      i++;
+      if (pattern[i] === '^') i++;
+      if (pattern[i] === ']') i++;
+      while (i < pattern.length && pattern[i] !== ']') {
+        if (pattern[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return false;
+}
 
 interface PatternScan {
   /** Внутри последовательности есть квантификатор (на любой глубине). */
@@ -195,8 +254,14 @@ export function assertSafePattern(pattern: string, ruleId: string, sourcePath: s
   if (pattern.length > 500) {
     throw new Error(`Правило ${ruleId} в ${sourcePath}: паттерн длиннее 500 символов`);
   }
+  if (hasBackreference(pattern)) {
+    throw new Error(
+      `Правило ${ruleId} в ${sourcePath}: небезопасный паттерн (обратные ссылки запрещены (риск ReDoS))`,
+    );
+  }
+  const masked = maskPatternForFlatChecks(pattern);
   for (const { re, reason } of UNSAFE_PATTERNS) {
-    if (re.test(pattern)) {
+    if (re.test(masked)) {
       throw new Error(`Правило ${ruleId} в ${sourcePath}: небезопасный паттерн (${reason})`);
     }
   }
@@ -243,6 +308,9 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
         );
       }
       for (const part of list) {
+        // P0-21: части section-order исполняются как регулярки по заголовкам —
+        // тот же ReDoS-гард, что для остальных видов (был обход через continue ниже).
+        assertSafePattern(part, rule.id, sourcePath);
         try {
           new RegExp(part, 'iu');
         } catch (err) {
@@ -291,7 +359,11 @@ export function loadPacksIntoConfig(
     const existing = new Set(config.customRules.map((r) => r.id));
     for (const rule of parsed.data.rules) {
       if (existing.has(rule.id)) {
-        throw new Error(`Дубликат кастомного правила ${rule.id} при загрузке пака ${abs}`);
+        // P2-81: пак против конфига — осознанный запрет (два владельца одного id),
+        // но с подсказкой рабочего обхода через rules-оверлей severity.
+        throw new Error(
+          `Дубликат кастомного правила ${rule.id} при загрузке пака ${abs}: правило с таким id уже есть в конфиге; чтобы переопределить только severity, используйте rules: { "${rule.id}": "off|warn|error" }, а тело правила задаётся в одном месте`,
+        );
       }
       existing.add(rule.id);
     }
@@ -313,6 +385,30 @@ const CONCAT_ARRAY_KEYS = [
 ];
 function mergeRawConfig(base: unknown, overlay: unknown, key?: string): unknown {
   if (Array.isArray(base) && Array.isArray(overlay)) {
+    if (key === 'customRules') {
+      // P2-81: кастомные правила дедупятся по id, потомок (overlay) побеждает —
+      // иначе правило родителя с тем же id другим телом падало дубликатом при валидации.
+      const out: unknown[] = [];
+      const indexById = new Map<string, number>();
+      for (const item of [...base, ...overlay]) {
+        const rid =
+          typeof item === 'object' && item !== null && 'id' in item
+            ? String((item as { id: unknown }).id)
+            : null;
+        if (rid === null) {
+          out.push(item);
+          continue;
+        }
+        const at = indexById.get(rid);
+        if (at === undefined) {
+          indexById.set(rid, out.length);
+          out.push(item);
+        } else {
+          out[at] = item;
+        }
+      }
+      return out;
+    }
     if (key && CONCAT_ARRAY_KEYS.includes(key)) {
       const seen = new Set<string>();
       const out: unknown[] = [];
@@ -523,7 +619,14 @@ export const SaKitConfigSchema = z.strictObject({
   locale: z.enum(['ru', 'en']).default('ru'),
 });
 
-export type SaKitConfig = z.infer<typeof SaKitConfigSchema>;
+export type SaKitConfig = z.infer<typeof SaKitConfigSchema> & {
+  /**
+   * P2-82: манифесты внешних доменных профилей, загруженные для этого конфига
+   * (per-config скоуп поверх глобального реестра — изоляция воркспейсов в одном процессе).
+   * Не поле JSON-схемы: заполняется loadConfig/loadDomainProfileManifests.
+   */
+  externalDomainProfiles?: DomainProfileManifest[];
+};
 
 export const DEFAULT_CONFIG: SaKitConfig = SaKitConfigSchema.parse({});
 
@@ -1079,22 +1182,24 @@ export const DOMAIN_PROFILES: Record<
 /** F-31.1: внешние доменные профили, загруженные из манифестов (`domainProfiles`). */
 export const EXTERNAL_DOMAIN_PROFILES = new Map<string, DomainProfileManifest>();
 
-/** F-31.1: регистрация внешнего манифеста; имя не должно совпадать со встроенным или уже загруженным. */
+/**
+ * F-31.1/P2-82: регистрация внешнего манифеста; имя не должно совпадать со встроенным.
+ * Реестр глобальный (fallback для domainTemplateDoc и прямых вызовов API), но
+ * loadConfig дополнительно крепит манифесты к конкретному конфигу —
+ * applyDomainProfile ищет сначала там (изоляция воркспейсов в одном процессе).
+ * Повторная регистрация с другим содержимым заменяет прежнюю: иначе отредактированный
+ * на диске манифест в долгоживущем LSP/MCP навсегда падал бы ошибкой до рестарта.
+ * Дубль с разным содержимым внутри одного вызова загрузки — ошибка в loadDomainProfileManifests.
+ */
 export function registerDomainProfile(manifest: DomainProfileManifest, sourcePath?: string): void {
   if ((SA_KIT_DOMAINS as readonly string[]).includes(manifest.name)) {
     throw new Error(
       `Некорректный доменный профиль ${sourcePath ?? manifest.name}: имя "${manifest.name}" уже занято встроенным профилем`,
     );
   }
-  const existing = EXTERNAL_DOMAIN_PROFILES.get(manifest.name);
-  if (existing) {
-    // Повторная загрузка того же конфига в одном процессе (CLI/workspace) — идемпотентно.
-    if (JSON.stringify(existing) === JSON.stringify(manifest)) return;
-    throw new Error(
-      `Некорректный доменный профиль ${sourcePath ?? manifest.name}: домен "${manifest.name}" уже зарегистрирован другим манифестом`,
-    );
-  }
   validateCustomRules(manifest.customRules, sourcePath ?? manifest.name);
+  const existing = EXTERNAL_DOMAIN_PROFILES.get(manifest.name);
+  if (existing && JSON.stringify(existing) === JSON.stringify(manifest)) return;
   EXTERNAL_DOMAIN_PROFILES.set(manifest.name, manifest);
 }
 
@@ -1136,8 +1241,21 @@ export function loadDomainProfileManifests(
         `Некорректный доменный профиль ${abs}:\n  rules: неизвестные ID правил: ${unknownRules.join(', ')}`,
       );
     }
+    // P2-82: дубль имени с разным содержимым внутри одного конфига — ошибка;
+    // тот же манифест дважды — идемпотентно.
+    const inCall = loaded.find((m) => m.name === manifest.name);
+    if (inCall && JSON.stringify(inCall) !== JSON.stringify(manifest)) {
+      throw new Error(
+        `Некорректный доменный профиль ${abs}: домен "${manifest.name}" задан дважды разным содержимым в одном конфиге`,
+      );
+    }
     registerDomainProfile(manifest, abs);
-    loaded.push(manifest);
+    if (!inCall) loaded.push(manifest);
+  }
+  if (loaded.length > 0) {
+    // P2-82: per-config скоуп — applyDomainProfile найдёт профиль в этом конфиге,
+    // даже если другой воркспейс в том же процессе позже загрузит своё (глобальный реестр — fallback).
+    config.externalDomainProfiles = loaded;
   }
   return loaded;
 }
@@ -1184,7 +1302,11 @@ ${sectionTitles.map((title) => `## ${title}\n\nТребования и пров�
 }
 
 export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {
-  const profile = DOMAIN_PROFILES[domain as SaKitDomain] ?? EXTERNAL_DOMAIN_PROFILES.get(domain);
+  // P2-82: сначала манифесты, загруженные для этого конфига; глобальный реестр — fallback.
+  const profile =
+    DOMAIN_PROFILES[domain as SaKitDomain] ??
+    config.externalDomainProfiles?.find((m) => m.name === domain) ??
+    EXTERNAL_DOMAIN_PROFILES.get(domain);
   if (!profile) {
     const known = [...SA_KIT_DOMAINS, ...EXTERNAL_DOMAIN_PROFILES.keys()].join(', ');
     throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);

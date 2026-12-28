@@ -18,7 +18,13 @@ import { STRUCTURE_RULES } from './families/structure.js';
 import { hasHeading, protectEarsDots } from './helpers.js';
 
 export type { RuleContext, RuleDef } from './context.js';
-export { dedupWordsOf, indexDocCount, isMeasurableAcItem } from './helpers.js';
+export {
+  cachedRegExp,
+  dedupWordsOf,
+  indexDocCount,
+  isMeasurableAcItem,
+  regexCacheSize,
+} from './helpers.js';
 
 // P2-70.3/P2-71: единый реестр правил по семействам; порядок сохранён identically исходному.
 const ALL_FAMILY_RULES = [...BASIC_RULES, ...CLARITY_RULES, ...STRUCTURE_RULES, ...ADVANCED_RULES];
@@ -257,10 +263,13 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
   }
   const out: Diagnostic[] = [];
   const cap = diagCap(ctx.config);
+  // P0-20: компиляция один раз на исполнение правила; matchAll продвигает lastIndex
+  // и на пустых матчах (exec в цикле на пустом матче зацикливается). Пустые матчи
+  // не засчитываем как вхождения: правило ищет текст, а не позиции между символами.
+  const re = new RegExp(rule.pattern, 'giu');
   for (const segment of doc.segments) {
-    const re = new RegExp(rule.pattern, 'giu');
-    let m = re.exec(segment.text);
-    while (m !== null) {
+    for (const m of segment.text.matchAll(re)) {
+      if (m[0] === '') continue;
       const found = m;
       countCapped(cap, out, () =>
         diag(
@@ -270,7 +279,6 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           rule.severity,
         ),
       );
-      m = re.exec(segment.text);
     }
   }
   finishDiagCap(cap, out, rule.id, topRange());

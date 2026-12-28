@@ -242,7 +242,9 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
     // Граница секции: следующий ID-заголовок либо чужой заголовок, уводящий
     // иерархию выше подсекций этой секции. Подсекции в ZooTicket инвертированы
     // («## Критерии» внутри «### FR-01»), поэтому порог — глубина первого
-    // собственного подсекционного заголовка, а не самой секции.
+    // собственного подсекционного заголовка, а не самой секции. P1-57: равный
+    // секции по глубине не-ID заголовок (`### Произвольный раздел` после
+    // `### FR-01`) — граница, а не часть секции (раньше поглощался целиком).
     const sectionLineSet = new Set(sections.map((s) => s.line));
     const upperBound = next ? next.line : lines.length + 1;
     const firstInner = doc.headings.find(
@@ -253,7 +255,7 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
     for (const x of doc.headings) {
       if (x.line <= h.line) continue;
       if (x.line >= upperBound) break;
-      if (x.depth < shallowLimit) {
+      if (x.depth < shallowLimit || x.depth === h.depth) {
         boundary = x.line;
         break;
       }
@@ -289,6 +291,11 @@ const parseCache = new Map<string, ParsedDocument>();
 
 export function clearParseCache(): void {
   parseCache.clear();
+}
+
+/** P2-82: текущий размер parse-кэша (для doctor). */
+export function parseCacheSize(): number {
+  return parseCache.size;
 }
 
 export function parseDocument(path: string, source: string): ParsedDocument {

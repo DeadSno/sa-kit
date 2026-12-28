@@ -83,9 +83,10 @@ export const STRUCTURE_RULES: RuleDef[] = [
     id: 'SA-STR-035',
     title: 'Реестр: нет владельца / просрочено / ADR без связей с требованиями',
     defaultSeverity: 'warn',
-    check: ({ doc, config }) => {
+    check: ({ doc, config, now }) => {
       const cap = diagCap(config);
       const out: Diagnostic[] = [];
+      const clock = now ?? new Date();
       const push = (msg: string, range: SourceRange): void => {
         countCapped(cap, out, () => diag('SA-STR-035', msg, range));
       };
@@ -102,7 +103,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
         }
         const due = fm.due;
         if (typeof due === 'string' && due.trim()) {
-          const issue = registryDueIssue(due.trim(), String(fm.status ?? ''));
+          const issue = registryDueIssue(due.trim(), String(fm.status ?? ''), clock);
           if (issue) push(`Реестр (${kind}): ${issue}`, topRange());
         }
         const statusIssue = registryStatusIssue(
@@ -168,7 +169,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
               const dueCell = (row.cells[dueIdx] ?? '').trim();
               if (dueCell) {
                 const statusCell = statusIdx >= 0 ? (row.cells[statusIdx] ?? '') : '';
-                const issue = registryDueIssue(dueCell, statusCell);
+                const issue = registryDueIssue(dueCell, statusCell, clock);
                 if (issue) {
                   push(`Реестр (${kind}, строка ${row.line}): ${issue}`, lineRange(row.line));
                 }
@@ -229,7 +230,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
           }
           const dueVal = (fields.get('due') ?? '').trim();
           if (dueVal) {
-            const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
+            const issue = registryDueIssue(dueVal, fields.get('status') ?? '', clock);
             if (issue) push(`Реестр (${kind}, строка ${lineNo}): ${issue}`, lineRange(lineNo));
           }
           const bulletStatusIssue = registryStatusIssue(kind, fields.get('status') ?? '');
@@ -271,7 +272,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
           }
           const dueVal = (fields.get('due') ?? '').trim();
           if (dueVal) {
-            const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
+            const issue = registryDueIssue(dueVal, fields.get('status') ?? '', clock);
             if (issue) push(`Реестр (${kind}, строка ${sub.line}): ${issue}`, lineRange(sub.line));
           }
           const sectionStatusIssue = registryStatusIssue(kind, fields.get('status') ?? '');

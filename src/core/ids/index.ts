@@ -32,12 +32,30 @@ export const KNOWN_TYPES = Object.keys(TYPE_PREFIX);
 
 /** Кэш скомпилированных паттернов ID по типу и источнику (P2-19.3). */
 const PATTERN_CACHE = new Map<string, RegExp>();
+/** P2-82: LRU-кап как у parse-кэша; размер — для doctor. */
+const PATTERN_CACHE_MAX = 256;
+export function idPatternCacheSize(): number {
+  return PATTERN_CACHE.size;
+}
+function cacheIdPattern(key: string, re: RegExp): RegExp {
+  PATTERN_CACHE.set(key, re);
+  while (PATTERN_CACHE.size > PATTERN_CACHE_MAX) {
+    const oldest = PATTERN_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    PATTERN_CACHE.delete(oldest);
+  }
+  return re;
+}
 
 export function patternForType(type: string | undefined, custom: Record<string, string>): RegExp {
   const raw = type ? custom[type] : undefined;
   const key = `${type ?? ''}\0${raw ?? ''}`;
   const cached = PATTERN_CACHE.get(key);
-  if (cached) return cached;
+  if (cached) {
+    PATTERN_CACHE.delete(key);
+    PATTERN_CACHE.set(key, cached);
+    return cached;
+  }
   if (type && raw) {
     try {
       new RegExp(raw);
@@ -52,8 +70,7 @@ export function patternForType(type: string | undefined, custom: Record<string, 
     if (body.startsWith('^')) body = body.slice(1);
     if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
     const re = new RegExp(`^(?:${body})$`);
-    PATTERN_CACHE.set(key, re);
-    return re;
+    return cacheIdPattern(key, re);
   }
   const re =
     type === 'use-case'
@@ -61,8 +78,7 @@ export function patternForType(type: string | undefined, custom: Record<string, 
       : new RegExp(
           `^${(type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)'}(?:-[A-Z]{2,4})?-\\d{2,6}$`,
         );
-  PATTERN_CACHE.set(key, re);
-  return re;
+  return cacheIdPattern(key, re);
 }
 
 export function baseId(id: string): string {

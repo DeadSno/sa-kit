@@ -103,6 +103,43 @@ describe('config', () => {
     expect(() => loadConfig(root)).toThrow(/Цикл extends/);
   });
 
+  it('P2-81: extends — потомок переопределяет кастомное правило родителя по id', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-extends-cus-'));
+    const rule = (severity: string, message: string) => ({
+      id: 'SA-CUS-001',
+      title: 't',
+      kind: 'pattern',
+      pattern: 'TODOX',
+      message,
+      severity,
+    });
+    const other = {
+      id: 'SA-CUS-002',
+      title: 't2',
+      kind: 'pattern',
+      pattern: 'TODOY',
+      message: 'keep',
+      severity: 'warn',
+    };
+    writeFileSync(
+      join(root, 'base.json'),
+      JSON.stringify({ customRules: [rule('warn', 'base'), other] }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ extends: ['./base.json'], customRules: [rule('error', 'child')] }),
+      'utf8',
+    );
+    const { config } = loadConfig(root);
+    expect(config.customRules).toHaveLength(2);
+    expect(config.customRules.find((r) => r.id === 'SA-CUS-001')).toMatchObject({
+      severity: 'error',
+      message: 'child',
+    });
+    expect(config.customRules.find((r) => r.id === 'SA-CUS-002')?.message).toBe('keep');
+  });
+
   it('F-18.3: пакет без конфига наследует корневой в monorepo', () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-mono-'));
     mkdirSync(join(root, 'packages', 'api'), { recursive: true });

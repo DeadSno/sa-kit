@@ -185,6 +185,8 @@ export interface RunStructuralOptions {
   indexOverride?: WorkspaceIndex;
   /** F-30.5: покрытые AC-токены (`US-001.AC1`) для SA-STR-036. */
   traceCoveredAcIds?: Iterable<string>;
+  /** P2-86: фиксированные часы правил (реестры due) для детерминированных прогонов. */
+  now?: Date;
 }
 
 export function runStructural(
@@ -212,6 +214,7 @@ export function runStructural(
         rootDir: opts.rootDir,
         traceCoveredIds,
         traceCoveredAcIds,
+        now: opts.now,
       }),
     );
     return {

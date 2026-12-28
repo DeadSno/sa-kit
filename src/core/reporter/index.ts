@@ -369,6 +369,11 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^бюджет семантики: ([^()]+) \(вызовов: (\d+)\); пропущено без семантики: (\d+)$/,
     'Semantic budget: $1 (calls: $2); skipped without semantics: $3',
   ],
+  // P2-87: info-диагностика усечения по maxDiagnosticsPerRule и notice diagnostics-truncated.
+  [
+    /^Показаны первые (\d+) из (\d+) вхождений: остальные скрыты лимитом thresholds\.maxDiagnosticsPerRule$/,
+    'Showing the first $1 of $2 occurrences: the rest are hidden by thresholds.maxDiagnosticsPerRule',
+  ],
 ];
 
 /** EN-названия правил для SARIF/CLI при locale=en (F-19.2a). */
@@ -387,7 +392,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-012': 'Placeholders TODO/TBD/XXX/FIXME',
   'SA-STR-013': 'Invalid frontmatter',
   'SA-STR-014': 'No level-1 heading',
-  'SA-STR-015': 'File name does not follow <ID>.md convention (ids.pathConvention)',
+  'SA-STR-015': 'File name does not follow <ID>.md/<ID>.adoc convention (ids.pathConvention)',
   'SA-STR-016': 'Unknown type field value',
   'SA-STR-017': 'Ambiguous "and/or" wording',
   'SA-STR-018': 'Sentence-initial pronoun without a clear antecedent (normative sections)',
@@ -714,6 +719,14 @@ export function formatReport(report: Report, format: ReportFormat, config?: SaKi
       const localized = {
         ...report,
         notice: report.notice ? translateMessage(report.notice, 'en') : undefined,
+        ...(report.notices
+          ? {
+              notices: report.notices.map((n) => ({
+                ...n,
+                message: translateMessage(n.message, 'en'),
+              })),
+            }
+          : {}),
         files: report.files.map((f) => ({
           ...f,
           diagnostics: f.diagnostics.map((d) => ({

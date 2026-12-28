@@ -12,6 +12,8 @@ export interface RuleContext {
   traceCoveredIds?: Set<string>;
   /** F-30.5: покрытые AC-токены (`US-001.AC1`) из tracer; undefined — AC-проверка отключена. */
   traceCoveredAcIds?: Set<string>;
+  /** P2-86: часы правил (граница due == today в реестрах); undefined — текущее время. */
+  now?: Date;
 }
 
 export interface RuleDef {
