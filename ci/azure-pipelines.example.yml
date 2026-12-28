@@ -1,0 +1,25 @@
+# F-35.3: шаблон Azure Pipelines для SA-Kit (SARIF в артефакты, quality gate).
+# Секреты не хранятся в файле: задаются variable group / secret variables pipeline.
+trigger:
+  branches:
+    include: [main, dev]
+
+variables:
+  SA_KIT_PRIVACY: local-only
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+  - bash: |
+      npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format sarif > $(Build.ArtifactStagingDirectory)/sa-kit.sarif || true
+      npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format json --fail-under 70 > $(Build.ArtifactStagingDirectory)/sa-kit-report.json
+    displayName: 'SA-Kit lint (SARIF + JSON gate; privacy=local-only)'
+  - task: PublishBuildArtifacts@1
+    condition: always()
+    inputs:
+      PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+      ArtifactName: 'sa-kit'

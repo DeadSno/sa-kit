@@ -26,6 +26,17 @@ describe('docs drift check (P2-51)', () => {
     }
   });
 
+  it('F-35.3: CI-шаблоны GitLab и Azure существуют и вызывают sa-kit lint с гейтом', () => {
+    for (const rel of ['ci/gitlab-ci.example.yml', 'ci/azure-pipelines.example.yml']) {
+      const text = read(rel);
+      expect(text, rel).toContain('sa-kit');
+      expect(text, rel).toContain('--fail-under');
+      expect(text, rel).toContain('--format sarif');
+      expect(text, rel).toContain('SA_KIT_PRIVACY');
+    }
+    expect(read('docs/INTEGRATION.md')).toContain('ci/gitlab-ci.example.yml');
+  });
+
   it('BENCHMARK указывает фактическое число кейсов корпуса', () => {
     const benchmark = read('docs/BENCHMARK.md');
     expect(benchmark).toContain(`расширен с 53 до ${corpusLines} кейсов`);

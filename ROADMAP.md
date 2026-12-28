@@ -130,7 +130,7 @@
 Сейчас есть OpenAPI/Doorstop/StrictDoc/sphinx-needs/ReqIF-импорт (`src/core/importer/index.ts:124-344`), ReqIF/Jira-экспорт (`src/core/exporter/index.ts:200-330`), MCP `sa_sync_jira` Jira/YouTrack (`src/mcp/tools.ts:368-610`), GitHub Action/PR-комментарий; нет ADO/GitLab/Confluence/Notion, docx/pdf/xlsx, двустороннего разрешения конфликтов, синхронизации статусов/владельцев/связей и аудита. Jira ADF — отдельный подтверждённый дефект P1-54.
 - Подзадача F-35.1: общий connector-слой (auth из env/OIDC, rate-limit/retry/redirect guard, dry-run, audit log, маппинг полей/статусов, идемпотентные ключи, конфликт-резолюция) + Jira/ADO/GitLab issues и Confluence/Notion pages; статусная синхронизация с явным владельцем истины.
 - Подзадача F-35.2: импорт docx/pdf/xlsx с извлечением текста/таблиц и обязательным provenance/человеческим подтверждением (не превращать шум в требования); экспорт трассировки в CSV/XLSX/ReqIF/HTML и обратная связь покрытия.
-- Подзадача F-35.3: CI-интеграции GitLab CI/Azure Pipelines/GitHub Action (SARIF/JSON/комментарии/гейты), конфиг-реестр секретов и приватности; тесты на локальных стабах для каждого коннектора.
+- Подзадача F-35.3 (частично закрыто): шаблоны CI `ci/gitlab-ci.example.yml` и `ci/azure-pipelines.example.yml` (SARIF+JSON-артефакты, `--fail-under` гейт, `SA_KIT_PRIVACY=local-only`, без секретов в файлах) + docs-check; GitHub Action уже был. Остаток: тесты на локальных стабах коннекторов F-35.1 и реестр секретов.
 
 ## Деталь: Генеративные сценарии и guardrails
 

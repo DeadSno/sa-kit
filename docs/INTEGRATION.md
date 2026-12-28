@@ -91,6 +91,14 @@ steps:
 
 SARIF по умолчанию загружается в code scanning, нарушения видны аннотациями в PR.
 
+### GitLab CI и Azure Pipelines (F-35.3)
+
+Готовые примеры job-ов — `ci/gitlab-ci.example.yml` (артефакты `sa-kit.sarif` +
+`sa-kit-report.json`, гейт по `--fail-under 70`) и `ci/azure-pipelines.example.yml`
+(аналогично, публикация артефактов). Оба запускают `sa-kit lint` с `SA_KIT_PRIVACY=local-only`
+(сетевые вызовы из линтера запрещены); секреты в файлы не записываются — задаются
+переменными CI/CD. SARIF-артефакт можно подать в Code Scanning/внешний анализатор.
+
 ## Spec Kit и OpenSpec
 
 SA-Kit ставится quality-гейтом перед генерацией: `/speckit.specify` сначала поедает

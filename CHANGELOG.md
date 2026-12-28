@@ -313,6 +313,12 @@
 
 Проверено: unit-тест (нет term/определения, конфликт определений, одинаковые определения чисты), temp-CLI: два документа «заявка» с разными определениями → SA-STR-038 в обоих с указанием файла.
 
+### Проход 2026-12-28 (42): F-35.3 CI-шаблоны GitLab и Azure Pipelines
+
+- **F-35.3 (частично)**: `ci/gitlab-ci.example.yml`, `ci/azure-pipelines.example.yml` — SARIF+JSON-артефакты, `--fail-under 70`, `SA_KIT_PRIVACY=local-only`, секреты только через переменные CI/CD; docs/INTEGRATION + docs-check.
+
+Проверено: YAML-парсинг шаблонов, unit-тест docs-check, typecheck/lint/build, unit/integration suite, физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

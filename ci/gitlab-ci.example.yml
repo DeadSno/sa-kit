@@ -1,0 +1,20 @@
+# F-35.3: шаблон GitLab CI для SA-Kit (SARIF-артефакт, JSON-отчёт, quality gate).
+# Скопируйте job в .gitlab-ci.yml своего репозитория; секреты (кроме CI_JOB_TOKEN)
+# в файл не записываются — они задаются переменными CI/CD.
+sa-kit-lint:
+  image: node:22
+  variables:
+    SA_KIT_PRIVACY: local-only
+  script:
+    # SARIF — стандартный артефакт для внешних security-сканеров;
+    # JSON-отчёт — для собственных скриптов и гейта по --fail-under.
+    - npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format sarif > sa-kit.sarif || true
+    - npx -y sa-kit@0.0.3 lint "spec/**/*.md" --format json --fail-under 70 > sa-kit-report.json
+  artifacts:
+    when: always
+    paths:
+      - sa-kit.sarif
+      - sa-kit-report.json
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
