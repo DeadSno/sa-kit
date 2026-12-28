@@ -11,10 +11,12 @@ import {
   createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   extractJson,
+  fetchJsonGuarded,
   findQuoteOccurrences,
   PROMPTS_VERSION,
   retryDelayMs,
   reviewWithHostModel,
+  shouldRetryTracker,
   validateFindings,
 } from '../../src/core/semantic/index.js';
 import {
@@ -24,6 +26,52 @@ import {
 } from '../../src/core/semantic/prompts.js';
 
 const SOURCE = '# T\n\nСистема должна работать быстро и надёжно.\n';
+
+describe('F-35.1: rate-limit/retry-политика трекеров', () => {
+  it('shouldRetryTracker: GET 429/5xx повторяется, POST/PUT и 4xx — нет', () => {
+    expect(shouldRetryTracker(429, 'GET', 0)).toBe(true);
+    expect(shouldRetryTracker(503, 'GET', 1)).toBe(true);
+    expect(shouldRetryTracker(404, 'GET', 0)).toBe(false);
+    expect(shouldRetryTracker(429, 'POST', 0)).toBe(false);
+    expect(shouldRetryTracker(500, 'PUT', 0)).toBe(false);
+    expect(shouldRetryTracker(429, 'GET', 2)).toBe(false);
+  });
+
+  it('fetchJsonGuarded повторяет GET после 429 с Retry-After и не повторяет POST', async () => {
+    let hits = 0;
+    let postHits = 0;
+    const server = createHttpServer((req, res) => {
+      if (req.method === 'POST') {
+        postHits++;
+        res.writeHead(429).end('rate limited');
+        return;
+      }
+      hits++;
+      if (hits === 1) {
+        res.writeHead(429, { 'Retry-After': '0' }).end('rate limited');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+      }
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      expect(await fetchJsonGuarded(base, '/issues', {}, 'local-only')).toEqual({ ok: true });
+      expect(hits).toBe(2);
+      await expect(
+        fetchJsonGuarded(base, '/issues', { method: 'POST', body: '{}' }, 'local-only', 5000, {
+          maxRetries: 2,
+          retryBaseMs: 0,
+        }),
+      ).rejects.toThrow(/429 rate limited/);
+      expect(postHits).toBe(1);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});
 
 describe('validateFindings', () => {
   it('P2-28: разные формулировки по той же цитате сохраняются, точный дубль учитывается в dropped', () => {

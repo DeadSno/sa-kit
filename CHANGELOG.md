@@ -521,6 +521,14 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (78): цикл подзадач F-31.4, F-35.1 (retry), F-34.2 (DFD)
+
+- **F-31.4 (частично)**: при активном доменном профиле отчёт `lint` помечает `notice`/`notices` «Доменный профиль … требует валидации организации: проверки не являются сертификацией» (EN-перевод сообщения), `applyDomainProfile` фиксирует `config.domain`; docs/PACKS.
+- **F-35.1 (частично)**: rate-limit/retry-политика `fetchJsonGuarded` — повторяются только GET/HEAD при 429/5xx (до 2 раз, экспоненциальный backoff, `Retry-After` с капом 10 с); POST/PUT/PATCH/DELETE не повторяются во избежание дублей; `shouldRetryTracker` экспортирован; docs/INTEGRATION (реестр секретов без изменений).
+- **F-34.2 (частично)**: новое правило SA-STR-049 для DFD-блоков (узлы EXTERNAL/PROCESS/STORE, алиасы процесса по номеру/имени, висячие потоки, дубли узлов, потоки без подписи, изолированные узлы); EN-переводы, диапазон `SA-STR-001…049`, +2 корпусных кейса; docs/INTEGRATION.
+
+Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (77): цикл подзадач F-34.1, F-30.2, F-32.2, F-33.2, P2-36.3, F-34.3
 
 - **F-34.1 (закрыто)**: SA-STR-035 — словарь жизненного цикла статусов для 6 видов реестров (RU/EN синонимы), проверка неизвестного статуса и недопустимого перехода из `previousStatus` во frontmatter, таблицах, bullet- и section-записях; docs/INTEGRATION.

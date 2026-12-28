@@ -6,6 +6,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -14,9 +15,33 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PORT = 3717;
 const TOKEN = 'test-token';
 
+// F-35.1: GitLab-стаб с первым ответом 429 — проверяем retry политику коннектора.
+let gitlabHits = 0;
+const gitlabStub = createServer((req, res) => {
+  gitlabHits++;
+  if (gitlabHits === 1) {
+    res.writeHead(429, { 'Retry-After': '0', 'content-type': 'application/json' });
+    res.end('{"message":"rate limited"}');
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(
+    JSON.stringify([
+      { iid: 1, title: 'История', description: 'Описание из GitLab', state: 'opened' },
+    ]),
+  );
+});
+await new Promise((r) => gitlabStub.listen(3727, '127.0.0.1', r));
+
 const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
   cwd: repoRoot,
-  env: { ...process.env, SA_KIT_MCP_PORT: String(PORT), SA_KIT_MCP_TOKEN: TOKEN },
+  env: {
+    ...process.env,
+    SA_KIT_MCP_PORT: String(PORT),
+    SA_KIT_MCP_TOKEN: TOKEN,
+    GITLAB_BASE_URL: 'http://127.0.0.1:3727',
+    GITLAB_TOKEN: 'gl-token',
+  },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
 let stderrBuf = '';
@@ -126,6 +151,19 @@ try {
     escaped.isError === true && String(escaped.content?.[0]?.text ?? '').includes('вне корня'),
     String(escaped.content?.[0]?.text ?? '').slice(0, 100),
   );
+  const synced = await client.callTool({
+    name: 'sa_sync_jira',
+    arguments: { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'pull' },
+  });
+  check(
+    'F-35.1: MCP по HTTP повторяет GET после 429 (Retry-After) и pull работает',
+    synced.isError !== true &&
+      synced.structuredContent?.pulled === 1 &&
+      String(synced.structuredContent?.documents?.[0]?.path ?? '').includes('GL-group_proj-1') &&
+      gitlabHits === 2,
+    `hits=${gitlabHits} pulled=${synced.structuredContent?.pulled}`,
+  );
+  gitlabStub.close();
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

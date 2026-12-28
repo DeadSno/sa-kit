@@ -937,6 +937,7 @@ export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitCo
   }
   const profile = DOMAIN_PROFILES[domain as SaKitDomain];
   const next: SaKitConfig = structuredClone(config);
+  next.domain = domain as SaKitDomain;
   next.dictionaries.extra = [
     ...new Set([...profile.dictionariesExtra, ...next.dictionaries.extra]),
   ];

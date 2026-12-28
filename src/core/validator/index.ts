@@ -220,10 +220,15 @@ export function runStructural(
     indexedDocCount > config.thresholds.dedupMaxDocs
       ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${indexedDocCount} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
       : undefined;
-  const notices = buildNotices(fileReports, notice);
+  // F-31.4: доменный профиль не заменяет проверку организацией — озвучиваем в отчёте явно.
+  const domainNoticeText = config.domain
+    ? `Доменный профиль «${config.domain}» требует валидации организации: проверки не являются сертификацией`
+    : undefined;
+  const notices = buildNotices(fileReports, notice, domainNoticeText);
+  const combinedNotice = [notice, domainNoticeText].filter(Boolean).join('; ') || undefined;
   return {
     schemaVersion: 1,
-    ...(notice ? { notice } : {}),
+    ...(combinedNotice ? { notice: combinedNotice } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     files: fileReports,
     summary,
@@ -232,7 +237,7 @@ export function runStructural(
 }
 
 /** P2-69.3: структурированные notices из строкового notice и info-диагностик усечения. */
-function buildNotices(files: FileReport[], notice?: string): ReportNotice[] {
+function buildNotices(files: FileReport[], notice?: string, extra?: string): ReportNotice[] {
   const out: ReportNotice[] = [];
   const seen = new Set<string>();
   const push = (n: ReportNotice): void => {
@@ -241,10 +246,11 @@ function buildNotices(files: FileReport[], notice?: string): ReportNotice[] {
     seen.add(key);
     out.push(n);
   };
-  if (notice) {
+  for (const text of [notice, extra]) {
+    if (!text) continue;
     push({
-      code: notice.includes('SA-STR-025') ? 'dedup-disabled' : 'notice',
-      message: notice,
+      code: text.includes('SA-STR-025') ? 'dedup-disabled' : 'notice',
+      message: text,
     });
   }
   for (const f of files) {
@@ -265,10 +271,14 @@ export function rebuildReport(
   notice?: string,
 ): Report {
   const { exitCode, ...summary } = summarize(files, config, metrics);
-  const notices = buildNotices(files, notice);
+  const domainNoticeText = config.domain
+    ? `Доменный профиль «${config.domain}» требует валидации организации: проверки не являются сертификацией`
+    : undefined;
+  const notices = buildNotices(files, notice, domainNoticeText);
+  const combinedNotice = [notice, domainNoticeText].filter(Boolean).join('; ') || undefined;
   return {
     schemaVersion: 1,
-    ...(notice ? { notice } : {}),
+    ...(combinedNotice ? { notice: combinedNotice } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     files,
     summary,

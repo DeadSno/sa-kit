@@ -264,31 +264,74 @@ export function assertTrackerUrl(baseUrl: string, privacy: string): void {
   );
 }
 
+export interface GuardedRetryOptions {
+  /** Максимум повторов при 429/5xx для безопасных методов (по умолчанию 2). */
+  maxRetries?: number;
+  /** База экспоненциальной задержки при отсутствии Retry-After (по умолчанию 500 мс). */
+  retryBaseMs?: number;
+}
+
+/**
+ * F-35.1: rate-limit/retry-политика для трекеров: повторяем только безопасные
+ * методы (GET/HEAD) при 429 и 5xx, соблюдая Retry-After (кап 10 с); мутирующие
+ * запросы (POST/PUT/PATCH/DELETE) не повторяем, чтобы не дублировать записи.
+ */
+export function shouldRetryTracker(
+  status: number,
+  method: string | undefined,
+  attempt: number,
+  maxRetries = MAX_RETRIES,
+): boolean {
+  const safe = (method ?? 'GET').toUpperCase();
+  if (safe !== 'GET' && safe !== 'HEAD') return false;
+  if (attempt >= maxRetries) return false;
+  return status === 429 || status >= 500;
+}
+
 export async function fetchJsonGuarded(
   baseUrl: string,
   path: string,
   init: RequestInit,
   privacy: string,
   timeoutMs = 15_000,
+  retryOpts: GuardedRetryOptions = {},
 ): Promise<unknown> {
   assertTrackerUrl(baseUrl, privacy);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    const text = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
-    if (!res.ok) {
+  const maxRetries = retryOpts.maxRetries ?? MAX_RETRIES;
+  const baseDelay = retryOpts.retryBaseMs ?? 500;
+  let attempt = 0;
+  for (;;) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let retryAfter: string | null = null;
+    let status = 0;
+    let bodyText = '';
+    try {
+      const res = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      status = res.status;
+      retryAfter = res.headers.get('retry-after');
+      bodyText = await readTextWithLimit(res, MAX_RESPONSE_BYTES);
+      if (res.ok) {
+        return bodyText ? (JSON.parse(bodyText) as unknown) : null;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!shouldRetryTracker(status, init.method, attempt, maxRetries)) {
       throw new Error(
-        `Трекер ${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`,
+        `Трекер ${init.method ?? 'GET'} ${path}: ${status} ${bodyText.slice(0, 200)}`,
       );
     }
-    return text ? (JSON.parse(text) as unknown) : null;
-  } finally {
-    clearTimeout(timer);
+    const delay =
+      retryAfter !== null && retryAfter.trim() !== ''
+        ? retryDelayMs(retryAfter, attempt)
+        : Math.min(baseDelay * 2 ** attempt, 4000);
+    await sleep(delay);
+    attempt++;
   }
 }
 

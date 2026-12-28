@@ -1912,6 +1912,52 @@ ${body}
   });
 });
 
+describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
+  const doc = (body = ''): string =>
+    `---\nid: FR-905\ntype: prd\ntitle: Потоки данных\nstatus: draft\n---\n\n# Потоки данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run049 = (src: string) =>
+    (
+      runStructural([{ path: 'dfd.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-049');
+  const dfd = (lines: string[]): string => doc(['```dfd', ...lines, '```'].join('\n'));
+
+  it('валидная DFD и обычная прозовая диаграмма — чисто', () => {
+    expect(
+      run049(
+        dfd([
+          'EXTERNAL Customer',
+          'PROCESS 1.0 Обработка заказа',
+          'STORE Orders',
+          'Customer -> 1.0 Обработка заказа : заказ',
+          '1.0 Обработка заказа -> STORE Orders : запись заказа',
+          'STORE Orders -> 1.0 Обработка заказа : чтение заказа',
+          '1.0 Обработка заказа -> Customer : подтверждение',
+        ]),
+      ),
+    ).toHaveLength(0);
+    expect(run049(doc('Обычный текст без dfd-блока.'))).toHaveLength(0);
+  });
+
+  it('висячий поток, дубль узла, поток без подписи и изолированный узел — warn', () => {
+    const diags = run049(
+      dfd([
+        'EXTERNAL Customer',
+        'EXTERNAL Customer',
+        'PROCESS 1.0 Обработка',
+        'STORE Orders',
+        'Customer -> 1.0',
+        '1.0 -> GHOST : запись',
+      ]),
+    );
+    expect(diags.some((d) => d.message.includes('дублируется узел «Customer»'))).toBe(true);
+    expect(diags.some((d) => d.message.includes('поток без подписи'))).toBe(true);
+    expect(diags.some((d) => d.message.includes('узел «GHOST» в потоке не объявлен'))).toBe(true);
+    expect(diags.some((d) => d.message.includes('узел «Orders» изолирован'))).toBe(true);
+    expect(run049(dfd([]))[0]?.message).toContain('нет узлов');
+  });
+});
+
 describe('F-34.3: SA-STR-048 модель данных ER и инварианты', () => {
   const doc = (body = '', fmExtra = ''): string =>
     `---\nid: FR-904\ntype: prd\ntitle: Модель данных\nstatus: draft\n${fmExtra}---\n\n# Модель данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;

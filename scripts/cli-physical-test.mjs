@@ -1116,6 +1116,80 @@ try {
       intGoodRun.stdout.includes('вопросов нет'),
     `json=${intJsonRun.status}/${intJson.total} kinds=${[...intKinds].join(',')} fail=${intFailRun.status} good=${intGoodRun.status}`,
   );
+  // F-34.2: SA-STR-049 DFD-диаграммы (висячий поток/изолированный узел)
+  const dfdProj = join(tmp, 'dfd-proj');
+  mkdirSync(join(dfdProj, 'spec'), { recursive: true });
+  writeFileSync(join(dfdProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const dfdDoc = (id, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: Потоки\nstatus: draft\n---\n\n# Потоки\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(dfdProj, 'spec', 'bad.md'),
+    dfdDoc(
+      'FR-021',
+      '```dfd\nEXTERNAL Customer\nPROCESS 1.0 Обработка заказа\nSTORE Orders\nCustomer -> 1.0 Обработка заказа : заказ\n1.0 Обработка заказа -> GHOST : запись\n```',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(dfdProj, 'spec', 'good.md'),
+    dfdDoc(
+      'FR-022',
+      '```dfd\nEXTERNAL Customer\nPROCESS 1.0 Обработка заказа\nSTORE Orders\nCustomer -> 1.0 Обработка заказа : заказ\n1.0 Обработка заказа -> STORE Orders : запись заказа\nSTORE Orders -> 1.0 Обработка заказа : чтение заказа\n1.0 Обработка заказа -> Customer : подтверждение\n```',
+    ),
+    'utf8',
+  );
+  const dfdRun = await runCli(['lint', '--format', 'json'], dfdProj);
+  let dfdReport = null;
+  try {
+    dfdReport = JSON.parse(dfdRun.stdout);
+  } catch {
+    dfdReport = null;
+  }
+  const dfdMsgs = (dfdReport?.files
+    ?.find((f) => f.path.includes('bad.md'))
+    ?.diagnostics ?? []
+  ).filter((d) => d.ruleId === 'SA-STR-049').map((d) => d.message);
+  const dfdGoodDiags = (dfdReport?.files?.find((f) => f.path.includes('good.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-049',
+  );
+  check(
+    'F-34.2: SA-STR-049 ловит висячий поток GHOST и чист на валидной DFD',
+    dfdRun.status === 0 &&
+      dfdMsgs.some((m) => m.includes('узел «GHOST» в потоке не объявлен')) &&
+      dfdMsgs.some((m) => m.includes('узел «Orders» изолирован')) &&
+      dfdGoodDiags.length === 0,
+    `status=${dfdRun.status} bad=${dfdMsgs.length} goodDiags=${dfdGoodDiags.length}`,
+  );
+
+  // F-31.4: доменный профиль явно помечает «требует валидации организации»
+  const domProj = join(tmp, 'domain-notice');
+  mkdirSync(join(domProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(domProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }),
+    'utf8',
+  );
+  writeFileSync(
+    join(domProj, 'spec', 'a.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Оплата\nstatus: draft\nregulatoryBasis: 152-ФЗ\n---\n\n# Оплата\n\nСистема должна обрабатывать заказ за 2 секунды.\n\n## Аудит операций\n\nЖурнал хранится 30 дней.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const domRun = await runCli(['lint', '--format', 'json'], domProj);
+  let domJson = null;
+  try {
+    domJson = JSON.parse(domRun.stdout);
+  } catch {
+    domJson = null;
+  }
+  check(
+    'F-31.4: доменный профиль добавляет notice «требует валидации организации»',
+    domRun.status === 0 &&
+      domRun.stderr.includes('валидации организации') &&
+      domJson?.notice.includes('не являются сертификацией') === true &&
+      (domJson?.notices ?? []).some((n) => n.message.includes('валидации организации')),
+    `status=${domRun.status} notices=${(domJson?.notices ?? []).length}`,
+  );
+
   // F-34.3: SA-STR-048 модель данных ER и инварианты + SA-STR-037 кардинальность
   const erProj = join(tmp, 'er-proj');
   mkdirSync(join(erProj, 'spec'), { recursive: true });

@@ -3480,6 +3480,93 @@ export const RULES: RuleDef[] = [
       ];
     },
   },
+  {
+    // F-34.2: DFD-диаграммы (```dfd): узлы EXTERNAL/PROCESS/STORE объявляются
+    // явными строками, потоки — `Источник -> Приёмник : подпись`. Проверяются
+    // дубли узлов, висячие концы потоков, потоки без подписи и изолированные узлы.
+    id: 'SA-STR-049',
+    title: 'DFD-диаграмма: висячий поток, дубль узла или изолированный узел',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-049', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      const normName = (s: string): string =>
+        s.trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ');
+      for (let i = 0; i < lines.length; i++) {
+        if (!/^\s*```dfd\s*$/i.test(lines[i] ?? '')) continue;
+        let end = i + 1;
+        while (end < lines.length && !/^\s*```\s*$/.test(lines[end] ?? '')) end++;
+        const nodes = new Map<string, { name: string; line: number; flows: number }>();
+        const flows: { from: string; to: string; label: string; line: number }[] = [];
+        for (let j = i + 1; j < end; j++) {
+          const lineNo = j + 1;
+          const text = (lines[j] ?? '').trim();
+          if (!text || text.startsWith('#')) continue;
+          // Поток проверяем раньше объявления: строка `STORE Orders -> ...` — это поток,
+          // а не объявление хранилища (ключевое слово не должно перехватывать `->`).
+          const flow = /^(.+?)\s*->\s*(.+?)(?:\s*:\s*(.+))?$/.exec(text);
+          const decl = /^(EXTERNAL|PROCESS|STORE|ВНЕШНЯЯ|ПРОЦЕСС|ХРАНИЛИЩЕ)\s+(.+)$/i.exec(text);
+          if (flow?.[1] && flow?.[2] && !/^\s*$/.test(flow[2])) {
+            flows.push({
+              from: flow[1].trim(),
+              to: flow[2].trim(),
+              label: (flow[3] ?? '').trim(),
+              line: lineNo,
+            });
+            continue;
+          }
+          if (decl?.[2]) {
+            const rawName = decl[2].trim();
+            // PROCESS `1.0 Обработка заказа`: узел адресуется и полным именем,
+            // и коротким (`1.0` / `Обработка заказа`) — алиасы указывают на один узел.
+            const aliases = [normName(rawName)];
+            const numId = /^(\d+(?:\.\d+)*)\s+(.+)$/.exec(rawName);
+            if (numId?.[2]) aliases.push(normName(numId[2]), normName(numId[1] ?? ''));
+            const key = aliases[0] ?? normName(rawName);
+            if (nodes.has(key)) {
+              push(`DFD: дублируется узел «${rawName}»`, lineNo);
+            } else {
+              const node = { name: rawName, line: lineNo, flows: 0 };
+              nodes.set(key, node);
+              for (const alias of aliases) nodes.set(alias, node);
+            }
+            continue;
+          }
+          push(`DFD: нераспознанная строка диаграммы «${text.slice(0, 60)}»`, lineNo);
+        }
+        if (nodes.size === 0 && flows.length === 0) {
+          push('DFD: в блоке нет узлов (EXTERNAL/PROCESS/STORE)', i + 1);
+        }
+        for (const flow of flows) {
+          for (const rawEndpoint of [flow.from, flow.to]) {
+            // В потоках узел можно писать с префиксом типа (`STORE Orders`).
+            const endpoint = rawEndpoint.replace(
+              /^(?:EXTERNAL|PROCESS|STORE|ВНЕШНЯЯ|ПРОЦЕСС|ХРАНИЛИЩЕ)\s+/i,
+              '',
+            );
+            const node = nodes.get(normName(endpoint));
+            if (!node) {
+              push(`DFD: узел «${endpoint}» в потоке не объявлен`, flow.line);
+            } else {
+              node.flows++;
+            }
+          }
+          if (!flow.label) push('DFD: поток без подписи', flow.line);
+        }
+        for (const node of new Set(nodes.values())) {
+          if (node.flows === 0)
+            push(`DFD: узел «${node.name}» изолирован (нет потоков)`, node.line);
+        }
+        i = end;
+      }
+      finishDiagCap(cap, out, 'SA-STR-049', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

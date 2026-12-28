@@ -272,6 +272,19 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Инвариант данных пуст: укажите проверяемое условие$/,
     'Data invariant is empty: state a checkable condition',
   ],
+  [/^DFD: дублируется узел «(.+)»$/, 'DFD: duplicate node "$1"'],
+  [/^DFD: узел «(.+)» в потоке не объявлен$/, 'DFD: node "$1" in a flow is not declared'],
+  [/^DFD: поток без подписи$/, 'DFD: flow without a label'],
+  [/^DFD: узел «(.+)» изолирован \(нет потоков\)$/, 'DFD: node "$1" is isolated (no flows)'],
+  [
+    /^DFD: в блоке нет узлов \(EXTERNAL\/PROCESS\/STORE\)$/,
+    'DFD: no nodes (EXTERNAL/PROCESS/STORE) in the block',
+  ],
+  [/^DFD: нераспознанная строка диаграммы «(.+)»$/, 'DFD: unrecognized diagram line "$1"'],
+  [
+    /^Доменный профиль «(\w+)» требует валидации организации: проверки не являются сертификацией$/,
+    'Domain profile "$1" requires organization validation: these checks are not certification',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -337,6 +350,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-047': 'Requirement without a business goal or source',
   'SA-STR-048':
     'ER data model: undeclared entity in a relationship, duplicate entity/attribute, or empty invariant',
+  'SA-STR-049': 'DFD diagram: dangling flow, duplicate node, or isolated node',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

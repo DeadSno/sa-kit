@@ -88,6 +88,24 @@ ${section}
 Ошибка ввода.
 `;
 
+describe('F-31.4: маркировка «требует валидации организации» в отчёте', () => {
+  it('notice появляется при активном домене и отсутствует в обычном конфиге', () => {
+    const doc = [{ path: 'golden.md', source: goldenDoc('regulatoryBasis', '## Аудит операций') }];
+    const plain = runStructural(doc, structuredClone(DEFAULT_CONFIG));
+    expect(plain.notice ?? '').not.toContain('валидации организации');
+    const bank = applyDomainProfile(structuredClone(DEFAULT_CONFIG), 'bank');
+    const report = runStructural(doc, bank);
+    expect(report.notice).toContain('Доменный профиль «bank» требует валидации организации');
+    expect(report.notices ?? []).toContainEqual(
+      expect.objectContaining({
+        code: 'notice',
+        message:
+          'Доменный профиль «bank» требует валидации организации: проверки не являются сертификацией',
+      }),
+    );
+  });
+});
+
 describe('F-31.4: доменные профили — золотые документы и анти-примеры', () => {
   for (const c of CASES) {
     it(`${c.domain}: золотой документ проходит доменные правила, анти-пример ловит ${c.requiredRule}`, () => {
