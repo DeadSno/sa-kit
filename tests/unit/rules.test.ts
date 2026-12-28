@@ -1804,6 +1804,53 @@ ${block}
   });
 });
 
+describe('F-34.2: SA-STR-046 BPMN-блоки', () => {
+  const doc046 = (block: string): string => `---
+id: FR-002
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+${block}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run046 = (block: string) =>
+    (
+      runStructural([{ path: 'a.md', source: doc046(block) }], structuredClone(DEFAULT_CONFIG))
+        .files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-046');
+
+  it('валидный BPMN — чисто; дубли ID, висячие sequenceFlow, недостижимые узлы и нет process/start/end — warn', () => {
+    const valid =
+      '```bpmn\n<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">\n  <bpmn:process id="P1">\n    <bpmn:startEvent id="Start"/>\n    <bpmn:userTask id="Approve"/>\n    <bpmn:endEvent id="End"/>\n    <bpmn:sequenceFlow id="F1" sourceRef="Start" targetRef="Approve"/>\n    <bpmn:sequenceFlow id="F2" sourceRef="Approve" targetRef="End"/>\n  </bpmn:process>\n</bpmn:definitions>\n```';
+    expect(run046(valid)).toHaveLength(0);
+
+    const noProcess = run046(
+      '```bpmn\n<bpmn:definitions xmlns:bpmn="x"><bpmn:task id="T1"/></bpmn:definitions>\n```',
+    );
+    expect(noProcess.some((d) => d.message.includes('не найден элемент process'))).toBe(true);
+
+    const bad = run046(
+      '```bpmn\n<bpmn:definitions xmlns:bpmn="x">\n<bpmn:process id="P1">\n<bpmn:startEvent id="S"/>\n<bpmn:task id="A"/>\n<bpmn:task id="A"/>\n<bpmn:task id="Orphan"/>\n<bpmn:sequenceFlow id="F1" sourceRef="S" targetRef="Missing"/>\n<bpmn:sequenceFlow id="F2" sourceRef="A"/>\n</bpmn:process>\n</bpmn:definitions>\n```',
+    );
+    const msgs = bad.map((d) => d.message).join(' | ');
+    expect(msgs).toContain('дублирующийся id «A»');
+    expect(msgs).toContain('targetRef «Missing»');
+    expect(msgs).toContain('без targetRef');
+    expect(msgs).toContain('нет endEvent');
+    expect(msgs).toContain('элемент Orphan недостижим от startEvent');
+
+    expect(run046('```xml\n<root><a/></root>\n```')).toHaveLength(0);
+    expect(run046('Обычный текст.')).toHaveLength(0);
+  });
+});
+
 describe('F-33.2: SA-STR-039 кросс-документные противоречия', () => {
   const doc = (id: string, body: string): string => `---
 id: ${id}

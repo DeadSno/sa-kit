@@ -509,6 +509,12 @@
 
 Проверено: тест секретов (0 токенов в шаблонах, все 11 env-имён в docs), MCP-тест ошибок без env (JIRA_*/YOUTRACK_*/GITLAB_*), существующие loopback-стаб тесты коннекторов; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (74): F-34.2 SA-STR-046 BPMN-блоки
+
+- **F-34.2 (частично)**: новое правило SA-STR-046 для ```bpmn/```xml блоков: наличие `process`, `startEvent`/`endEvent` при узлах/потоках, уникальность `id`, `sequenceFlow` с `sourceRef`/`targetRef` на существующие `id`, достижимость узлов (кроме boundaryEvent) от `startEvent`; EN-переводы, диапазон `SA-STR-001…046`, +2 корпусных кейса (471, TP=309, измеряется 29 правил), docs/INTEGRATION.
+
+Проверено: unit-тест (валидный BPMN — чисто; нет process, дубль id, висячий targetRef, sequenceFlow без targetRef, нет endEvent, недостижимый Orphan, обычный xml — игнор); temp-CLI process.md → SA-STR-046 «в процессе нет endEvent» на строке 12; corpus-eval 100% (SA-STR-046 P/R 100%); typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

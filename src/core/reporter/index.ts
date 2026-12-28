@@ -224,6 +224,24 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Диаграмма состояний: тупиковое состояние (.+) \(нет исходящих переходов\)$/,
     'State diagram: dead-end state $1 (no outgoing transitions)',
   ],
+  [/^BPMN: не найден элемент process$/, 'BPMN: process element is missing'],
+  [/^BPMN: дублирующийся id «(.+?)»$/, 'BPMN: duplicate id "$1"'],
+  [/^BPMN: (.+) без sourceRef$/, 'BPMN: $1 without sourceRef'],
+  [/^BPMN: (.+) без targetRef$/, 'BPMN: $1 without targetRef'],
+  [
+    /^BPMN: (.+) ссылается на несуществующий sourceRef «(.+?)»$/,
+    'BPMN: $1 references missing sourceRef "$2"',
+  ],
+  [
+    /^BPMN: (.+) ссылается на несуществующий targetRef «(.+?)»$/,
+    'BPMN: $1 references missing targetRef "$2"',
+  ],
+  [/^BPMN: в процессе нет startEvent$/, 'BPMN: process has no startEvent'],
+  [/^BPMN: в процессе нет endEvent$/, 'BPMN: process has no endEvent'],
+  [
+    /^BPMN: элемент (.+) недостижим от startEvent$/,
+    'BPMN: element $1 is unreachable from startEvent',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -284,6 +302,8 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-043': 'Contradiction between documents: different numeric values for the same parameter',
   'SA-STR-044': 'NFR: incomplete structured schema (metric/measurement/conditions/window)',
   'SA-STR-045': 'State diagram: unreachable or dead-end state',
+  'SA-STR-046':
+    'BPMN diagram: missing process/startEvent/endEvent, duplicate IDs or dangling sequenceFlow',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

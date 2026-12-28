@@ -32,7 +32,7 @@ Structural checks (`sa_lint_structural`) run fully locally and offline; the defa
 
 ## What is checked
 
-Rules `SA-STR-001…045`: ID presence and format (`US-042`), duplicate IDs in the workspace,
+Rules `SA-STR-001…046`: ID presence and format (`US-042`), duplicate IDs in the workspace,
 required frontmatter fields, the "role → goal → benefit" triad (RU, EN, DE, FR), vague words
 from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), negative scenarios,
 broken references to other requirements (including relation-type checks), TODO/TBD,
@@ -53,7 +53,8 @@ incomplete Gherkin scenarios without When/Then (041),
 use cases without alternative flows or exceptions (042),
 cross-document numeric contradictions for the same parameter (043, units normalized),
 incomplete structured NFR schema metric/measurement/conditions/window (044, when fields are declared),
-Mermaid state diagrams with unreachable or dead-end states (045).
+Mermaid state diagrams with unreachable or dead-end states (045),
+BPMN blocks without process/startEvent/endEvent, with duplicate IDs or dangling sequenceFlow (046).
 Semantic rules `SA-SEM-*`: ambiguity, contradictions, unmeasurability, incompleteness —
 never `error` by default.
 

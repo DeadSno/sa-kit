@@ -2870,6 +2870,150 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-34.2: BPMN XML в блоках ```bpmn/```xml — наличие process, startEvent/endEvent,
+    // уникальность id, ссылки sequenceFlow sourceRef/targetRef, достижимость узлов от старта.
+    id: 'SA-STR-046',
+    title: 'BPMN-диаграмма: нет process/startEvent/endEvent, дубли ID или висячие sequenceFlow',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const lines = doc.source.split('\n');
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (message: string, line: number): void => {
+        countCapped(cap, out, () =>
+          diag('SA-STR-046', message, {
+            start: { line, column: 1 },
+            end: { line, column: 1 },
+          }),
+        );
+      };
+      const FLOW_NODE = new Set([
+        'startEvent',
+        'endEvent',
+        'task',
+        'userTask',
+        'serviceTask',
+        'scriptTask',
+        'manualTask',
+        'businessRuleTask',
+        'sendTask',
+        'receiveTask',
+        'callActivity',
+        'subProcess',
+        'exclusiveGateway',
+        'parallelGateway',
+        'inclusiveGateway',
+        'eventBasedGateway',
+        'complexGateway',
+        'intermediateCatchEvent',
+        'intermediateThrowEvent',
+        'boundaryEvent',
+      ]);
+      let i = 0;
+      while (i < lines.length) {
+        if (!/^```(?:bpmn|xml)\s*$/.test((lines[i] ?? '').trim())) {
+          i++;
+          continue;
+        }
+        const startLine = i + 1;
+        const blockLines: string[] = [];
+        i++;
+        while (i < lines.length && !/^```\s*$/.test((lines[i] ?? '').trim())) {
+          blockLines.push(lines[i] ?? '');
+          i++;
+        }
+        i++;
+        const xml = blockLines.join('\n');
+        if (!/<(?:bpmn2?:)?(?:definitions|process)\b|xmlns:bpmn2?=/i.test(xml)) continue;
+        const lineAt = (index: number): number =>
+          startLine + 1 + (xml.slice(0, index).match(/\n/g)?.length ?? 0);
+        interface BpmnTag {
+          local: string;
+          attrs: string;
+          line: number;
+          id?: string;
+        }
+        const tags: BpmnTag[] = [];
+        const tagRe = /<([A-Za-z_][\w:.-]*)\b([^>]*)>/g;
+        let m = tagRe.exec(xml);
+        while (m !== null) {
+          const rawName = m[1] ?? '';
+          const attrs = m[2] ?? '';
+          const local = rawName.includes(':') ? rawName.slice(rawName.indexOf(':') + 1) : rawName;
+          const idMatch = /\bid\s*=\s*"([^"]*)"/.exec(attrs) ?? /\bid\s*=\s*'([^']*)'/.exec(attrs);
+          tags.push({
+            local,
+            attrs,
+            line: lineAt(m.index),
+            ...(idMatch?.[1] ? { id: idMatch[1] } : {}),
+          });
+          m = tagRe.exec(xml);
+        }
+        if (!tags.some((t) => t.local === 'process')) {
+          push('BPMN: не найден элемент process', startLine);
+        }
+        const ids = new Map<string, BpmnTag>();
+        for (const tag of tags) {
+          if (!tag.id) continue;
+          if (ids.has(tag.id)) {
+            push(`BPMN: дублирующийся id «${tag.id}»`, tag.line);
+          } else {
+            ids.set(tag.id, tag);
+          }
+        }
+        const flowNodes = tags.filter((t) => FLOW_NODE.has(t.local) && t.id);
+        const flows = tags.filter((t) => t.local === 'sequenceFlow');
+        const outgoing = new Map<string, string[]>();
+        for (const flow of flows) {
+          const source = /\bsourceRef\s*=\s*["']([^"']*)["']/.exec(flow.attrs)?.[1]?.trim() ?? '';
+          const target = /\btargetRef\s*=\s*["']([^"']*)["']/.exec(flow.attrs)?.[1]?.trim() ?? '';
+          const fname = flow.id ? `sequenceFlow ${flow.id}` : 'sequenceFlow';
+          if (!source) push(`BPMN: ${fname} без sourceRef`, flow.line);
+          if (!target) push(`BPMN: ${fname} без targetRef`, flow.line);
+          if (source && !ids.has(source)) {
+            push(`BPMN: ${fname} ссылается на несуществующий sourceRef «${source}»`, flow.line);
+          }
+          if (target && !ids.has(target)) {
+            push(`BPMN: ${fname} ссылается на несуществующий targetRef «${target}»`, flow.line);
+          }
+          if (source && target) {
+            const list = outgoing.get(source) ?? [];
+            list.push(target);
+            outgoing.set(source, list);
+          }
+        }
+        const starts = tags.filter((t) => t.local === 'startEvent' && t.id);
+        const ends = tags.filter((t) => t.local === 'endEvent' && t.id);
+        if (tags.some((t) => t.local === 'process') && (flowNodes.length > 0 || flows.length > 0)) {
+          if (starts.length === 0) push('BPMN: в процессе нет startEvent', startLine);
+          if (ends.length === 0) push('BPMN: в процессе нет endEvent', startLine);
+        }
+        if (starts.length > 0) {
+          const reachable = new Set<string>();
+          const queue: string[] = [];
+          for (const s of starts) if (s.id && !reachable.has(s.id)) queue.push(s.id);
+          while (queue.length > 0) {
+            const cur = queue.shift();
+            if (cur === undefined) break;
+            if (reachable.has(cur)) continue;
+            reachable.add(cur);
+            for (const next of outgoing.get(cur) ?? []) {
+              if (!reachable.has(next)) queue.push(next);
+            }
+          }
+          for (const node of flowNodes) {
+            if (node.local === 'boundaryEvent') continue;
+            if (node.id && !reachable.has(node.id)) {
+              push(`BPMN: элемент ${node.id} недостижим от startEvent`, node.line);
+            }
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-046', topRange());
+      return out;
+    },
+  },
 ];
 
 export {
