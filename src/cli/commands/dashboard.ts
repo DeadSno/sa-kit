@@ -42,6 +42,10 @@ export function registerDashboardCommand(
           io.fail(`Неизвестный формат "${format}": ожидается html|json`);
           return;
         }
+        if (typeof opts.out === 'string' && opts.out && format !== 'html') {
+          io.fail(`--out используется только с --format html, получено "${format}"`);
+          return;
+        }
         const historyPath = resolve(cwd, history);
         if (!existsSync(historyPath)) {
           io.fail(`Не найдена история: ${historyPath} (создайте через lint --history <path>)`);

@@ -41,6 +41,12 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
     )
     .action((opts) => {
       try {
+        const type = opts.type as string;
+        if (!isTemplateType(type)) {
+          io.fail(`Неизвестный тип "${type}": ожидается user-story|use-case|prd`);
+          return;
+        }
+        const targetKind = opts.target as string | undefined;
         const artifact = opts.artifact as string | undefined;
         const domainTemplate =
           typeof opts.domainTemplate === 'string' && opts.domainTemplate
@@ -49,6 +55,12 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
         if (artifact !== undefined || domainTemplate !== undefined) {
           if (artifact !== undefined && domainTemplate !== undefined) {
             io.fail('--domain-template несовместим с --artifact');
+            return;
+          }
+          if (targetKind !== undefined) {
+            io.fail(
+              `${artifact !== undefined ? '--artifact' : '--domain-template'} несовместим с --target`,
+            );
             return;
           }
           if (artifact !== undefined && !isArtifactTemplate(artifact)) {
@@ -106,14 +118,8 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
           io.log(`Создан ${target}${contentId ? ` (id: ${contentId})` : ''}`);
           return;
         }
-        const targetKind = opts.target as string | undefined;
         if (targetKind !== undefined && !isTargetTemplateType(targetKind)) {
           io.fail(`Неизвестный target "${targetKind}": ожидается speckit|openspec|gost|ears`);
-          return;
-        }
-        const type = opts.type as string;
-        if (!targetKind && !isTemplateType(type)) {
-          io.fail(`Неизвестный тип "${type}": ожидается user-story|use-case|prd`);
           return;
         }
         const defaultDir = targetKind

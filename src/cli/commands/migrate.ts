@@ -31,6 +31,11 @@ export function registerMigrateCommand(
     .option('--json', 'вывести предложения в JSON')
     .action((opts) => {
       try {
+        // P2-76: dry-run и apply взаимоисключающие — dry-run не должен молча писать.
+        if (opts.dryRun === true && opts.apply === true) {
+          io.fail('--dry-run и --apply взаимоисключающие: выберите один режим');
+          return;
+        }
         const cwd = process.cwd();
         const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
         const docs = docsOfInputs(readInputs(collectFiles([], config, cwd), cwd), config);

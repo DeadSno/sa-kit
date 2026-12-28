@@ -60,6 +60,8 @@ export function registerDraftCommand(program: Command, io: CliIo): void {
         const applied = appendDraftProposals(source, validated.proposals);
         const changed = applied.source !== source;
         if (opts.json === true) {
+          // P2-75: запись должна происходить и в --json режиме, до вывода результата.
+          if (opts.yes === true) atomicWriteTextFileSync(abs, applied.source);
           io.log(
             JSON.stringify(
               {

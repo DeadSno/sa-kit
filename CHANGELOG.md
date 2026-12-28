@@ -592,6 +592,16 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (103): P2-75…P2-79 исправления CLI; все пять задач закрыты
+
+- **P2-75**: `draft-apply --json --yes` теперь атомарно записывает документ до вывода JSON (`src/cli/commands/draft.ts`); раньше возвращал `applied:true/changed:true`, но файл не менялся. Возвращён физический сценарий F-36.2 в `scripts/cli-physical-test.mjs`: dry-run не пишет, `--yes --json` добавляет AC2, несовпадающий `--doc-hash` → exit 2.
+- **P2-76**: `trace migrate --dry-run --apply` → exit 2 «взаимоисключающие: выберите один режим», файлы не изменяются (`src/cli/commands/migrate.ts`); физическая регрессия.
+- **P2-77**: невалидные числовые опции (`--fail-under`, `--fail-under-coverage`, `--semantic-concurrency`, `--semantic-budget`, `--semantic-max-calls`) валидируются через Commander `InvalidArgumentError` с exit 2 и сообщением без stack trace (`src/cli/io.ts`, `src/cli/commands/lint.ts`); физическая регрессия по всем пяти опциям.
+- **P2-78**: `rules` обёрнут в try/catch с `io.fail` — отсутствующий/битый `--config` и каталог вместо файла в `--provenance` дают exit 2 с `sa-kit:` без stack trace (`src/cli/commands/rules.ts`); физическая регрессия.
+- **P2-79**: `dashboard --out` допустим только с `--format html`; `init --artifact/--domain-template` несовместимы с `--target`; `init --type` валидируется всегда (`src/cli/commands/dashboard.ts`, `src/cli/commands/init.ts`); физическая регрессия (побочные файлы не создаются).
+
+Проверено: физический прогон собранного `dist/cli/index.js` на tmp-фикстурах по каждой подзадаче (P2-75 запись/без записи/TOCTOU, P2-76 exit 2 и отсутствие `relations:`, P2-77 exit 2 + сообщения по 5 опциям, P2-78 exit 2 + `sa-kit:` по 3 сценариям, P2-79 exit 2 + отсутствие `specs/out.html` и создание `adr-001.md` только валидной командой); `scripts/cli-physical-test.mjs` PASS; `typecheck`/`lint`/`build` PASS.
+
 ### Проход 2026-12-28 (102): P2-74 зависимые/взаимоисключающие опции CLI; P2-74 закрыта
 
 - **P2-74.1**: `rules --external-metrics` без `--provenance` → exit 2 («используется только вместе с --provenance»); `rules --provenance --domain-metrics` одновременно → exit 2 («взаимоисключающие: укажите один режим») вместо молчаливого приоритета domain-metrics.

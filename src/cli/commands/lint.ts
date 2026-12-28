@@ -43,7 +43,7 @@ import {
   workspaceFor,
 } from '../../core/index.js';
 import type { DocCollector } from '../collect.js';
-import type { CliIo } from '../io.js';
+import { type CliIo, invalidArgument } from '../io.js';
 
 /** P2-70.3: команда `lint` вынесена из cli/index.ts. */
 export function registerLintCommand(
@@ -57,7 +57,9 @@ export function registerLintCommand(
   function parsePositiveInt(flag: string): (v: string) => number {
     return (v: string): number => {
       const n = Number(v);
-      if (!Number.isInteger(n) || n < 1) throw new Error(`${flag} должен быть целым числом >= 1`);
+      if (!Number.isInteger(n) || n < 1) {
+        return invalidArgument(`${flag} должен быть целым числом >= 1`);
+      }
       return n;
     };
   }

@@ -1,3 +1,4 @@
+import { InvalidArgumentError } from 'commander';
 import { type CliLocale, cliTranslate } from './i18n.js';
 
 /** P2-70.3: общий слой вывода CLI, переиспользуемый вынесенными командами. */
@@ -8,11 +9,22 @@ export interface CliIo {
   fail: (message: string) => void;
 }
 
+/**
+ * P2-77: ошибка значения опции для Commander: сообщение без stack trace
+ * и согласованный с io.fail exit 2 (стандартный InvalidArgumentError даёт exit 1).
+ */
+export function invalidArgument(message: string): never {
+  const err = new InvalidArgumentError(message);
+  err.exitCode = 2;
+  throw err;
+}
+
 /** Общий парсер порога --fail-under (0..100), без parseInt-усечения дробей (P2-13.1). */
 export function parseFailUnder(v: string): number {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 0 || n > 100)
-    throw new Error('--fail-under должен быть целым числом 0..100');
+  if (!Number.isInteger(n) || n < 0 || n > 100) {
+    return invalidArgument('--fail-under должен быть целым числом 0..100');
+  }
   return n;
 }
 

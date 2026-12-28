@@ -2004,6 +2004,10 @@ try {
   writeFileSync(join(migProj, 'spec', 'a.md'), migDoc('US-001', 'user-story', 'Реализует FR-01.'), 'utf8');
   writeFileSync(join(migProj, 'spec', 'b.md'), migDoc('FR-01', 'prd', 'Зависит от NFR-01.'), 'utf8');
   writeFileSync(join(migProj, 'spec', 'c.md'), migDoc('NFR-01', 'nfr', 'Система должна отвечать за 2 секунды.'), 'utf8');
+  const migBoth = await runCli(['trace', 'migrate', '--dry-run', '--apply', '--json'], migProj);
+  const migBothUntouched = !readFileSync(join(migProj, 'spec', 'a.md'), 'utf8').includes(
+    'relations:',
+  );
   const migDry = await runCli(['trace', 'migrate', '--json'], migProj);
   let migDryJson = null;
   try {
@@ -2029,6 +2033,13 @@ try {
       readFileSync(join(migProj, 'spec', 'a.md'), 'utf8').includes('relations:') &&
       readFileSync(join(migProj, 'spec', 'b.md'), 'utf8').includes('relations:'),
     `dry=${migDryJson?.proposals?.length} after=${migAfterJson?.proposals?.length}`,
+  );
+  check(
+    'P2-76: trace migrate --dry-run --apply → exit 2, файлы не изменены',
+    migBoth.status === 2 &&
+      migBoth.stderr.includes('взаимоисключающие') &&
+      migBothUntouched,
+    `status=${migBoth.status} untouched=${migBothUntouched} stderr=${migBoth.stderr.trim().split('\n')[0] ?? ''}`,
   );
 
   // F-31.3: SA-CUS-932/942 трафик/протоколы и интерфейсы/время (telecom/aspice)
@@ -2299,6 +2310,164 @@ try {
       lcDiags.some((d) => d.ruleId === 'SA-STR-047' && d.message.includes('без бизнес-цели')) &&
       !(lcGood?.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-047'),
     `status=${lcLint.status} rules=${[...new Set(lcDiags.map((d) => d.ruleId))].join(',')}`,
+  );
+
+  // P2-75: draft-apply --yes --json реально пишет документ (F-36.2)
+  const draftProj = join(tmp, 'draft-proj');
+  mkdirSync(join(draftProj, 'spec'), { recursive: true });
+  const draftSource =
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы польза.\n\n## Критерии приёмки\n\n- AC1: Система отвечает за 2 секунды.\n';
+  writeFileSync(join(draftProj, 'spec', 'doc.md'), draftSource, 'utf8');
+  writeFileSync(
+    join(draftProj, 'proposal.json'),
+    JSON.stringify({
+      items: [
+        {
+          text: 'AC2: Система обрабатывает заявку.',
+          evidenceQuote: 'Система отвечает за 2 секунды.',
+        },
+      ],
+    }),
+    'utf8',
+  );
+  const draftDryJson = await runCli(
+    ['draft-apply', 'spec/doc.md', '--proposal', 'proposal.json', '--json'],
+    draftProj,
+  );
+  let draftDryParsed = null;
+  try {
+    draftDryParsed = JSON.parse(draftDryJson.stdout);
+  } catch {
+    draftDryParsed = null;
+  }
+  const draftDryUnchanged =
+    readFileSync(join(draftProj, 'spec', 'doc.md'), 'utf8') === draftSource;
+  const draftYesJson = await runCli(
+    ['draft-apply', 'spec/doc.md', '--proposal', 'proposal.json', '--yes', '--json'],
+    draftProj,
+  );
+  let draftYesParsed = null;
+  try {
+    draftYesParsed = JSON.parse(draftYesJson.stdout);
+  } catch {
+    draftYesParsed = null;
+  }
+  const draftAfterYes = readFileSync(join(draftProj, 'spec', 'doc.md'), 'utf8');
+  const draftHashBad = await runCli(
+    ['draft-apply', 'spec/doc.md', '--proposal', 'proposal.json', '--doc-hash', 'deadbeef'],
+    draftProj,
+  );
+  check(
+    'P2-75: draft-apply --yes --json пишет файл; dry-run не пишет, doc-hash защищает',
+    draftDryJson.status === 0 &&
+      draftDryParsed?.applied === false &&
+      draftDryParsed?.changed === true &&
+      draftDryUnchanged &&
+      draftYesJson.status === 0 &&
+      draftYesParsed?.applied === true &&
+      draftYesParsed?.added === 1 &&
+      draftAfterYes.includes('AC2: Система обрабатывает заявку.') &&
+      draftHashBad.status === 2 &&
+      draftHashBad.stderr.includes('docHash'),
+    `dry=${draftDryJson.status}/${draftDryParsed?.applied}/${draftDryUnchanged} yes=${draftYesJson.status}/${draftYesParsed?.applied}/${draftAfterYes.includes('AC2')} hash=${draftHashBad.status}`,
+  );
+
+  // P2-77: невалидные числовые опции CLI — чистый exit 2 без stack trace
+  const numProj = join(tmp, 'numeric-proj');
+  mkdirSync(join(numProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(numProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'] }),
+    'utf8',
+  );
+  writeFileSync(join(numProj, 'spec', 'a.md'), GOOD_DOC, 'utf8');
+  const badNumericRuns = await Promise.all([
+    runCli(['lint', 'spec/a.md', '--fail-under', '70.5'], numProj),
+    runCli(['trace', '--fail-under-coverage', 'abc'], numProj),
+    runCli(['lint', 'spec/a.md', '--semantic-concurrency', '0'], numProj),
+    runCli(['lint', 'spec/a.md', '--semantic-budget', 'abc'], numProj),
+    runCli(['lint', 'spec/a.md', '--semantic-max-calls', '0'], numProj),
+  ]);
+  check(
+    'P2-77: невалидные числовые опции CLI → exit 2 без stack trace',
+    badNumericRuns.every(
+      (r) =>
+        r.status === 2 &&
+        !r.stderr.includes('at file://') &&
+        !r.stderr.includes('throw new Error') &&
+        (r.stderr + r.stdout).includes('целым числом'),
+    ),
+    badNumericRuns
+      .map((r) => `${r.status}:${r.stderr.trim().split('\n')[0] ?? ''}`)
+      .join(' | '),
+  );
+
+  // P2-78: rules перехватывает ошибки конфига/чтения корпуса (exit 2 без stack trace)
+  const rulesMissingCfg = await runCli(
+    ['rules', '--config', join(tmp, 'missing-config.json')],
+    proj,
+  );
+  const rulesBadCfgPath = join(tmp, 'bad-config.json');
+  writeFileSync(rulesBadCfgPath, '{', 'utf8');
+  const rulesBadCfg = await runCli(['rules', '--config', rulesBadCfgPath], proj);
+  const corpusDir = join(tmp, 'corpus-dir');
+  mkdirSync(corpusDir, { recursive: true });
+  const rulesDirCorpus = await runCli(
+    ['rules', '--provenance', corpusDir],
+    proj,
+  );
+  const rulesFailures = [rulesMissingCfg, rulesBadCfg, rulesDirCorpus];
+  check(
+    'P2-78: rules при ошибке конфига/чтения корпуса → exit 2 с sa-kit, без stack trace',
+    rulesFailures.every(
+      (r) =>
+        r.status === 2 &&
+        r.stderr.trim().startsWith('sa-kit:') &&
+        !r.stderr.includes('at file://') &&
+        !r.stderr.includes('throw new Error'),
+    ),
+    rulesFailures
+      .map((r) => `${r.status}:${r.stderr.trim().split('\n')[0] ?? ''}`)
+      .join(' | '),
+  );
+
+  // P2-79: остаточные конфликты/игнорируемые опции CLI
+  const dashOutProj = join(tmp, 'dash-out-proj');
+  mkdirSync(dashOutProj, { recursive: true });
+  writeFileSync(
+    join(dashOutProj, 'h.jsonl'),
+    '{"ts":"2026-01-01T00:00:00Z","score":80,"errors":0,"warnings":0}\n',
+    'utf8',
+  );
+  const dashBadOut = await runCli(
+    ['dashboard', 'h.jsonl', '--format', 'json', '--out', 'out.html'],
+    dashOutProj,
+  );
+  const initP279 = join(tmp, 'init-p279');
+  mkdirSync(initP279, { recursive: true });
+  const initConflict = await runCli(['init', '--artifact', 'adr', '--target', 'speckit'], initP279);
+  const initDomainConflict = await runCli(
+    ['init', '--domain-template', 'bank', '--target', 'speckit'],
+    initP279,
+  );
+  const initBadType = await runCli(['init', '--target', 'speckit', '--type', 'nope'], initP279);
+  const initOk = await runCli(['init', '--artifact', 'adr'], initP279);
+  check(
+    'P2-79: dashboard --out с json и конфликты init (--target с артефактом, невалидный --type) → exit 2',
+    dashBadOut.status === 2 &&
+      dashBadOut.stderr.includes('--out') &&
+      dashBadOut.stderr.includes('html') &&
+      !existsSync(join(dashOutProj, 'out.html')) &&
+      initConflict.status === 2 &&
+      initConflict.stderr.includes('--target') &&
+      initDomainConflict.status === 2 &&
+      initDomainConflict.stderr.includes('--target') &&
+      initBadType.status === 2 &&
+      initBadType.stderr.includes('Неизвестный тип') &&
+      !existsSync(join(initP279, 'specs')) &&
+      initOk.status === 0 &&
+      existsSync(join(initP279, 'spec', 'artifacts', 'adr-001.md')),
+    `dash=${dashBadOut.status} init=${initConflict.status}/${initDomainConflict.status}/${initBadType.status}/${initOk.status}`,
   );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
