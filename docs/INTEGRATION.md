@@ -229,6 +229,18 @@ MTBF/RTO), usability (время задачи, доля успешных сце�
 проверяемый критерий). Метод и условия измерения фиксируются в тексте требования
 или критериях приёмки.
 
+## Роли, доменные профили и lifecycle-гейты (F-31/F-32)
+
+Оверлеи конфига накладываются по порядку: конфиг → пресеты → `--role` → `lint --domain` → `--gate`;
+явные `rules` конфига и `--fail-under` сильнее профиля.
+- `lint --role ba|sa|architect|qa|pm` — ролевые профили severity (PM: failUnder ≥ 85).
+- `lint --domain bank|insurance|telecom|aspice|iec62304|gost|ecommerce` (или поле `domain` в
+  `sa-kit.config.json`) — словарь, глоссарий, реквизиты (`regulatoryBasis`, `asil`, `safetyClass`…)
+  и обязательные разделы (аудит, SLA, риски, нормативные ссылки, возвраты).
+- `lint --gate discovery|review|design|test|acceptance|maintenance` — гейты этапов: discovery
+  поднимает реестры 035 до error, review — кросс-документные противоречия 039, test/acceptance —
+  покрытие AC/TC (036: warn/error), maintenance — failUnder ≥ 80.
+
 ## Настройки конфига, о которых стоит знать
 
 - `statuses` — допустимые статусы документа для SA-STR-023 (по умолчанию

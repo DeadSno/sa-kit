@@ -321,6 +321,9 @@ describe('config', () => {
     expect(applyLifecycleGate(base, 'acceptance').rules['SA-STR-036']).toBe('error');
     expect(applyLifecycleGate(base, 'test').rules['SA-STR-036']).toBe('warn');
     expect(applyLifecycleGate(base, 'maintenance').thresholds.failUnder).toBeGreaterThanOrEqual(80);
+    expect(applyLifecycleGate(base, 'discovery').rules['SA-STR-035']).toBe('error');
+    expect(applyLifecycleGate(base, 'review').rules['SA-STR-039']).toBe('error');
+    expect(applyLifecycleGate(base, 'maintenance').rules['SA-STR-039']).toBe('warn');
     expect(() => applyLifecycleGate(base, 'release')).toThrow(/Неизвестный гейт/);
   });
 

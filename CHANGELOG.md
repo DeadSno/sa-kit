@@ -374,6 +374,12 @@
 
 Проверено: temp-CLI: незакрытый `@startuml` без `@enduml` → SA-STR-040; unit-тесты (валидные plantuml/dot чисты); corpus-eval 100%; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (52): F-32.2 содержательные правила lifecycle-гейтов
+
+- **F-32.2 (частично)**: discovery поднимает SA-STR-035 (реестры) до error, review — SA-STR-039 (противоречия) до error, maintenance — 035/039 до warn; раздел «Роли, доменные профили и lifecycle-гейты» в docs/INTEGRATION.
+
+Проверено: unit-тест severity правил в гейтах, temp-CLI `lint --gate discovery` на реестре без владельца → SA-STR-035 error; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

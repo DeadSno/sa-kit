@@ -615,16 +615,24 @@ export const LIFECYCLE_GATES: Record<
   { description: string; rules: Record<string, RuleSeverityOverride>; failUnder?: number }
 > = {
   discovery: {
-    description: 'Выявление: триада, негатив, термины — пробелы видны сразу',
-    rules: { 'SA-STR-005': 'error', 'SA-STR-009': 'error', 'SA-STR-029': 'error' },
+    description:
+      'Выявление: триада, негатив, термины, реестры (вопросы/допущения с владельцем и сроком)',
+    rules: {
+      'SA-STR-005': 'error',
+      'SA-STR-009': 'error',
+      'SA-STR-029': 'error',
+      'SA-STR-035': 'error',
+    },
   },
   review: {
-    description: 'Согласование: связи, дубли, термины, измеримость NFR',
+    description:
+      'Согласование: связи, дубли, термины, измеримость NFR, кросс-документные противоречия',
     rules: {
       'SA-STR-010': 'error',
       'SA-STR-025': 'warn',
       'SA-STR-029': 'error',
       'SA-STR-034': 'warn',
+      'SA-STR-039': 'error',
     },
   },
   design: {
@@ -656,8 +664,15 @@ export const LIFECYCLE_GATES: Record<
     },
   },
   maintenance: {
-    description: 'Сопровождение: дубли ID, supersedes-циклы, дубликаты; failUnder ≥ 80',
-    rules: { 'SA-STR-003': 'error', 'SA-STR-023': 'error', 'SA-STR-025': 'warn' },
+    description:
+      'Сопровождение: дубли ID, supersedes-циклы, дубликаты, противоречия; failUnder ≥ 80',
+    rules: {
+      'SA-STR-003': 'error',
+      'SA-STR-023': 'error',
+      'SA-STR-025': 'warn',
+      'SA-STR-035': 'warn',
+      'SA-STR-039': 'warn',
+    },
     failUnder: 80,
   },
 };
