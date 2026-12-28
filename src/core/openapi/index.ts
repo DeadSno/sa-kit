@@ -103,7 +103,8 @@ export function importOpenApi(spec: unknown): ImportedDoc[] {
           '',
           ...acItems,
           '',
-          '## Негативный сценарий',
+          // F-30.2: ошибочные ответы API — это альтернативный поток use-case (SA-STR-042).
+          '## Альтернативный поток и негативный сценарий',
           '',
           ...negItems,
           '',
