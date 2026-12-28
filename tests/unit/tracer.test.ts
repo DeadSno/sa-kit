@@ -1,14 +1,22 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseDocument } from '../../src/core/index.js';
+import {
+  buildXlsxWorkbook,
+  extractXlsxRows,
+  parseDocument,
+  type TraceReport,
+} from '../../src/core/index.js';
 import {
   buildAcMatrix,
   findCodeReferences,
   findCodeReferencesDetailed,
   formatTraceCsv,
   formatTraceHtml,
+  formatTraceXlsx,
+  importTraceCoverageXlsx,
   parseJUnitXml,
+  traceExportRows,
   traceRequirements,
 } from '../../src/core/tracer/index.js';
 
@@ -342,6 +350,104 @@ describe('traceRequirements', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('F-35.2: formatTraceXlsx — round-trip через extractXlsxRows (Trace/ACxTC/Summary)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-xlsx-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    try {
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// covers US-001.AC1\n', 'utf8');
+      const source =
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n- AC2: за 3 с.\n';
+      const report = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+      });
+      const matrix = buildAcMatrix(report, [parseDocument('tests/doc.md', source)]);
+      const buf = formatTraceXlsx(report, matrix);
+      expect(buf.subarray(0, 2).toString('latin1')).toBe('PK');
+      const rows = extractXlsxRows(buf);
+      const traceRows = rows.filter((r) => r.sheet === 'Trace');
+      expect(traceRows[0]?.cells.join(',')).toBe('id,ac,test,file,line,status,kind,covered,passed');
+      const us1 = traceRows.find((r) => r.cells[0] === 'US-001');
+      expect(us1?.cells).toContain('tests/a.test.ts');
+      expect(us1?.cells[7]).toBe('1');
+      const us2 = traceRows.find((r) => r.cells[0] === 'US-002');
+      expect(us2?.cells[7]).toBe('0');
+      expect(traceExportRows(report).some((r) => r.id === 'US-002' && r.covered === 0)).toBe(true);
+      const acRows = rows.filter((r) => r.sheet === 'ACxTC');
+      expect(
+        acRows.some((r) => r.cells[0] === 'US-001' && r.cells[1] === 'AC1' && r.cells[2] === '1'),
+      ).toBe(true);
+      const summary = rows.filter((r) => r.sheet === 'Summary');
+      expect(summary.some((r) => r.cells[0] === 'percent' && r.cells[1] === '50')).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-35.2: обратная связь покрытия XLSX — confirmed/status-changed/missing/unknown-requirement', () => {
+    const report: TraceReport = {
+      requirements: [
+        {
+          id: 'FR-001',
+          refs: [
+            {
+              file: 'tests/a.test.ts',
+              line: 1,
+              testName: 'test_a',
+              status: 'failed',
+              kind: 'covers',
+              ac: 'AC1',
+            },
+          ],
+          mentions: [],
+        },
+        {
+          id: 'FR-002',
+          refs: [],
+          mentions: [{ file: 'src/main.ts', line: 3, kind: 'mention' }],
+        },
+      ],
+      orphans: [],
+      coverage: { covered: 1, passed: 0, total: 2, percent: 50 },
+      tests: [{ name: 'test_a', requirements: ['FR-001'] }],
+    };
+    const external = buildXlsxWorkbook([
+      {
+        name: 'Trace',
+        rows: [
+          ['id', 'ac', 'test', 'file', 'line', 'status', 'kind', 'covered', 'passed'],
+          ['FR-001', 'AC1', 'test_a', 'tests/a.test.ts', 1, 'passed', 'covers', 1, 1],
+          ['FR-001', 'AC2', 'test_a', 'tests/a.test.ts', 1, 'passed', 'covers', 1, 1],
+          ['FR-002', '', 'tests/ghost.ts', 'tests/ghost.ts', 1, 'passed', 'covers', 1, 1],
+          ['FR-099', '', 'test_a', 'tests/a.test.ts', 1, 'passed', 'covers', 1, 1],
+          ['fr-001', '', '', '', 0, '', 'covers', 1, 1],
+        ],
+      },
+    ]);
+    const feedback = importTraceCoverageXlsx(external, report);
+    expect(feedback.rows.map((r) => r.verdict)).toEqual([
+      'status-changed',
+      'missing',
+      'missing',
+      'unknown-requirement',
+      'confirmed',
+    ]);
+    expect(feedback.rows[0]?.expectedStatus).toBe('failed');
+    expect(feedback.rows[4]?.id).toBe('FR-001');
+    expect(feedback.summary).toMatchObject({
+      confirmed: 1,
+      statusChanged: 1,
+      missing: 2,
+      unknownRequirement: 1,
+      confirmedRequirements: 1,
+      notConfirmed: 1,
+      percent: 50,
+    });
+    expect(() => importTraceCoverageXlsx(Buffer.from('not a zip'), report)).toThrow(
+      /Не читается XLSX обратной связи покрытия/,
+    );
   });
 
   it('F-30.5: токен с .ACn сохраняет ac-тег; продакшн-строка — mention, тест-файл — covers', async () => {

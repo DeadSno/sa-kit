@@ -1,5 +1,5 @@
 import { baseId, collectDeclaredIds } from '../ids/index.js';
-import type { ParsedDocument } from '../types/index.js';
+import type { ParsedDocument, TraceReport } from '../types/index.js';
 
 export interface ReqifItem {
   id: string;
@@ -7,6 +7,37 @@ export interface ReqifItem {
   type: string;
   status: string;
   description: string;
+}
+
+export interface ReqifRelation {
+  id: string;
+  source: string;
+  target: string;
+  /** Атрибут ATTR-AC связи (суффикс критерия приёмки, например AC1). */
+  ac?: string;
+}
+
+/**
+ * F-35.2: связи трассировки из ReqIF (`SPEC-RELATION`: source → target, опционально
+ * ATTR-AC). Порядок source/target — по первым двум SPEC-OBJECT-REF внутри связи.
+ */
+export function parseReqifRelations(xml: string): ReqifRelation[] {
+  const clean = xml.replace(/<(\/?)[A-Za-z_][\w.-]*:/g, '<$1');
+  const relations: ReqifRelation[] = [];
+  for (const m of clean.matchAll(/<SPEC-RELATION(?=[\s>])([^>]*)>([\s\S]*?)<\/SPEC-RELATION>/g)) {
+    const id = decodeXml((m[1] ?? '').match(/IDENTIFIER="([^"]+)"/)?.[1] ?? '');
+    const body = m[2] ?? '';
+    const refs = [...body.matchAll(/<SPEC-OBJECT-REF>([^<]+)<\/SPEC-OBJECT-REF>/g)].map((r) =>
+      decodeXml((r[1] ?? '').trim()),
+    );
+    const source = refs[0] ?? '';
+    const target = refs[1] ?? '';
+    if (!source || !target) continue;
+    const acValue = /<ATTRIBUTE-VALUE-STRING\b[^>]*THE-VALUE="([^"]*)"/.exec(body)?.[1];
+    const ac = acValue !== undefined ? decodeXml(acValue) : undefined;
+    relations.push({ id, source, target, ...(ac ? { ac } : {}) });
+  }
+  return relations;
 }
 
 function decodeXml(s: string): string {
@@ -197,8 +228,88 @@ export function parseReqif(xml: string): ReqifItem[] {
  * SPECIFICATION-TYPE и ATTRIBUTE-DEFINITION-*), SPEC-OBJECTS с типом и
  * типизированными ATTRIBUTE-VALUE (P1-42).
  */
-export function formatReqif(docs: ParsedDocument[]): string {
+export function formatReqif(docs: ParsedDocument[], report?: TraceReport): string {
   const items = itemsOf(docs);
+  // F-35.2: трассировка как ReqIF-связи требование → тест; тесты — отдельными
+  // SPEC-OBJECT с IDENTIFIER SAKIT-TEST-* и названием теста в ATTR-TITLE.
+  const relations: ReqifRelation[] = [];
+  if (report) {
+    const testKey = (ref: TraceReport['requirements'][number]['refs'][number]): string =>
+      ref.testName ?? ref.file;
+    const testIds = new Map<string, string>();
+    const usedIds = new Set(items.map((i) => i.id));
+    let testCounter = 0;
+    const freshTestId = (): string => {
+      for (;;) {
+        testCounter++;
+        const candidate = `SAKIT-TEST-${testCounter}`;
+        if (!usedIds.has(candidate)) {
+          usedIds.add(candidate);
+          return candidate;
+        }
+      }
+    };
+    for (const test of report.tests) {
+      const ownRefs: { id: string; file: string; line: number; ac?: string; status?: string }[] =
+        [];
+      for (const req of report.requirements) {
+        for (const ref of [...req.refs, ...req.mentions]) {
+          if (testKey(ref) === test.name) {
+            ownRefs.push({
+              id: req.id,
+              file: ref.file,
+              line: ref.line,
+              ac: ref.ac,
+              status: ref.status,
+            });
+          }
+        }
+      }
+      const statuses = new Set(ownRefs.map((r) => r.status).filter(Boolean));
+      const status =
+        statuses.size === 0
+          ? ''
+          : statuses.has('failed') || statuses.has('error')
+            ? 'failed'
+            : statuses.has('passed')
+              ? 'passed'
+              : statuses.has('skipped')
+                ? 'skipped'
+                : 'unknown';
+      const id = freshTestId();
+      testIds.set(test.name, id);
+      items.push({
+        id,
+        type: 'test',
+        title: test.name,
+        status,
+        description: ownRefs
+          .map(
+            (r) =>
+              `${r.id}: ${r.file}:${r.line}${r.ac ? `.${r.ac}` : ''}${r.status ? ` [${r.status}]` : ''}`,
+          )
+          .join('; '),
+        path: '',
+      });
+    }
+    const seenRelations = new Set<string>();
+    for (const req of report.requirements) {
+      for (const ref of req.refs) {
+        if (ref.kind === 'mention') continue;
+        const target = testIds.get(testKey(ref));
+        if (!target) continue;
+        const key = `${req.id}|${target}|${ref.ac ?? ''}`;
+        if (seenRelations.has(key)) continue;
+        seenRelations.add(key);
+        relations.push({
+          id: `REL-${req.id}-${target}${ref.ac ? `-${ref.ac}` : ''}`,
+          source: req.id,
+          target,
+          ...(ref.ac ? { ac: ref.ac } : {}),
+        });
+      }
+    }
+  }
   const now = new Date().toISOString();
   const enumType = new Map<string, Set<string>>();
   for (const i of items) {
@@ -282,6 +393,17 @@ ${enumValues('DT-STATUS')}
           </SPEC-ATTRIBUTES>
         </SPEC-OBJECT-TYPE>
         <SPECIFICATION-TYPE IDENTIFIER="SA-KIT-SPEC-TYPE" LONG-NAME="SA-Kit Specification" LAST-CHANGE="${now}" DESCRIPTION="Спецификация требований"/>
+${
+  relations.some((r) => r.ac)
+    ? `        <SPEC-RELATION-TYPE IDENTIFIER="TYPE-SA-KIT-TRACE" LONG-NAME="Trace" LAST-CHANGE="${now}" DESCRIPTION="Трассировка требование-тест">
+          <SPEC-ATTRIBUTES>
+            <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="ATTR-AC" LONG-NAME="AC" LAST-CHANGE="${now}" DESCRIPTION="Критерий приёмки">
+              <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
+            </ATTRIBUTE-DEFINITION-STRING>
+          </SPEC-ATTRIBUTES>
+        </SPEC-RELATION-TYPE>`
+    : ''
+}
       </SPEC-TYPES>
       <SPEC-OBJECTS>
 ${objects}
@@ -294,7 +416,19 @@ ${items.map((i) => `            <SPEC-HIERARCHY IDENTIFIER="H-${escapeXml(i.id)}
           </CHILDREN>
         </SPECIFICATION>
       </SPECIFICATIONS>
-      <SPEC-RELATIONS/>
+      ${
+        relations.length > 0
+          ? `<SPEC-RELATIONS>\n${relations
+              .map(
+                (r) => `        <SPEC-RELATION IDENTIFIER="${escapeXml(r.id)}" LAST-CHANGE="${now}">
+          <TYPE><SPEC-RELATION-TYPE-REF>TYPE-SA-KIT-TRACE</SPEC-RELATION-TYPE-REF></TYPE>
+          <SOURCE><SPEC-OBJECT-REF>${escapeXml(r.source)}</SPEC-OBJECT-REF></SOURCE>
+          <TARGET><SPEC-OBJECT-REF>${escapeXml(r.target)}</SPEC-OBJECT-REF></TARGET>${r.ac ? `\n          <VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE="${escapeXml(r.ac)}"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>ATTR-AC</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING></VALUES>` : ''}
+        </SPEC-RELATION>`,
+              )
+              .join('\n')}\n      </SPEC-RELATIONS>`
+          : '<SPEC-RELATIONS/>'
+      }
       <SPEC-RELATION-GROUPS/>
     </REQ-IF-CONTENT>
   </CORE-CONTENT>

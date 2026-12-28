@@ -521,6 +521,12 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (76): F-35.2 XLSX/ReqIF-экспорт трассировки и обратная связь покрытия; F-35.2 закрыта
+
+- **F-35.2 (закрыто)**: минимальный XLSX-writer и ZIP-writer без зависимостей в `src/core/importer/office.ts` (`writeZipEntries` stored+CRC32, `buildXlsxWorkbook` inlineStr); `formatTraceXlsx`/`traceExportRows` в трейсере (листы Trace с колонками id/ac/test/file/line/status/kind/covered/passed для ручной правки, ACxTC, Summary); `formatReqif(docs, report)` — тест-объекты `SAKIT-TEST-*` (агрегированный статус прогона) и `SPEC-RELATION` требование→тест с ATTR-AC + `parseReqifRelations`; CLI `trace --format xlsx|reqif --output <file>` (xlsx по умолчанию `trace.xlsx`); обратная связь покрытия `trace --coverage-feedback <*.xlsx|*.reqif>` (`importTraceCoverageXlsx`/`importTraceCoverageReqif`: confirmed/status-changed/missing/unknown-requirement по строкам, доля подтверждённых требований, exit 1 при неподтверждённых, `--format json`, EN-каталог CLI), docs/INTEGRATION.
+
+Проверено: unit-тесты (XLSX round-trip через extractXlsxRows: Trace/ACxTC/Summary, непокрытое требование — строка-заглушка; feedback XLSX: status-changed по JUnit failed vs passed во внешнем файле, AC-mismatch → missing, unknown-requirement, регистронезависимый ID, не-ZIP → ошибка; ReqIF: SAKIT-TEST-1/type test/SPEC-RELATION с AC1, parseReqifRelations, feedback ReqIF confirmed и status-changed, без отчёта — прежние пустые `<SPEC-RELATIONS/>`); физический сценарий в `cli-physical-test.mjs` (экспорт обоих форматов, feedback по неизменённым файлам: US-002 не подтверждён, percent 50); temp-прогон: XLSX открывается openpyxl (листы Trace/ACxTC/Summary), ReqIF — XML-парсером, feedback неизменённого экспорта 1/1 → 100% exit 0, отсутствующий файл → exit 2; typecheck/lint/build, все тесты (398) и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

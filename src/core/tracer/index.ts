@@ -1,8 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
+import { parseReqif, parseReqifRelations } from '../exporter/index.js';
 import { findGraphCycles, type RequirementGraph } from '../graph/index.js';
 import { baseId, ID_TOKEN_REGEX, TC_HEADING_RE } from '../ids/index.js';
+import { buildXlsxWorkbook, extractXlsxRows } from '../importer/office.js';
 import { acSectionRanges } from '../parser/index.js';
 import type { ParsedDocument, TraceRef, TraceRefStatus, TraceReport } from '../types/index.js';
 
@@ -620,6 +622,313 @@ export function formatTraceCsv(report: TraceReport): string {
     lines.push([r.id, covered ? '1' : '0', passed ? '1' : '0', esc(refs), esc(mentions)].join(','));
   }
   return `${lines.join('\n')}\n`;
+}
+
+export interface TraceExportRow {
+  id: string;
+  ac: string;
+  test: string;
+  file: string;
+  line: number;
+  status: string;
+  kind: 'covers' | 'mention';
+  covered: number;
+  passed: number;
+}
+
+/** F-35.2: плоские строки трассировки для XLSX (по одной на ссылку; без ссылок — заглушка). */
+export function traceExportRows(report: TraceReport): TraceExportRow[] {
+  const rows: TraceExportRow[] = [];
+  const toRow = (id: string, ref: TraceRef): TraceExportRow => {
+    const kind = ref.kind === 'mention' ? 'mention' : 'covers';
+    const covered = kind === 'covers' && ref.status !== 'skipped' ? 1 : 0;
+    const passed =
+      covered === 1 &&
+      (ref.status === undefined || ref.status === 'passed' || ref.status === 'unknown')
+        ? 1
+        : 0;
+    return {
+      id,
+      ac: ref.ac ?? '',
+      test: ref.testName ?? ref.file,
+      file: ref.file,
+      line: ref.line,
+      status: ref.status ?? '',
+      kind,
+      covered,
+      passed,
+    };
+  };
+  for (const req of report.requirements) {
+    for (const ref of req.refs) rows.push(toRow(req.id, ref));
+    for (const ref of req.mentions) rows.push(toRow(req.id, ref));
+    if (req.refs.length === 0 && req.mentions.length === 0) {
+      rows.push({
+        id: req.id,
+        ac: '',
+        test: '',
+        file: '',
+        line: 0,
+        status: '',
+        kind: 'covers',
+        covered: 0,
+        passed: 0,
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * F-35.2: XLSX-экспорт трассировки — лист Trace (строки traceExportRows, колонки
+ * пригодны для ручной обратной связи), ACxTC при непустой матрице AC и Summary.
+ */
+export function formatTraceXlsx(report: TraceReport, acMatrix: AcMatrixRow[] = []): Buffer {
+  const sheets: { name: string; rows: (string | number)[][] }[] = [
+    {
+      name: 'Trace',
+      rows: [
+        ['id', 'ac', 'test', 'file', 'line', 'status', 'kind', 'covered', 'passed'],
+        ...traceExportRows(report).map((r) => [
+          r.id,
+          r.ac,
+          r.test,
+          r.file,
+          r.line,
+          r.status,
+          r.kind,
+          r.covered,
+          r.passed,
+        ]),
+      ],
+    },
+  ];
+  if (acMatrix.length > 0) {
+    sheets.push({
+      name: 'ACxTC',
+      rows: [
+        ['id', 'ac', 'covered', 'coveredBy'],
+        ...acMatrix.map((a) => [a.id, a.ac, a.covered ? 1 : 0, a.coveredBy.join('; ')]),
+      ],
+    });
+  }
+  sheets.push({
+    name: 'Summary',
+    rows: [
+      ['metric', 'value'],
+      ['total', report.coverage.total],
+      ['covered', report.coverage.covered],
+      ['passed', report.coverage.passed],
+      ['percent', report.coverage.percent],
+      ['orphans', report.orphans.length],
+    ],
+  });
+  return buildXlsxWorkbook(sheets);
+}
+
+export type CoverageFeedbackVerdict =
+  'confirmed' | 'status-changed' | 'missing' | 'unknown-requirement';
+
+export interface CoverageFeedbackRow {
+  id: string;
+  ac?: string;
+  test: string;
+  status: string;
+  verdict: CoverageFeedbackVerdict;
+  /** Статус в текущем trace-отчёте при расхождении со внешним файлом. */
+  expectedStatus?: string;
+}
+
+export interface CoverageFeedback {
+  rows: CoverageFeedbackRow[];
+  summary: {
+    confirmed: number;
+    statusChanged: number;
+    missing: number;
+    unknownRequirement: number;
+    /** Требований отчёта без подтверждённой связи во внешнем файле. */
+    notConfirmed: number;
+    totalRequirements: number;
+    /** Разные ID с подтверждённой связью (confirmed или status-changed). */
+    confirmedRequirements: number;
+    percent: number;
+  };
+}
+
+const EXTERNAL_STATUS_SYNONYMS: Record<string, TraceRefStatus> = {
+  passed: 'passed',
+  pass: 'passed',
+  ok: 'passed',
+  success: 'passed',
+  successful: 'passed',
+  covered: 'passed',
+  пройден: 'passed',
+  пройдено: 'passed',
+  выполнен: 'passed',
+  failed: 'failed',
+  fail: 'failed',
+  failure: 'failed',
+  провален: 'failed',
+  провалено: 'failed',
+  error: 'error',
+  ошибка: 'error',
+  skipped: 'skipped',
+  skip: 'skipped',
+  пропущен: 'skipped',
+  пропущено: 'skipped',
+  unknown: 'unknown',
+  неизвестно: 'unknown',
+};
+
+function normalizeExternalStatus(raw: string): TraceRefStatus | '' {
+  const key = raw.trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ');
+  return EXTERNAL_STATUS_SYNONYMS[key] ?? '';
+}
+
+interface ExternalCoverageRow {
+  id: string;
+  ac?: string;
+  test: string;
+  status: string;
+}
+
+function evaluateCoverageFeedback(
+  report: TraceReport,
+  external: ExternalCoverageRow[],
+): CoverageFeedback {
+  const refsById = new Map(report.requirements.map((r) => [r.id, r.refs] as const));
+  const rows: CoverageFeedbackRow[] = [];
+  const confirmedIds = new Set<string>();
+  for (const ext of external) {
+    let id = ext.id.trim().toUpperCase();
+    let ac = ext.ac?.trim().toUpperCase() || undefined;
+    const acSuffix = /^(.+)\.(AC\d+)$/.exec(id);
+    if (acSuffix?.[1] && acSuffix?.[2]) {
+      id = acSuffix[1];
+      ac ??= acSuffix[2];
+    }
+    id = baseId(id);
+    const base: Pick<CoverageFeedbackRow, 'id' | 'test' | 'status'> & { ac?: string } = {
+      id,
+      test: ext.test.trim(),
+      status: ext.status.trim(),
+      ...(ac ? { ac } : {}),
+    };
+    const covers = refsById.get(id);
+    if (!covers) {
+      rows.push({ ...base, verdict: 'unknown-requirement' });
+      continue;
+    }
+    const covering = covers.filter((r) => r.kind !== 'mention');
+    let matched = base.test
+      ? covering.filter((r) => (r.testName ?? r.file) === base.test || r.file === base.test)
+      : covering;
+    if (ac) matched = matched.filter((r) => r.ac === ac);
+    if (matched.length === 0) {
+      rows.push({ ...base, verdict: 'missing' });
+      continue;
+    }
+    const extStatus = normalizeExternalStatus(base.status);
+    const knownStatuses = new Set(matched.flatMap((r) => (r.status ? [r.status] : [])));
+    if (extStatus && knownStatuses.size > 0 && !knownStatuses.has(extStatus)) {
+      rows.push({
+        ...base,
+        verdict: 'status-changed',
+        expectedStatus: [...knownStatuses].sort().join('|'),
+      });
+      confirmedIds.add(id);
+      continue;
+    }
+    rows.push({ ...base, verdict: 'confirmed' });
+    confirmedIds.add(id);
+  }
+  const total = report.requirements.length;
+  return {
+    rows,
+    summary: {
+      confirmed: rows.filter((r) => r.verdict === 'confirmed').length,
+      statusChanged: rows.filter((r) => r.verdict === 'status-changed').length,
+      missing: rows.filter((r) => r.verdict === 'missing').length,
+      unknownRequirement: rows.filter((r) => r.verdict === 'unknown-requirement').length,
+      notConfirmed: total - confirmedIds.size,
+      totalRequirements: total,
+      confirmedRequirements: confirmedIds.size,
+      percent: total === 0 ? 100 : Math.round((confirmedIds.size / total) * 100),
+    },
+  };
+}
+
+function feedbackColumnRole(header: string): string | undefined {
+  const h = header.trim().toLowerCase().replaceAll('ё', 'е');
+  if (/^(id|requirement|требование)$/.test(h)) return 'id';
+  if (/^(ac|критерий|критерий приёмки)$/.test(h)) return 'ac';
+  if (/^(test|testcase|тест|тест-кейс|тесткейс)$/.test(h)) return 'test';
+  if (/^(status|state|статус|result|результат)$/.test(h)) return 'status';
+  return undefined;
+}
+
+/**
+ * F-35.2: обратная связь покрытия из XLSX (лист Trace или первый лист; заголовки
+ * id/ac/test/status, для заголовка нашего экспорта — позиции колонок).
+ * Сверка с текущим trace-отчётом: confirmed/status-changed/missing/unknown-requirement.
+ */
+export function importTraceCoverageXlsx(buffer: Buffer, report: TraceReport): CoverageFeedback {
+  let allRows: ReturnType<typeof extractXlsxRows>;
+  try {
+    allRows = extractXlsxRows(buffer);
+  } catch (err) {
+    throw new Error(
+      `Не читается XLSX обратной связи покрытия: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  const sheetNames = [...new Set(allRows.map((r) => r.sheet))];
+  const sheetName = sheetNames.find((n) => /trace/i.test(n)) ?? sheetNames[0];
+  const sheetRows = allRows
+    .filter((r) => r.sheet === sheetName)
+    .sort((a, b) => a.rowNumber - b.rowNumber);
+  if (sheetRows.length === 0) {
+    throw new Error('Не читается XLSX обратной связи покрытия: пустой лист');
+  }
+  const header = sheetRows[0]?.cells ?? [];
+  const roles = header.map((h) => feedbackColumnRole(h));
+  const hasHeader = roles.includes('id');
+  const at = (cells: string[], role: string, fallbackIdx: number): string => {
+    const idx = hasHeader ? roles.indexOf(role) : fallbackIdx;
+    return idx >= 0 ? (cells[idx] ?? '').trim() : '';
+  };
+  if (!hasHeader && !/^(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d+/i.test(header[0] ?? '')) {
+    throw new Error(
+      'Не читается XLSX обратной связи покрытия: нет колонки id (ожидается заголовок id,ac,test,file,line,status,kind,covered,passed)',
+    );
+  }
+  const external: ExternalCoverageRow[] = [];
+  for (const row of hasHeader ? sheetRows.slice(1) : sheetRows) {
+    const id = at(row.cells, 'id', 0);
+    if (!id) continue;
+    external.push({
+      id,
+      ac: at(row.cells, 'ac', 1) || undefined,
+      test: at(row.cells, 'test', 2),
+      status: at(row.cells, 'status', 5),
+    });
+  }
+  return evaluateCoverageFeedback(report, external);
+}
+
+/** F-35.2: обратная связь покрытия из ReqIF (связи и статусы тест-объектов trace-экспорта). */
+export function importTraceCoverageReqif(xml: string, report: TraceReport): CoverageFeedback {
+  const items = parseReqif(xml);
+  const byId = new Map(items.map((i) => [i.id, i] as const));
+  const external: ExternalCoverageRow[] = parseReqifRelations(xml).map((rel) => {
+    const target = byId.get(rel.target);
+    return {
+      id: rel.source,
+      ac: rel.ac,
+      test: target?.title ?? rel.target,
+      status: target?.status ?? '',
+    };
+  });
+  return evaluateCoverageFeedback(report, external);
 }
 
 export interface TraceGaps {

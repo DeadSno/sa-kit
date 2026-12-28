@@ -3,7 +3,7 @@ import type { ReqifItem } from '../exporter/index.js';
 import { extractDocxParagraphs, extractXlsxRows } from './office.js';
 import { extractPdfLines } from './pdf.js';
 
-export { readZipEntries } from './office.js';
+export { buildXlsxWorkbook, extractXlsxRows, readZipEntries, writeZipEntries } from './office.js';
 export type { PdfLine } from './pdf.js';
 export { extractPdfLines } from './pdf.js';
 

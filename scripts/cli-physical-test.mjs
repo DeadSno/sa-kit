@@ -554,6 +554,46 @@ try {
     `on=${traceOn.status} off=${traceOff.status}`,
   );
 
+  // F-35.2: trace --format xlsx|reqif пишет файлы; --coverage-feedback сверяет их с отчётом
+  const xlsxExport = await runCli(
+    ['trace', '--format', 'xlsx', '--output', 'trace.xlsx', '--fail-under-coverage', '0'],
+    traceProj,
+  );
+  const xlsxFile = join(traceProj, 'trace.xlsx');
+  const xlsxHead = existsSync(xlsxFile) ? readFileSync(xlsxFile).subarray(0, 2).toString('latin1') : '';
+  const reqifExport = await runCli(
+    ['trace', '--format', 'reqif', '--output', 'trace.reqif', '--fail-under-coverage', '0'],
+    traceProj,
+  );
+  const reqifFile = join(traceProj, 'trace.reqif');
+  const reqifText = existsSync(reqifFile) ? readFileSync(reqifFile, 'utf8') : '';
+  const feedbackXlsx = await runCli(['trace', '--coverage-feedback', 'trace.xlsx'], traceProj);
+  const feedbackReqif = await runCli(
+    ['trace', '--coverage-feedback', 'trace.reqif', '--format', 'json'],
+    traceProj,
+  );
+  let feedbackReqifJson = null;
+  try {
+    feedbackReqifJson = JSON.parse(feedbackReqif.stdout);
+  } catch {
+    feedbackReqifJson = null;
+  }
+  check(
+    'F-35.2: trace xlsx|reqif экспорт и обратная связь покрытия (US-002 не подтверждён)',
+    xlsxExport.status === 0 &&
+      xlsxHead === 'PK' &&
+      reqifExport.status === 0 &&
+      reqifText.includes('<SPEC-RELATION') &&
+      reqifText.includes('SAKIT-TEST-1') &&
+      feedbackXlsx.status === 1 &&
+      feedbackXlsx.stdout.includes('подтверждено требований 1/2') &&
+      feedbackXlsx.stdout.includes('US-002') &&
+      feedbackReqif.status === 1 &&
+      feedbackReqifJson?.summary?.percent === 50 &&
+      feedbackReqifJson?.summary?.confirmedRequirements === 1,
+    `xlsx=${xlsxExport.status}/${xlsxHead} reqif=${reqifExport.status} fbX=${feedbackXlsx.status} fbR=${feedbackReqif.status}/${feedbackReqifJson?.summary?.percent}`,
+  );
+
   // F-14: --history дописывает JSONL и печатает тренд score
   const historyPath = join(proj, 'history.jsonl');
   await runCli(['lint', 'spec/a.md', '--history', historyPath], proj);

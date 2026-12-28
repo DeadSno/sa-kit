@@ -9,8 +9,10 @@ import {
   formatReqif,
   generateTests,
   importOpenApi,
+  importTraceCoverageReqif,
   parseDocument,
   parseReqif,
+  parseReqifRelations,
   runStructural,
 } from '../../src/core/index.js';
 
@@ -277,6 +279,65 @@ describe('F-23: ReqIF 1.0 и Jira-экспорт', () => {
     expect(back[0]?.type).toBe('prd');
     expect(back[0]?.status).toBe('approved');
     expect(back[0]?.description).toContain('Система должна показывать отчёт');
+  });
+
+  it('F-35.2: ReqIF с trace-отчётом — тест-объекты и SPEC-RELATION с ATTR-AC; обратная связь покрытия', () => {
+    const doc = parseDocument(
+      'fr.md',
+      '---\nid: FR-001\ntype: prd\ntitle: Отчёт\nstatus: approved\n---\n\n# Отчёт\n\nСистема должна показывать отчёт за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: Отчёт готов.\n',
+    );
+    const makeReport = (status: 'passed' | 'failed') => ({
+      requirements: [
+        {
+          id: 'FR-001',
+          refs: [
+            {
+              file: 'tests/a.test.ts',
+              line: 1,
+              testName: 'test_checkout',
+              status,
+              kind: 'covers' as const,
+              ac: 'AC1',
+            },
+          ],
+          mentions: [{ file: 'src/main.ts', line: 5, kind: 'mention' as const }],
+        },
+      ],
+      orphans: [],
+      coverage: { covered: 1, passed: status === 'passed' ? 1 : 0, total: 1, percent: 100 },
+      tests: [{ name: 'test_checkout', requirements: ['FR-001'] }],
+    });
+    // Без trace-отчёта — прежний формат с пустыми связями.
+    expect(formatReqif([doc])).toContain('<SPEC-RELATIONS/>');
+    const xml = formatReqif([doc], makeReport('passed'));
+    expect(xml).toContain('IDENTIFIER="SAKIT-TEST-1"');
+    expect(xml).toContain('<SPEC-RELATION-TYPE');
+    expect(xml).toContain('TYPE-SA-KIT-TRACE');
+    expect(xml).toContain('THE-VALUE="AC1"');
+    expect(parseReqifRelations(xml)).toEqual([
+      {
+        id: 'REL-FR-001-SAKIT-TEST-1-AC1',
+        source: 'FR-001',
+        target: 'SAKIT-TEST-1',
+        ac: 'AC1',
+      },
+    ]);
+    const testItem = parseReqif(xml).find((i) => i.id === 'SAKIT-TEST-1');
+    expect(testItem).toMatchObject({ title: 'test_checkout', type: 'test', status: 'passed' });
+    const feedback = importTraceCoverageReqif(xml, makeReport('passed'));
+    expect(feedback.rows).toHaveLength(1);
+    expect(feedback.rows[0]).toMatchObject({
+      id: 'FR-001',
+      ac: 'AC1',
+      test: 'test_checkout',
+      status: 'passed',
+      verdict: 'confirmed',
+    });
+    expect(feedback.summary.percent).toBe(100);
+    // Внешний файл говорит passed, текущий прогон — failed: статус изменился.
+    const stale = importTraceCoverageReqif(xml, makeReport('failed'));
+    expect(stale.rows[0]?.verdict).toBe('status-changed');
+    expect(stale.rows[0]?.expectedStatus).toBe('failed');
   });
 
   it('F-23.2: импорт «чужого» ReqIF с неймспейсами, другим порядком и определений-ссылками', () => {

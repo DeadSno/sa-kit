@@ -441,7 +441,17 @@ CLI: `sa-kit trace migrate --dry-run` (предложения переноса i
 `trace --matrix` (требование×тест и матрица AC×TC по ссылкам `ID.ACn` в тест-контексте),
 `--gaps` (без покрытия/AC без TC/orphan-тесты/циклы связей), `--impact <ID>` (транзитивный impact по
 типизированному графу), `--since <ref>` (требования из файлов, изменённых `git diff` с рефа, и их
-транзитивный impact), `--format text|json|csv|html` (HTML — самодостаточный отчёт с AC×TC).
+транзитивный impact), `--format text|json|csv|html|xlsx|reqif` (HTML — самодостаточный отчёт с AC×TC;
+XLSX — книга Trace/ACxTC/Summary, ReqIF — требования и тесты с `SPEC-RELATION`, вывод — `--output`,
+для XLSX по умолчанию `trace.xlsx`).
+
+Обратная связь покрытия (F-35.2): `sa-kit trace --coverage-feedback trace.xlsx|trace.reqif` сверяет
+внешний файл (таблицу можно править в редакторе: колонки `id/ac/test/file/line/status/kind/covered/passed`,
+статусы — `passed/failed/error/skipped` и синонимы) с текущим отчётом и печатает вердикты по строкам:
+`confirmed` — связь есть, `status-changed` — связь есть, но статус разошёлся с JUnit-прогоном,
+`missing` — связи в отчёте нет, `unknown-requirement` — ID нет в требованиях; итого — доля подтверждённых
+требований. Exit 1, пока есть неподтверждённые строки или требования; `--format json` — машинный отчёт.
+Это только сверка: исходники требований и тестов не изменяются.
 
 Политика покрытия (`sa-kit trace`, `sa_trace_requirements`): `coverage.covered` — требование
 имеет ссылку из кода/тест-документов или JUnit-прогона, **кроме** `skipped` (тест не запускался —

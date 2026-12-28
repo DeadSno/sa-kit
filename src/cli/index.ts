@@ -53,6 +53,7 @@ import {
   formatReqif,
   formatTraceCsv,
   formatTraceHtml,
+  formatTraceXlsx,
   type GraphFormat,
   generateTests,
   graphImpact,
@@ -65,6 +66,8 @@ import {
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  importTraceCoverageReqif,
+  importTraceCoverageXlsx,
   importXlsx,
   isArtifactTemplate,
   isTargetTemplateType,
@@ -989,7 +992,15 @@ const traceCommand = program
   .description('Матрица трассировки требование → тесты (поиск ID в коде)')
   .argument('[root]', 'корень кодовой базы', '.')
   .option('--config <path>', 'путь к sa-kit.config.json')
-  .option('--format <format>', 'text|json|csv|html', 'text')
+  .option('--format <format>', 'text|json|csv|html|xlsx|reqif', 'text')
+  .option(
+    '--output <file>',
+    'файл вывода для --format xlsx|reqif (для xlsx по умолчанию trace.xlsx)',
+  )
+  .option(
+    '--coverage-feedback <file>',
+    'обратная связь покрытия: сверить XLSX/ReqIF трассировки с текущим отчётом (F-35.2)',
+  )
   .option(
     '--fail-under-coverage <n>',
     'минимальный процент покрытых требований (0..100)',
@@ -1141,12 +1152,90 @@ const traceCommand = program
           };
         }
       }
-      if (opts.format === 'csv') {
+      // F-35.2: обратная связь покрытия — внешний XLSX/ReqIF сверяется с текущим trace-отчётом.
+      const feedbackFile =
+        typeof opts.coverageFeedback === 'string' && opts.coverageFeedback
+          ? (opts.coverageFeedback as string)
+          : undefined;
+      let feedbackMode = false;
+      if (feedbackFile !== undefined) {
+        feedbackMode = true;
+        const feedbackAbs = resolve(cwd, feedbackFile);
+        let feedbackBuf: Buffer;
+        try {
+          feedbackBuf = readFileSync(feedbackAbs);
+        } catch (err) {
+          fail(
+            `Не читается файл обратной связи покрытия ${feedbackFile}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        const lowerFeedback = feedbackFile.toLowerCase();
+        const feedback = lowerFeedback.endsWith('.xlsx')
+          ? importTraceCoverageXlsx(feedbackBuf, report)
+          : lowerFeedback.endsWith('.reqif') || lowerFeedback.endsWith('.xml')
+            ? importTraceCoverageReqif(feedbackBuf.toString('utf8'), report)
+            : null;
+        if (!feedback) {
+          fail(
+            `Неизвестное расширение файла обратной связи "${feedbackFile}": ожидается .xlsx или .reqif`,
+          );
+          return;
+        }
+        if (opts.format === 'json') {
+          cliLog(JSON.stringify(feedback, null, 2));
+        } else {
+          const verdictLabel = (row: (typeof feedback.rows)[number]): string =>
+            row.verdict === 'confirmed'
+              ? 'подтверждено'
+              : row.verdict === 'status-changed'
+                ? `статус изменился (в отчёте: ${row.expectedStatus ?? '?'})`
+                : row.verdict === 'missing'
+                  ? 'нет такой связи в отчёте'
+                  : 'неизвестное требование';
+          cliLog(
+            `Обратная связь покрытия: подтверждено требований ${feedback.summary.confirmedRequirements}/${feedback.summary.totalRequirements} (${feedback.summary.percent}%)`,
+          );
+          for (const row of feedback.rows) {
+            cliLog(
+              `  ${row.id}${row.ac ? `.${row.ac}` : ''} тест=${row.test || '—'} статус=${row.status || '—'} — ${verdictLabel(row)}`,
+            );
+          }
+          cliLog(
+            `Итого: подтверждено=${feedback.summary.confirmed} статус-изменился=${feedback.summary.statusChanged} нет-связи=${feedback.summary.missing} неизвестных-требований=${feedback.summary.unknownRequirement} неподтверждено=${feedback.summary.notConfirmed}`,
+          );
+        }
+        process.exitCode =
+          feedback.rows.every((r) => r.verdict === 'confirmed') &&
+          feedback.summary.notConfirmed === 0
+            ? 0
+            : 1;
+      } else if (opts.format === 'csv') {
         cliLog(formatTraceCsv(report).trimEnd());
       } else if (opts.format === 'html') {
         // F-30.3: HTML-экспорт трассировки; AC×TC считается по документам требований.
         const htmlDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
         cliLog(formatTraceHtml(report, buildAcMatrix(report, htmlDocs)).trimEnd());
+      } else if (opts.format === 'xlsx') {
+        // F-35.2: XLSX-экспорт трассировки (бинарный; --output или trace.xlsx по умолчанию).
+        const xlsxDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
+        const outName = (opts.output as string | undefined) ?? 'trace.xlsx';
+        const outPath = resolve(cwd, outName);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, formatTraceXlsx(report, buildAcMatrix(report, xlsxDocs)));
+        cliLog(`Трассировка записана: ${outName}`);
+      } else if (opts.format === 'reqif') {
+        // F-35.2: ReqIF-экспорт трассировки (требования + тесты + SPEC-RELATION).
+        const reqifDocs = docsOfInputs(readInputs(reqFiles, cwd), config);
+        const reqifText = formatReqif(reqifDocs, report);
+        if (typeof opts.output === 'string' && opts.output) {
+          const outPath = resolve(cwd, opts.output);
+          mkdirSync(dirname(outPath), { recursive: true });
+          writeFileSync(outPath, reqifText, 'utf8');
+          cliLog(`Трассировка записана: ${opts.output}`);
+        } else {
+          cliLog(reqifText.trimEnd());
+        }
       } else if (opts.format === 'json') {
         cliLog(
           JSON.stringify(
@@ -1238,7 +1327,9 @@ const traceCommand = program
           );
         }
       }
-      if (coverageThreshold !== undefined) {
+      if (feedbackMode) {
+        // Exit-код обратной связи уже выставлен выше и не зависит от покрытия кода.
+      } else if (coverageThreshold !== undefined) {
         if (report.coverage.percent < coverageThreshold) process.exitCode = 1;
       } else if (report.coverage.covered < report.coverage.total) {
         // P2-54: требование только со skipped-junit ссылкой покрытым не считается.

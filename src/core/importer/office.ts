@@ -132,6 +132,144 @@ export function extractDocxParagraphs(buffer: Buffer): DocxParagraph[] {
   return out;
 }
 
+const CRC_TABLE: number[] = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const b of buf) c = (CRC_TABLE[(c ^ b) & 0xff] ?? 0) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * F-35.2: минимальный ZIP-writer (stored, без сжатия) — обратная сторона
+ * readZipEntries, нужен экспорту трассировки в XLSX без внешних зависимостей.
+ */
+export function writeZipEntries(entries: Iterable<[string, Buffer | string]>): Buffer {
+  const chunks: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  // Фиксированная дата 2024-01-01 в DOS-формате: воспроизводимый вывод.
+  const dosDate = ((2024 - 1980) << 9) | (1 << 5) | 1;
+  for (const [name, data] of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const body = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
+    const crc = crc32(body);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(dosDate, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(body.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, body);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt16LE(0x800, 8);
+    c.writeUInt16LE(0, 10);
+    c.writeUInt16LE(0, 12);
+    c.writeUInt16LE(dosDate, 14);
+    c.writeUInt32LE(crc, 16);
+    c.writeUInt32LE(body.length, 20);
+    c.writeUInt32LE(body.length, 24);
+    c.writeUInt16LE(nameBuf.length, 28);
+    c.writeUInt32LE(offset, 42);
+    central.push(c, nameBuf);
+    offset += local.length + nameBuf.length + body.length;
+  }
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  const total = central.length / 2; // по два буфера (запись + имя) на каждую запись
+  eocd.writeUInt16LE(total, 8);
+  eocd.writeUInt16LE(total, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, cd, eocd]);
+}
+
+function escapeXmlText(s: string): string {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function columnLetters(index1: number): string {
+  let n = index1;
+  let out = '';
+  while (n > 0) {
+    out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+export interface XlsxSheetInput {
+  name: string;
+  rows: (string | number)[][];
+}
+
+/**
+ * F-35.2: минимальный XLSX-writer (inlineStr-строки, без sharedStrings) для
+ * экспорта трассировки/обратной связи покрытия; читается и нашим
+ * extractXlsxRows, и обычными табличными редакторами.
+ */
+export function buildXlsxWorkbook(sheets: XlsxSheetInput[]): Buffer {
+  if (sheets.length === 0) throw new Error('XLSX: нужен хотя бы один лист');
+  const usedNames = new Set<string>();
+  const prepared = sheets.map((sheet, idx) => {
+    const name = sheet.name.replace(/[\\/?*[\]:]/g, '_').slice(0, 31) || `Sheet${idx + 1}`;
+    let dedup = name;
+    let suffix = 2;
+    while (usedNames.has(dedup)) {
+      dedup = `${name.slice(0, 28)}_${suffix}`;
+      suffix++;
+    }
+    usedNames.add(dedup);
+    const rowXml = sheet.rows
+      .map((row, rIdx) => {
+        const cells = row
+          .map((cell, cIdx) => {
+            const ref = `${columnLetters(cIdx + 1)}${rIdx + 1}`;
+            if (typeof cell === 'number') {
+              return Number.isFinite(cell) ? `<c r="${ref}"><v>${cell}</v></c>` : '';
+            }
+            if (cell === '') return '';
+            return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXmlText(cell)}</t></is></c>`;
+          })
+          .filter(Boolean)
+          .join('');
+        return `<row r="${rIdx + 1}">${cells}</row>`;
+      })
+      .join('');
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowXml}</sheetData></worksheet>`;
+    return { name: dedup, xml };
+  });
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${prepared.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`;
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${prepared.map((s, i) => `<sheet name="${escapeXmlText(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${prepared.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`;
+  return writeZipEntries([
+    ['[Content_Types].xml', contentTypes],
+    ['_rels/.rels', rootRels],
+    ['xl/workbook.xml', workbook],
+    ['xl/_rels/workbook.xml.rels', workbookRels],
+    ...prepared.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, s.xml] as [string, string]),
+  ]);
+}
+
 export interface XlsxRow {
   sheet: string;
   rowNumber: number;
