@@ -521,6 +521,15 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (79): цикл подзадач F-35.1 (ADO), F-33.3 (decision tables), F-31.1 (external manifests), F-30.1 (prose cardinality)
+
+- **F-35.1 (частично)**: ADO-коннектор `sa_sync_jira` (`tracker: "ado"`/`"azure-devops"`, env `AZURE_DEVOPS_BASE_URL`/`AZURE_DEVOPS_TOKEN`, PAT Basic): WIQL-запрос work items проекта, batch-выгрузка полей, pull-документы `ADO-<project>-<id>`, push JSON Patch (`replace` по заголовку, `add` для `$User Story`), `dryRun`/`audit`; схема MCP-инструмента и реестр секретов обновлены, loopback-тест в интеграции MCP.
+- **F-33.3 (частично)**: новое правило SA-STR-050 — таблицы истинности/решений бизнес-правил (маркеры заголовков `таблица истинности/решений|decision table|бизнес-правил`): обязательная колонка результата, пустые ячейки, одинаковые условия с разным результатом; EN-переводы, диапазон `001…050`, +2 корпусных кейса; docs/INTEGRATION.
+- **F-31.1 (частично)**: внешние манифесты доменных профилей файлами — `domainProfiles` в конфиге (JSON по `DomainProfileManifestSchema`, пути относительно конфига, зависимости отслеживаются), регистрация в `EXTERNAL_DOMAIN_PROFILES` (имя не должно совпадать со встроенным), доступ через `domain`/`lint --domain`/`applyDomainProfile`; JSON-схема конфига перегенерирована, docs/PACKS.
+- **F-30.1 (закрыто)**: обязательность и кардинальность связей из прозы (узкие маркеры `(mandatory)`/`mandatory:`/«обязательно связано с … (1..*)`/`0..1`/`1:N`) и frontmatter (`cardinality`) в JSON графа; обычный «должен» обязательной связью не считается.
+
+Проверено: unit-тесты (ADO pull/push/dryRun на loopback-стабе и отсутствие env; SA-STR-050 валидная/противоречивая таблицы; внешний манифест через `loadConfig` и дубль встроенного имени; граф `mandatory`/`cardinality` и их отсутствие у обычного «должен»); физический CLI/MCP-прогон на временных фикстурах для каждой подзадачи (MCP HTTP: ADO WIQL pull hits=2, `graph --format json` несёт `mandatory`/`cardinality`, `lint` ловит отсутствующий реквизит внешнего профиля, противоречивую таблицу решений), сценарии в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-050, 479 кейсов, TP=313); typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (78): цикл подзадач F-31.4, F-35.1 (retry), F-34.2 (DFD)
 
 - **F-31.4 (частично)**: при активном доменном профиле отчёт `lint` помечает `notice`/`notices` «Доменный профиль … требует валидации организации: проверки не являются сертификацией» (EN-перевод сообщения), `applyDomainProfile` фиксирует `config.domain`; docs/PACKS.

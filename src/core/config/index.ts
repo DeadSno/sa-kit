@@ -32,6 +32,25 @@ export const PackFileSchema = z.strictObject({
 });
 export type PackFile = z.infer<typeof PackFileSchema>;
 
+/** F-31.1: внешний манифест доменного профиля (файл JSON из `domainProfiles`). */
+export const DomainProfileManifestSchema = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9-]*$/, 'имя домена: строчные буквы, цифры, дефис'),
+  description: z.string().default(''),
+  dictionariesExtra: z.array(z.string()).default([]),
+  glossaryTerms: z
+    .array(
+      z.strictObject({
+        preferred: z.string().min(1),
+        forbidden: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+  rules: z.record(z.string(), RuleSeverityOverride).default({}),
+  customRules: z.array(CustomRuleSchema).default([]),
+  failUnder: z.number().int().min(0).max(100).optional(),
+});
+export type DomainProfileManifest = z.infer<typeof DomainProfileManifestSchema>;
+
 const UNSAFE_PATTERNS: { re: RegExp; reason: string }[] = [
   { re: /\\[1-9]/, reason: 'обратные ссылки запрещены (риск ReDoS)' },
   {
@@ -479,10 +498,10 @@ export const SaKitConfigSchema = z.strictObject({
     .strictObject({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
-  /** F-31.1: доменный профиль (реестр DOMAIN_PROFILES), применяется при загрузке конфига. */
-  domain: z
-    .enum(['bank', 'insurance', 'telecom', 'aspice', 'iec62304', 'gost', 'ecommerce'])
-    .optional(),
+  /** F-31.1: доменный профиль (встроенный DOMAIN_PROFILES или внешний манифест), применяется при загрузке конфига. */
+  domain: z.string().min(1).optional(),
+  /** F-31.1: пути внешних манифестов доменных профилей (JSON) относительно конфига. */
+  domainProfiles: z.array(z.string()).default([]),
   customRules: z.array(CustomRuleSchema).default([]),
   packs: z.array(z.string()).default([]),
   extends: z.array(z.string()).default([]),
@@ -931,13 +950,77 @@ export const DOMAIN_PROFILES: Record<
   },
 };
 
-export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {
-  if (!(SA_KIT_DOMAINS as readonly string[]).includes(domain)) {
-    throw new Error(`Неизвестный домен "${domain}": ожидается ${SA_KIT_DOMAINS.join(', ')}`);
+/** F-31.1: внешние доменные профили, загруженные из манифестов (`domainProfiles`). */
+export const EXTERNAL_DOMAIN_PROFILES = new Map<string, DomainProfileManifest>();
+
+/** F-31.1: регистрация внешнего манифеста; имя не должно совпадать со встроенным или уже загруженным. */
+export function registerDomainProfile(manifest: DomainProfileManifest, sourcePath?: string): void {
+  if ((SA_KIT_DOMAINS as readonly string[]).includes(manifest.name)) {
+    throw new Error(
+      `Некорректный доменный профиль ${sourcePath ?? manifest.name}: имя "${manifest.name}" уже занято встроенным профилем`,
+    );
   }
-  const profile = DOMAIN_PROFILES[domain as SaKitDomain];
+  if (EXTERNAL_DOMAIN_PROFILES.has(manifest.name)) {
+    throw new Error(
+      `Некорректный доменный профиль ${sourcePath ?? manifest.name}: домен "${manifest.name}" уже зарегистрирован другим манифестом`,
+    );
+  }
+  validateCustomRules(manifest.customRules, sourcePath ?? manifest.name);
+  EXTERNAL_DOMAIN_PROFILES.set(manifest.name, manifest);
+}
+
+/** F-31.1: загрузка внешних манифестов доменных профилей из `config.domainProfiles`. */
+export function loadDomainProfileManifests(
+  config: SaKitConfig,
+  baseDir: string,
+  deps?: string[],
+): DomainProfileManifest[] {
+  const loaded: DomainProfileManifest[] = [];
+  const knownRuleIds = new Set([
+    ...listRuleDefinitions().map((r) => r.id),
+    ...SEMANTIC_RULES.map((r) => r.id),
+    ...config.customRules.map((r) => r.id),
+  ]);
+  for (const rel of config.domainProfiles) {
+    const abs = resolve(baseDir, rel);
+    deps?.push(abs);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(abs, 'utf8')) as unknown;
+    } catch (err) {
+      throw new Error(
+        `Не читается доменный профиль ${abs}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const parsed = DomainProfileManifestSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issues = parsed.error.issues
+        .map((i) => `  ${i.path.join('.')}: ${i.message}`)
+        .join('\n');
+      throw new Error(`Некорректный доменный профиль ${abs}:\n${issues}`);
+    }
+    const manifest = parsed.data;
+    for (const rule of manifest.customRules) knownRuleIds.add(rule.id);
+    const unknownRules = Object.keys(manifest.rules).filter((id) => !knownRuleIds.has(id));
+    if (unknownRules.length > 0) {
+      throw new Error(
+        `Некорректный доменный профиль ${abs}:\n  rules: неизвестные ID правил: ${unknownRules.join(', ')}`,
+      );
+    }
+    registerDomainProfile(manifest, abs);
+    loaded.push(manifest);
+  }
+  return loaded;
+}
+
+export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {
+  const profile = DOMAIN_PROFILES[domain as SaKitDomain] ?? EXTERNAL_DOMAIN_PROFILES.get(domain);
+  if (!profile) {
+    const known = [...SA_KIT_DOMAINS, ...EXTERNAL_DOMAIN_PROFILES.keys()].join(', ');
+    throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
+  }
   const next: SaKitConfig = structuredClone(config);
-  next.domain = domain as SaKitDomain;
+  next.domain = domain;
   next.dictionaries.extra = [
     ...new Set([...profile.dictionariesExtra, ...next.dictionaries.extra]),
   ];
@@ -1174,11 +1257,14 @@ export function loadConfig(
   );
   validateCustomRules(parsed.customRules, path);
   const withPacks = loadPacksIntoConfig(parsed, dirname(path), dependencies);
+  // F-31.1: внешние доменные профили регистрируем до проверки rules-override.
+  const externalManifests = loadDomainProfileManifests(withPacks, dirname(path), dependencies);
   // ID правил из паков тоже допустимы в rules-override (P2-19.2).
   const allRuleIds = new Set([
     ...listRuleDefinitions().map((r) => r.id),
     ...SEMANTIC_RULES.map((r) => r.id),
     ...withPacks.customRules.map((r) => r.id),
+    ...externalManifests.flatMap((m) => m.customRules.map((r) => r.id)),
   ]);
   const unknownAfterPacks = Object.keys(withPacks.rules).filter((id) => !allRuleIds.has(id));
   if (unknownAfterPacks.length > 0) {

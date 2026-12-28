@@ -596,7 +596,13 @@ export async function callTool(
       // Сетевой инструмент: egress через общий контур семантики (P0-16),
       // при privacy=local-only допускаются только loopback-стабы.
       const tracker =
-        args.tracker === 'youtrack' ? 'youtrack' : args.tracker === 'gitlab' ? 'gitlab' : 'jira';
+        args.tracker === 'youtrack'
+          ? 'youtrack'
+          : args.tracker === 'gitlab'
+            ? 'gitlab'
+            : args.tracker === 'ado' || args.tracker === 'azure-devops'
+              ? 'ado'
+              : 'jira';
       const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
       // F-35.1: dry-run — читаем, но не пишем в трекер.
       const dryRun = args.dryRun === true;
@@ -608,7 +614,9 @@ export async function callTool(
           ? /^[A-Z][A-Z0-9_]*$/
           : tracker === 'gitlab'
             ? /^[A-Za-z0-9][A-Za-z0-9_./-]*$/
-            : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+            : tracker === 'ado'
+              ? /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/
+              : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
       if (!keyRe.test(syncProjectKey)) {
         throw new Error(`sa_sync_jira: некорректный projectKey "${syncProjectKey}"`);
       }
@@ -639,6 +647,123 @@ export async function callTool(
           }
         ).issues;
       };
+      if (tracker === 'ado') {
+        // F-35.1: Azure DevOps Work Items (WIQL + batch) по PAT (Basic, пустой пользователь).
+        const adoBase = process.env.AZURE_DEVOPS_BASE_URL?.replace(/\/$/, '');
+        const adoToken = process.env.AZURE_DEVOPS_TOKEN;
+        if (!adoBase || !adoToken) {
+          throw new Error(
+            'sa_sync_jira (ado) требует env AZURE_DEVOPS_BASE_URL, AZURE_DEVOPS_TOKEN',
+          );
+        }
+        const adoAuth = Buffer.from(`:${adoToken}`).toString('base64');
+        const adoFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+          fetchJsonGuarded(
+            adoBase,
+            path,
+            {
+              ...init,
+              headers: {
+                authorization: `Basic ${adoAuth}`,
+                accept: 'application/json',
+                'content-type': 'application/json',
+                ...(init.headers ?? {}),
+              },
+            },
+            privacy,
+          );
+        const adoResult: Record<string, unknown> = {
+          syncMode,
+          projectKey: syncProjectKey,
+          tracker,
+          dryRun,
+        };
+        interface AdoWorkItem {
+          id: number;
+          fields?: Record<string, unknown>;
+        }
+        const projectEnc = encodeURIComponent(syncProjectKey);
+        const adoQuery = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${syncProjectKey.replaceAll("'", "''")}' ORDER BY [System.Id]`;
+        const wiql = (await adoFetch(`/${projectEnc}/_apis/wit/wiql?api-version=7.1`, {
+          method: 'POST',
+          body: JSON.stringify({ query: adoQuery }),
+        })) as { workItems?: { id: number }[] };
+        const ids = (wiql.workItems ?? []).map((w) => w.id).filter((id) => Number.isFinite(id));
+        const items: AdoWorkItem[] = [];
+        for (let start = 0; start < ids.length; start += 100) {
+          const chunk = ids.slice(start, start + 100);
+          if (chunk.length === 0) continue;
+          const batch = (await adoFetch(
+            `/_apis/wit/workitems?ids=${chunk.join(',')}&fields=${encodeURIComponent('System.Id,System.Title,System.Description,System.State,System.WorkItemType')}&api-version=7.1`,
+          )) as { value?: AdoWorkItem[] };
+          if (Array.isArray(batch.value)) items.push(...batch.value);
+        }
+        const fieldText = (item: AdoWorkItem, field: string): string => {
+          const v = item.fields?.[field];
+          return typeof v === 'string' ? v : '';
+        };
+        const plainDescription = (item: AdoWorkItem): string =>
+          fieldText(item, 'System.Description').replace(/<[^>]+>/g, ' ');
+        if (syncMode === 'pull' || syncMode === 'bidirectional') {
+          adoResult.documents = items.map((item) => {
+            const key = safePullKey(
+              `ADO-${syncProjectKey.replace(/[^A-Za-z0-9]/g, '_')}-${item.id}`,
+            );
+            const summary = oneLine(fieldText(item, 'System.Title') || key);
+            return {
+              path: `${key}.md`,
+              content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(plainDescription(item))}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              status: fieldText(item, 'System.State') || 'New',
+            };
+          });
+          adoResult.pulled = items.length;
+        }
+        if (syncMode === 'push' || syncMode === 'bidirectional') {
+          const bySummary = new Map<string, number>();
+          for (const item of items) {
+            const title = fieldText(item, 'System.Title');
+            if (title && Number.isFinite(item.id)) bySummary.set(title, item.id);
+          }
+          const patchBody = (summary: string, description: string, op: string): string =>
+            JSON.stringify([
+              { op, path: '/fields/System.Title', value: summary },
+              { op, path: '/fields/System.Description', value: description },
+            ]);
+          let created = 0;
+          let updated = 0;
+          for (const issue of exportedIssues()) {
+            const summary = oneLine(String(issue.fields.summary ?? issue.key));
+            const description = safeBody(String(issue.fields.description ?? ''));
+            const existingId = bySummary.get(summary);
+            if (existingId !== undefined) {
+              audit.push(`PATCH workitem ${existingId}`);
+              if (!dryRun) {
+                await adoFetch(`/_apis/wit/workitems/${existingId}?api-version=7.1`, {
+                  method: 'PATCH',
+                  headers: { 'content-type': 'application/json-patch+json' },
+                  body: patchBody(summary, description, 'replace'),
+                });
+              }
+              updated++;
+            } else {
+              audit.push(`POST workitem ${summary}`);
+              if (!dryRun) {
+                await adoFetch(`/${projectEnc}/_apis/wit/workitems/$User%20Story?api-version=7.1`, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json-patch+json' },
+                  body: patchBody(summary, description, 'add'),
+                });
+              }
+              created++;
+            }
+          }
+          adoResult.pushed = created + updated;
+          adoResult.created = created;
+          adoResult.updated = updated;
+        }
+        adoResult.audit = audit;
+        return adoResult;
+      }
       if (tracker === 'gitlab') {
         const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');
         const glToken = process.env.GITLAB_TOKEN;

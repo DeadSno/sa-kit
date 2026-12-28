@@ -383,6 +383,12 @@ NFR-документы без схемы и с неполной схемой. Я
 задаются frontmatter-полем `invariants` или `dataModel.invariants` (массив строк); пустой
 список или пустая строка дают warn.
 
+## Таблицы истинности/решений (SA-STR-050)
+
+Под заголовками «Таблица истинности/решений», «decision table» или «бизнес-правил» markdown-таблица
+рассматривается как таблица решений: нужна колонка результата (`Результат|Outcome|Решение`),
+все ячейки строк данных непусты, одинаковые условия с разным результатом — warn с обеими строками.
+
 ## DFD-диаграммы (SA-STR-049)
 
 Блок ```dfd: узлы объявляются строками `EXTERNAL …` / `PROCESS …` / `STORE …`
@@ -476,7 +482,10 @@ SA_KIT_PRIVACY=standard SA_KIT_LLM_API_KEY=... SA_KIT_LLM_BASE_URL=https://api.d
 ## Трассировка и статусы JUnit
 
 Граф: `sa-kit graph --ac` включает AC-узлы `ID.ACn` (kind `acceptance`) с рёбрами `derives` от
-требования (без флага граф совместим с прежним набором узлов).
+требования (без флага граф совместим с прежним набором узлов). Обязательность/кардинальность связи
+берутся из frontmatter `relations` (`mandatory`, `cardinality`) и из узких прозаических маркеров
+(`(mandatory)`, `mandatory:`, «обязательно связано с … (1..*)», `0..1`/`1:N`); обычный глагол
+«должен» обязательной связью не считается (F-30.1).
 
 CLI: `sa-kit trace migrate --dry-run` (предложения переноса inline-связей в frontmatter `relations`, файлы не меняются),
 `trace --matrix` (требование×тест и матрица AC×TC по ссылкам `ID.ACn` в тест-контексте),
@@ -511,6 +520,7 @@ JUnit-ссылки сохраняется в `refs[].status` и виден в т
 | Jira sync | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | MCP `sa_sync_jira` (`tracker: "jira"`) |
 | YouTrack sync | `YOUTRACK_BASE_URL`, `YOUTRACK_TOKEN` | MCP `sa_sync_jira` (`tracker: "youtrack"`) |
 | GitLab sync | `GITLAB_BASE_URL`, `GITLAB_TOKEN` | MCP `sa_sync_jira` (`tracker: "gitlab"`) |
+| Azure DevOps sync | `AZURE_DEVOPS_BASE_URL`, `AZURE_DEVOPS_TOKEN` | MCP `sa_sync_jira` (`tracker: "ado"` / `"azure-devops"`, PAT Basic) |
 | Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
 | MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
 | Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |
@@ -523,7 +533,7 @@ CI-шаблоны `ci/*.example.yml` и composite-action не содержат �
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
-`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado"`, `syncMode: "push" | "pull" | "bidirectional"`,
 `dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
 egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`
 или loopback. При `privacy: "local-only"` внешний трекер отклоняется (допускается только
@@ -531,7 +541,9 @@ loopback-стаб); для облачных трекеров нужен `privacy
 Rate-limit политика (F-35.1): только GET/HEAD повторяются при `429`/`5xx` (до 2 повторов,
 экспоненциальный backoff с базой 500 мс, `Retry-After` соблюдается с капом 10 с);
 мутирующие запросы не повторяются, чтобы не дублировать записи.
-(`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`, `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN` или
-`GITLAB_BASE_URL`/`GITLAB_TOKEN`, projectKey — путь проекта `group/proj`). Push идемпотентен:
+(`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`, `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN`,
+`GITLAB_BASE_URL`/`GITLAB_TOKEN` или `AZURE_DEVOPS_BASE_URL`/`AZURE_DEVOPS_TOKEN`
+(база с организацией, напр. `https://dev.azure.com/my-org`; projectKey — имя проекта),
+для GitLab projectKey — путь проекта `group/proj`). Push идемпотентен:
 существующие issue обновляются по заголовку, новые создаются; результат содержит `audit`
 (список планируемых/выполненных операций) и `dryRun`.

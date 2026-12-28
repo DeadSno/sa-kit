@@ -43,6 +43,8 @@ export interface GraphEdge {
   source: 'frontmatter' | 'inline' | 'explicit-marker';
   /** Обязательность связи из frontmatter `relations` (F-30.1), если задана. */
   mandatory?: boolean;
+  /** F-30.1: кардинальность связи из frontmatter или прозы, например `1..*`, `0..1`. */
+  cardinality?: string;
 }
 
 export interface RequirementGraph {
@@ -173,6 +175,35 @@ interface FrontmatterRelation {
   relation: GraphRelation;
   target: string;
   mandatory?: boolean;
+  cardinality?: string;
+}
+
+/**
+ * F-30.1: обязательность и кардинальность связи из прозы предложения вокруг ID.
+ * Маркеры намеренно узкие (mandatory:/required:/обязательная связь/(mandatory),
+ * `(1..*)`/`0..1`), чтобы обычный глагол «должен» в нормативных предложениях
+ * не помечал каждую ссылку обязательной.
+ */
+function proseRelationMarks(
+  beforeText: string,
+  afterText: string,
+): { mandatory?: boolean; cardinality?: string } {
+  const both = `${beforeText} ${afterText}`;
+  const mandatory =
+    /\(mandatory\)|\bmandatory\s*:|\brequired\s*:|обязательн\w*\s+связ|обязательно\s+связан|required\s+relation/i.test(
+      both,
+    )
+      ? true
+      : undefined;
+  const card =
+    /\b([01])\.\.([01*])(?![\d*])|\b([01]):([01MN])(?![\dA-Za-z*])/.exec(afterText) ??
+    /\b([01])\.\.([01*])(?![\d*])|\b([01]):([01MN])(?![\dA-Za-z*])/.exec(beforeText);
+  const cardinality = card
+    ? card[0].includes('..')
+      ? `${card[1]}..${card[2]}`
+      : `${card[3]}:${card[4]}`
+    : undefined;
+  return { ...(mandatory ? { mandatory } : {}), ...(cardinality ? { cardinality } : {}) };
 }
 
 /** F-30.1: связи из frontmatter `relations` (строки `relation:ID`/`ID` или объекты). */
@@ -198,6 +229,9 @@ function frontmatterRelations(doc: ParsedDocument): FrontmatterRelation[] {
         relation: normalizeRelation(String(rec.relation ?? rec.type ?? 'references')),
         target: baseId(targetRaw),
         ...(rec.mandatory === true ? { mandatory: true } : {}),
+        ...(typeof rec.cardinality === 'string' && rec.cardinality.trim()
+          ? { cardinality: rec.cardinality.trim() }
+          : {}),
       });
     }
   }
@@ -279,6 +313,7 @@ export function buildRequirementGraph(
       relation: r.relation,
       source: 'frontmatter',
       ...(r.mandatory !== undefined ? { mandatory: r.mandatory } : {}),
+      ...(r.cardinality !== undefined ? { cardinality: r.cardinality } : {}),
     }));
     const supersedes = doc.frontmatter?.supersedes;
     if (typeof supersedes === 'string' && supersedes.trim()) {
@@ -309,7 +344,22 @@ export function buildRequirementGraph(
         const windowText = beforeId.slice(sentenceStart);
         let sentenceEnd = segment.text.length;
         for (const sep of ['.', '!', '?', ';', '\n']) {
-          const pos = segment.text.indexOf(sep, m.index + m[0].length);
+          let pos = segment.text.indexOf(sep, m.index + m[0].length);
+          while (pos !== -1) {
+            // F-30.1: точка внутри кардинальности/диапазона (`1..*`, `2.5`) — не конец предложения.
+            const prevCh = segment.text[pos - 1] ?? '';
+            const prev2Ch = segment.text[pos - 2] ?? '';
+            const nextCh = segment.text[pos + 1] ?? '';
+            const isRangeDot =
+              sep === '.' &&
+              ((/\d/.test(prevCh) && /[\d.*]/.test(nextCh)) ||
+                (prevCh === '.' && /\d/.test(prev2Ch) && /[\d*]/.test(nextCh)));
+            if (isRangeDot) {
+              pos = segment.text.indexOf(sep, pos + 1);
+              continue;
+            }
+            break;
+          }
           if (pos !== -1 && pos < sentenceEnd) sentenceEnd = pos;
         }
         let afterText = segment.text.slice(m.index + m[0].length, sentenceEnd);
@@ -319,12 +369,14 @@ export function buildRequirementGraph(
         }
         const resolved = resolveRelation(windowText, afterText);
         const relation: GraphRelation = resolved.matched ? resolved.relation : 'references';
+        const marks = proseRelationMarks(windowText, afterText);
         for (const from of sources) {
           addEdge({
             from,
             to: target,
             relation,
             source: resolved.explicit ? 'explicit-marker' : 'inline',
+            ...marks,
           });
         }
       }
@@ -345,7 +397,18 @@ export function buildRequirementGraph(
         ) + 1;
       const windowText = beforeLine.slice(lineSentenceStart);
       let afterText = lineText.slice(col + ref.id.length);
-      const dotPos = afterText.search(/[.!?;]/);
+      const dotPos = (() => {
+        const found = afterText.search(/[.!?;]/);
+        if (found < 1) return found;
+        // Точка в `1..*` после ID — не конец предложения (тот же приём, что выше).
+        const prev = afterText[found - 1] ?? '';
+        const prev2 = afterText[found - 2] ?? '';
+        const next = afterText[found + 1] ?? '';
+        const isRangeDot =
+          (/\d/.test(prev) && /[\d.*]/.test(next)) ||
+          (prev === '.' && /\d/.test(prev2) && /[\d*]/.test(next));
+        return isRangeDot ? afterText.slice(found + 1).search(/[.!?;]/) + found + 1 : found;
+      })();
       if (dotPos >= 0) afterText = afterText.slice(0, dotPos);
       if (ownBase) {
         const ownPos = afterText.indexOf(ownBase);
@@ -353,12 +416,14 @@ export function buildRequirementGraph(
       }
       const resolved = resolveRelation(windowText, afterText);
       const relation: GraphRelation = resolved.matched ? resolved.relation : 'references';
+      const marks = proseRelationMarks(windowText, afterText);
       for (const from of sources) {
         addEdge({
           from,
           to: target,
           relation,
           source: resolved.explicit ? 'explicit-marker' : 'inline',
+          ...marks,
         });
       }
     }

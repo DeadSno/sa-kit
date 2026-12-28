@@ -33,6 +33,38 @@ const gitlabStub = createServer((req, res) => {
 });
 await new Promise((r) => gitlabStub.listen(3727, '127.0.0.1', r));
 
+// F-35.1: Azure DevOps стаб (WIQL + batch work items).
+let adoHits = 0;
+const adoStub = createServer((req, res) => {
+  adoHits++;
+  let body = '';
+  req.on('data', (c) => (body += c.toString('utf8')));
+  req.on('end', () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url?.includes('/_apis/wit/wiql')) {
+      res.end(JSON.stringify({ workItems: [{ id: 42, url: 'http://ado/42' }] }));
+    } else if (req.url?.includes('/_apis/wit/workitems?ids=')) {
+      res.end(
+        JSON.stringify({
+          value: [
+            {
+              id: 42,
+              fields: {
+                'System.Title': 'История',
+                'System.Description': 'Описание из ADO',
+                'System.State': 'New',
+              },
+            },
+          ],
+        }),
+      );
+    } else {
+      res.end(JSON.stringify({ id: 43 }));
+    }
+  });
+});
+await new Promise((r) => adoStub.listen(3728, '127.0.0.1', r));
+
 const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
   cwd: repoRoot,
   env: {
@@ -41,6 +73,8 @@ const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'
     SA_KIT_MCP_TOKEN: TOKEN,
     GITLAB_BASE_URL: 'http://127.0.0.1:3727',
     GITLAB_TOKEN: 'gl-token',
+    AZURE_DEVOPS_BASE_URL: 'http://127.0.0.1:3728/my-org',
+    AZURE_DEVOPS_TOKEN: 'ado-pat',
   },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
@@ -164,6 +198,19 @@ try {
     `hits=${gitlabHits} pulled=${synced.structuredContent?.pulled}`,
   );
   gitlabStub.close();
+  const adoSynced = await client.callTool({
+    name: 'sa_sync_jira',
+    arguments: { tracker: 'ado', projectKey: 'MyProj', syncMode: 'pull' },
+  });
+  check(
+    'F-35.1: MCP по HTTP sync tracker=ado pull через WIQL работает',
+    adoSynced.isError !== true &&
+      adoSynced.structuredContent?.pulled === 1 &&
+      String(adoSynced.structuredContent?.documents?.[0]?.path ?? '').includes('ADO-MyProj-42') &&
+      adoHits >= 2,
+    `hits=${adoHits} pulled=${adoSynced.structuredContent?.pulled}`,
+  );
+  adoStub.close();
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

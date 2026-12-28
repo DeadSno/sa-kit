@@ -1116,6 +1116,120 @@ try {
       intGoodRun.stdout.includes('вопросов нет'),
     `json=${intJsonRun.status}/${intJson.total} kinds=${[...intKinds].join(',')} fail=${intFailRun.status} good=${intGoodRun.status}`,
   );
+  // F-30.1: обязательность/кардинальность связей из прозы — в JSON графа
+  const grProj = join(tmp, 'graph-card-proj');
+  mkdirSync(join(grProj, 'spec'), { recursive: true });
+  writeFileSync(join(grProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const grDoc = (id, type, body) =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(grProj, 'spec', 'us.md'),
+    grDoc('US-001', 'user-story', 'US-001 обязательно связано с FR-001 (1..*). Система зависит от FR-002 (mandatory).'),
+    'utf8',
+  );
+  writeFileSync(join(grProj, 'spec', 'fr1.md'), grDoc('FR-001', 'prd', 'Текст.'), 'utf8');
+  writeFileSync(join(grProj, 'spec', 'fr2.md'), grDoc('FR-002', 'prd', 'Текст.'), 'utf8');
+  const grRun = await runCli(['graph', '--format', 'json', 'spec'], grProj);
+  let grJson = null;
+  try {
+    grJson = JSON.parse(grRun.stdout);
+  } catch {
+    grJson = null;
+  }
+  const grEdge1 = (grJson?.edges ?? []).find((e) => e.to === 'FR-001');
+  const grEdge2 = (grJson?.edges ?? []).find((e) => e.to === 'FR-002');
+  check(
+    'F-30.1: graph JSON несёт mandatory/cardinality связей из прозы',
+    grRun.status === 0 && grEdge1?.mandatory === true && grEdge1?.cardinality === '1..*' && grEdge2?.mandatory === true,
+    `status=${grRun.status} e1=${grEdge1?.mandatory}/${grEdge1?.cardinality} e2=${grEdge2?.mandatory}`,
+  );
+
+  // F-31.1: внешний манифест доменного профиля файлом (domainProfiles)
+  const extDomProj = join(tmp, 'ext-domain-proj');
+  mkdirSync(join(extDomProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(extDomProj, 'retail.json'),
+    JSON.stringify({
+      name: 'retailx',
+      dictionariesExtra: ['быстренько'],
+      customRules: [
+        {
+          id: 'SA-CUS-990',
+          title: 'Код розницы',
+          kind: 'required-field',
+          field: 'retailCode',
+          pattern: '',
+          message: 'Нет кода розницы (retailCode)',
+          severity: 'error',
+          types: ['prd'],
+        },
+      ],
+    }),
+    'utf8',
+  );
+  writeFileSync(
+    join(extDomProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], domainProfiles: ['retail.json'], domain: 'retailx' }),
+    'utf8',
+  );
+  writeFileSync(
+    join(extDomProj, 'spec', 'a.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Продажи\nstatus: draft\n---\n\n# Продажи\n\nСистема должна обрабатывать заказ за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const extDomRun = await runCli(['lint', '--format', 'json'], extDomProj);
+  let extDomReport = null;
+  try {
+    extDomReport = JSON.parse(extDomRun.stdout);
+  } catch {
+    extDomReport = null;
+  }
+  const extDomDiags = (extDomReport?.files ?? []).flatMap((f) => f.diagnostics ?? []);
+  check(
+    'F-31.1: внешний доменный профиль из файла применяется и ловит реквизит',
+    extDomRun.status === 1 &&
+      extDomDiags.some((d) => d.ruleId === 'SA-CUS-990') &&
+      extDomReport?.notice?.includes('валидации организации') === true,
+    `status=${extDomRun.status} rules=${[...new Set(extDomDiags.map((d) => d.ruleId))].join(',')}`,
+  );
+
+  // F-33.3: SA-STR-050 таблицы решений — противоречивые строки
+  const dtProj = join(tmp, 'decision-table-proj');
+  mkdirSync(join(dtProj, 'spec'), { recursive: true });
+  writeFileSync(join(dtProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const dtDoc = (id, rows) =>
+    `---\nid: ${id}\ntype: prd\ntitle: Скидки\nstatus: draft\n---\n\n# Скидки\n\n## Таблица истинности\n\n| Сумма >= 10000 | Клиент постоянный | Результат |\n| --- | --- | --- |\n${rows.join('\n')}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(dtProj, 'spec', 'bad.md'),
+    dtDoc('FR-031', ['| да | да | скидка 10% |', '| да | да | скидка 20% |']),
+    'utf8',
+  );
+  writeFileSync(
+    join(dtProj, 'spec', 'good.md'),
+    dtDoc('FR-032', ['| да | да | скидка 10% |', '| нет | да | без скидки |']),
+    'utf8',
+  );
+  const dtRun = await runCli(['lint', '--format', 'json'], dtProj);
+  let dtReport = null;
+  try {
+    dtReport = JSON.parse(dtRun.stdout);
+  } catch {
+    dtReport = null;
+  }
+  const dtBad = (dtReport?.files?.find((f) => f.path.includes('bad.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-050',
+  );
+  const dtGood = (dtReport?.files?.find((f) => f.path.includes('good.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-050',
+  );
+  check(
+    'F-33.3: SA-STR-050 ловит противоречивые строки таблицы решений',
+    dtRun.status === 0 &&
+      dtBad.some((d) => d.message.includes('одинаковые условия дают разный результат')) &&
+      dtGood.length === 0,
+    `status=${dtRun.status} bad=${dtBad.length} good=${dtGood.length}`,
+  );
+
   // F-34.2: SA-STR-049 DFD-диаграммы (висячий поток/изолированный узел)
   const dfdProj = join(tmp, 'dfd-proj');
   mkdirSync(join(dfdProj, 'spec'), { recursive: true });

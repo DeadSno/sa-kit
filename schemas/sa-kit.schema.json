@@ -393,15 +393,14 @@
     },
     "domain": {
       "type": "string",
-      "enum": [
-        "bank",
-        "insurance",
-        "telecom",
-        "aspice",
-        "iec62304",
-        "gost",
-        "ecommerce"
-      ]
+      "minLength": 1
+    },
+    "domainProfiles": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "customRules": {
       "default": [],
@@ -512,6 +511,7 @@
     "cache",
     "collections",
     "presets",
+    "domainProfiles",
     "customRules",
     "packs",
     "extends",

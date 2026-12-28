@@ -1912,6 +1912,57 @@ ${body}
   });
 });
 
+describe('F-33.3: SA-STR-050 таблицы истинности/решений', () => {
+  const doc = (body = ''): string =>
+    `---\nid: FR-906\ntype: prd\ntitle: Скидки\nstatus: draft\n---\n\n# Скидки\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run050 = (src: string) =>
+    (
+      runStructural([{ path: 'dt.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-050');
+  const table = (heading: string, rows: string[]): string =>
+    doc(
+      [
+        `## ${heading}`,
+        '',
+        '| Сумма >= 10000 | Клиент постоянный | Результат |',
+        '| --- | --- | --- |',
+        ...rows,
+      ].join('\n'),
+    );
+
+  it('валидная таблица решений и обычная таблица — чисто', () => {
+    expect(
+      run050(
+        table('Таблица истинности', ['| да | да | скидка 10% |', '| нет | да | без скидки |']),
+      ),
+    ).toHaveLength(0);
+    expect(
+      run050(table('Обычная таблица', ['| да | да | |', '| да | да | скидка 20% |'])),
+    ).toHaveLength(0);
+  });
+
+  it('противоречивые строки, пустая ячейка и отсутствие колонки результата — warn', () => {
+    const contra = run050(
+      table('Таблица истинности', ['| да | да | скидка 10% |', '| да | да | скидка 20% |']),
+    );
+    expect(contra.some((d) => d.message.includes('одинаковые условия дают разный результат'))).toBe(
+      true,
+    );
+    expect(
+      run050(table('Таблица решений', ['| да |  | скидка 10% |'])).some((d) =>
+        d.message.includes('пустые ячейки'),
+      ),
+    ).toBe(true);
+    const noOutcome = run050(
+      doc(
+        '## Таблица решений\n\n| Сумма | Клиент | Статус |\n| --- | --- | --- |\n| да | да | новый |',
+      ),
+    );
+    expect(noOutcome.some((d) => d.message.includes('нет колонки результата'))).toBe(true);
+  });
+});
+
 describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
   const doc = (body = ''): string =>
     `---\nid: FR-905\ntype: prd\ntitle: Потоки данных\nstatus: draft\n---\n\n# Потоки данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;

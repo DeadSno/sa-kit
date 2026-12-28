@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   applyDomainProfile,
   applyEnvOverrides,
@@ -297,6 +297,54 @@ describe('config', () => {
     writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ domain: 'bank' }), 'utf8');
     const loaded = loadConfig(root);
     expect(loaded.config.customRules.some((r) => r.id === 'SA-CUS-910')).toBe(true);
+  });
+
+  it('F-31.1: внешний манифест доменного профиля применяется через loadConfig и --domain-совместимый applyDomainProfile', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-domain-ext-'));
+    writeFileSync(
+      join(root, 'retail.json'),
+      JSON.stringify({
+        name: 'retailx',
+        description: 'Розница (тестовый внешний профиль)',
+        dictionariesExtra: ['быстренько'],
+        glossaryTerms: [{ preferred: 'покупатель', forbidden: ['клиент магазина'] }],
+        rules: { 'SA-STR-021': 'error' },
+        customRules: [
+          {
+            id: 'SA-CUS-990',
+            title: 'Код розницы',
+            kind: 'required-field',
+            field: 'retailCode',
+            pattern: '',
+            message: 'Нет кода розницы (retailCode)',
+            severity: 'error',
+            types: ['prd'],
+          },
+        ],
+        failUnder: 75,
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(root, 'sa-kit.config.json'),
+      JSON.stringify({ domainProfiles: ['retail.json'], domain: 'retailx' }),
+      'utf8',
+    );
+    const loaded = loadConfig(root);
+    expect(loaded.config.domain).toBe('retailx');
+    expect(loaded.config.customRules.some((r) => r.id === 'SA-CUS-990')).toBe(true);
+    expect(loaded.config.dictionaries.extra).toContain('быстренько');
+    expect(loaded.config.glossary.terms.some((t) => t.preferred === 'покупатель')).toBe(true);
+    expect(loaded.dependencies).toContain(resolve(root, 'retail.json'));
+    // Манифест со встроенным именем отклоняется при загрузке.
+    const root2 = mkdtempSync(join(tmpdir(), 'sa-kit-domain-dup-'));
+    writeFileSync(join(root2, 'dup.json'), JSON.stringify({ name: 'bank' }), 'utf8');
+    writeFileSync(
+      join(root2, 'sa-kit.config.json'),
+      JSON.stringify({ domainProfiles: ['dup.json'] }),
+      'utf8',
+    );
+    expect(() => loadConfig(root2)).toThrow(/уже занято встроенным профилем/);
   });
 
   it('F-31.2/F-31.3: доменные профили содержат проверки обязательных разделов', () => {

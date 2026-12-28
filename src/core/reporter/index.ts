@@ -281,6 +281,20 @@ const EN_PATTERNS: [RegExp, string][] = [
     'DFD: no nodes (EXTERNAL/PROCESS/STORE) in the block',
   ],
   [/^DFD: нераспознанная строка диаграммы «(.+)»$/, 'DFD: unrecognized diagram line "$1"'],
+  [/^Таблица решений: нет строк данных$/, 'Decision table: no data rows'],
+  [
+    /^Таблица решений: нужны минимум колонка условий и колонка результата$/,
+    'Decision table: at least a conditions column and an outcome column are required',
+  ],
+  [
+    /^Таблица решений: нет колонки результата \(Результат\/Outcome\)$/,
+    'Decision table: no outcome column (Результат/Outcome)',
+  ],
+  [/^Таблица решений: пустые ячейки в строке$/, 'Decision table: empty cells in a row'],
+  [
+    /^Таблица решений: одинаковые условия дают разный результат \(строки (\d+) и (\d+)\)$/,
+    'Decision table: identical conditions give different outcomes (rows $1 and $2)',
+  ],
   [
     /^Доменный профиль «(\w+)» требует валидации организации: проверки не являются сертификацией$/,
     'Domain profile "$1" requires organization validation: these checks are not certification',
@@ -351,6 +365,8 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-048':
     'ER data model: undeclared entity in a relationship, duplicate entity/attribute, or empty invariant',
   'SA-STR-049': 'DFD diagram: dangling flow, duplicate node, or isolated node',
+  'SA-STR-050':
+    'Decision table: empty cells or contradictory rows (same conditions, different outcome)',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

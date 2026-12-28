@@ -1046,6 +1046,96 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira tracker=ado — WIQL pull, JSON Patch push и dryRun на локальном стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; url?: string; body: string }[] = [];
+    const ado = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({ method: req.method, url: req.url, body });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (req.url?.includes('/_apis/wit/wiql')) {
+          res.end(JSON.stringify({ workItems: [{ id: 42, url: 'http://ado/42' }] }));
+        } else if (req.url?.includes('/_apis/wit/workitems?ids=')) {
+          res.end(
+            JSON.stringify({
+              value: [
+                {
+                  id: 42,
+                  fields: {
+                    'System.Id': 42,
+                    'System.Title': 'История',
+                    'System.Description': '<p>Описание из ADO</p>',
+                    'System.State': 'New',
+                    'System.WorkItemType': 'User Story',
+                  },
+                },
+              ],
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ id: 43 }));
+        }
+      });
+    });
+    await new Promise<void>((r) => ado.listen(0, '127.0.0.1', () => r()));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-ado-'));
+    const saved = { ...process.env };
+    try {
+      const port = (ado.address() as { port: number }).port;
+      process.env.AZURE_DEVOPS_BASE_URL = `http://127.0.0.1:${port}/my-org`;
+      process.env.AZURE_DEVOPS_TOKEN = 'ado-pat';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'ado', projectKey: 'MyProj', syncMode: 'pull' },
+        root,
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('ADO-MyProj-42.md');
+      expect(pulled.documents[0]?.content).toContain('Описание из ADO');
+      expect(seen.some((s) => s.url?.includes('/MyProj/_apis/wit/wiql'))).toBe(true);
+      const writesBefore = seen.filter((s) => s.method === 'PATCH' || s.method === 'POST').length;
+      const dry = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'azure-devops', projectKey: 'MyProj', syncMode: 'push', dryRun: true },
+        root,
+      )) as { dryRun: boolean; pushed: number };
+      expect(dry.dryRun).toBe(true);
+      expect(dry.pushed).toBe(1);
+      expect(seen.filter((s) => s.method === 'PATCH' || s.method === 'POST').length).toBe(
+        writesBefore + 1, // только WIQL POST
+      );
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'ado', projectKey: 'MyProj', syncMode: 'push' },
+        root,
+      )) as { pushed: number; updated: number; created: number };
+      expect(pushed.updated).toBe(1);
+      expect(seen.some((s) => s.method === 'PATCH' && s.url?.includes('/workitems/42'))).toBe(true);
+      const patch = seen.find((s) => s.method === 'PATCH');
+      expect(patch?.body).toContain('/fields/System.Title');
+      expect(patch?.body).toContain('replace');
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      ado.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {
@@ -1094,6 +1184,8 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'YOUTRACK_TOKEN',
         'GITLAB_BASE_URL',
         'GITLAB_TOKEN',
+        'AZURE_DEVOPS_BASE_URL',
+        'AZURE_DEVOPS_TOKEN',
       ]) {
         delete process.env[key];
       }
@@ -1106,6 +1198,9 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       await expect(
         callTool('sa_sync_jira', { projectKey: 'group/proj', tracker: 'gitlab' }, root),
       ).rejects.toThrow(/GITLAB_BASE_URL, GITLAB_TOKEN/);
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'MyProj', tracker: 'ado' }, root),
+      ).rejects.toThrow(/AZURE_DEVOPS_BASE_URL, AZURE_DEVOPS_TOKEN/);
     } finally {
       Object.keys(process.env).forEach((k) => {
         if (!(k in saved)) delete process.env[k];

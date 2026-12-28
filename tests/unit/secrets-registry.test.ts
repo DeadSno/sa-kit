@@ -49,6 +49,8 @@ describe('F-35.3: реестр секретов и отсутствие токе
       'YOUTRACK_TOKEN',
       'GITLAB_BASE_URL',
       'GITLAB_TOKEN',
+      'AZURE_DEVOPS_BASE_URL',
+      'AZURE_DEVOPS_TOKEN',
       'SA_KIT_LLM_API_KEY',
       'SA_KIT_MCP_TOKEN',
       'VSCE_PAT',

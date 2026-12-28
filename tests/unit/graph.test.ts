@@ -78,6 +78,35 @@ describe('requirement graph (F-11)', () => {
     });
   });
 
+  it('F-30.1: обязательность и кардинальность связи распознаются из прозы и frontmatter', () => {
+    const relDocs = [
+      parseDocument(
+        'us.md',
+        wrap(
+          'US-001',
+          'user-story',
+          'US-001 обязательно связано с FR-01 (1..*). Система зависит от FR-02 (mandatory).',
+        ),
+      ),
+      parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
+      parseDocument('fr2.md', wrap('FR-02', 'prd', 'Текст.')),
+    ];
+    const graph = buildRequirementGraph(relDocs);
+    const fr1 = graph.edges.find((e) => e.from === 'US-001' && e.to === 'FR-01');
+    expect(fr1?.mandatory).toBe(true);
+    expect(fr1?.cardinality).toBe('1..*');
+    const fr2 = graph.edges.find((e) => e.from === 'US-001' && e.to === 'FR-02');
+    expect(fr2?.mandatory).toBe(true);
+    // Обычный «должен» в нормативном предложении обязательной связью не считается.
+    const plainDocs = [
+      parseDocument('us.md', wrap('US-001', 'user-story', 'Система должна использовать FR-01.')),
+      parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
+    ];
+    const plain = buildRequirementGraph(plainDocs).edges.find((e) => e.to === 'FR-01');
+    expect(plain?.mandatory).toBeUndefined();
+    expect(plain?.cardinality).toBeUndefined();
+  });
+
   it('P2-63: inline-code ссылка даёт ребро графа', () => {
     const inlineDocs = [
       parseDocument('us.md', wrap('US-001', 'user-story', 'Реализует `FR-01`.')),

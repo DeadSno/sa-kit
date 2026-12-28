@@ -3567,6 +3567,93 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.3: таблицы истинности/решений бизнес-правил — markdown-таблицы под
+    // заголовками «Таблица истинности/решений», «decision table»: колонка
+    // результата обязательна, пустые ячейки и одинаковые условия с разным
+    // результатом — противоречие.
+    id: 'SA-STR-050',
+    title: 'Таблица решений: пустые ячейки или противоречивые строки',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-050', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      const docEnd = doc.collectionEndLine ?? lines.length;
+      const normCell = (s: string): string =>
+        s.trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ');
+      for (const h of doc.headings) {
+        if (h.depth < 2) continue;
+        if (
+          !/(таблиц[аеуыи]*\s+(?:истинност|решени)|decision\s+table|бизнес-правил)/i.test(h.text)
+        ) {
+          continue;
+        }
+        const next = doc.headings.find((x) => x.line > h.line && x.depth <= h.depth);
+        const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
+        let idx = h.line;
+        while (idx < endLine) {
+          if (!(lines[idx] ?? '').trim().startsWith('|')) {
+            idx++;
+            continue;
+          }
+          const tableStart = idx + 1;
+          const rows: { line: number; cells: string[] }[] = [];
+          while (idx < endLine && (lines[idx] ?? '').trim().startsWith('|')) {
+            rows.push({ line: idx + 1, cells: parseTableCells(lines[idx] ?? '') });
+            idx++;
+          }
+          if (rows.length < 2) {
+            push('Таблица решений: нет строк данных', tableStart);
+            continue;
+          }
+          const header = rows[0]?.cells ?? [];
+          const dataRows = rows.slice(1).filter((r) => !isTableSeparator(r.cells));
+          if (header.length < 3) {
+            push('Таблица решений: нужны минимум колонка условий и колонка результата', tableStart);
+            continue;
+          }
+          const outcomeIdx = header.findIndex((c) =>
+            /^(?:результат|outcome|решение|action|итог)$/i.test(c.trim()),
+          );
+          if (outcomeIdx < 0) {
+            push('Таблица решений: нет колонки результата (Результат/Outcome)', tableStart);
+            continue;
+          }
+          if (dataRows.length === 0) {
+            push('Таблица решений: нет строк данных', tableStart);
+            continue;
+          }
+          const byConditions = new Map<string, { outcome: string; line: number }>();
+          for (const row of dataRows) {
+            const conditionCells = row.cells
+              .map((c, i) => (i === outcomeIdx ? '' : normCell(c)))
+              .filter((_, i) => i !== outcomeIdx);
+            const outcome = normCell(row.cells[outcomeIdx] ?? '');
+            if (row.cells.some((c) => c.trim() === '')) {
+              push('Таблица решений: пустые ячейки в строке', row.line);
+              continue;
+            }
+            const key = conditionCells.join('|');
+            const prev = byConditions.get(key);
+            if (prev && prev.outcome !== outcome) {
+              push(
+                `Таблица решений: одинаковые условия дают разный результат (строки ${prev.line} и ${row.line})`,
+                row.line,
+              );
+            } else if (!prev) {
+              byConditions.set(key, { outcome, line: row.line });
+            }
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-050', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

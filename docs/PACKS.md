@@ -48,6 +48,12 @@ Rule-пак — JSON-файл `{ name?, rules: [...] }` по схеме `PackFil
 отчёт `lint` и `notice`/`notices` явно помечают: «Доменный профиль … требует валидации
 организации: проверки не являются сертификацией» (F-31.4; при `locale: en` фраза переводится).
 
+Внешние профили файлами (F-31.1): `domainProfiles: ["retail.json"]` в конфиге загружает JSON-манифесты
+`{ name, description?, dictionariesExtra?, glossaryTerms?, rules?, customRules?, failUnder? }`
+(проверка по `DomainProfileManifestSchema`, пути относительно конфига, зависимости отслеживаются).
+Имя не должно совпадать со встроенным профилем; после загрузки профиль доступен и как `domain` в конфиге,
+и через `lint --domain <name>`, и через `applyDomainProfile`.
+
 ## Monorepo (F-18.3)
 
 Поиск конфига идёт вверх от рабочей папки (`findConfigFile`): пакет без своего
