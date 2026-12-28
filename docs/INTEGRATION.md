@@ -104,6 +104,30 @@ CLI-режим (F-36.3): `sa-kit interview [paths...] --format text|json [--fail
 реестры) без текста источника/секретов; `--fail-on-questions` возвращает exit 1, если вопросы
 есть (гейт готовности к интервью). Ответы по-прежнему фиксируются только человеком.
 
+## Политики гейтов (F-37.2)
+
+Декларативный CI-гейт по JSON-отчёту: `sa-kit gate --report report.json --policy gate.json
+[--baseline b.json] [--config sa-kit.config.json] [--format text|json]` (exit 0 — пройден,
+1 — нарушение). Политика — JSON-объект, неизвестные поля отклоняются с указанием пути:
+
+```json
+{
+  "minScore": 80,
+  "maxErrors": 0,
+  "maxWarnings": 20,
+  "minMetrics": { "testability": 70, "traceability": 50 },
+  "maxMetrics": { "ambiguityRate": 10, "duplicateRate": 5 },
+  "maxNewDiagnostics": 0,
+  "maxOverdueRegistries": 0
+}
+```
+
+`minMetrics` принимает `completeness|clarity|testability|traceability|consistency`,
+`maxMetrics` — `ambiguityRate|duplicateRate`; отсутствующая метрика (null) считается
+нарушением. `maxNewDiagnostics` требует `--baseline`, `maxOverdueRegistries` считает
+просроченные записи реестров (`registry`, due) из воркспейса (`--config`/include).
+Ядро: `validateGatePolicy`, `evaluateGatePolicy`.
+
 ## GitHub Action
 
 Готовый composite-action лежит в каталоге `action/` этого репозитория:

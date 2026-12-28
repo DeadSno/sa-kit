@@ -479,6 +479,12 @@
 
 Проверено: unit-тесты dashboard (summarizeHistoryBy version/team, buildRegistryOwners owner/overdue/закрытый, collectReportBlockers total/line, HTML-блоки трендов/блокеров/реестров); temp-CLI: lint с version/team → dashboard `--format json` byVersion/1.0/1.1, byTeam core,qa, blockers=4, registry R-1 anna overdue=True; cli-physical обновлён (dashboard HTML включает тренды, блокеры, реестры); typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (69): F-37.2 декларативные политики гейта (gate)
+
+- **F-37.2 (закрыто)**: ядро `src/core/gate` (`validateGatePolicy` с ошибками по полям/путям, `evaluateGatePolicy`), CLI `gate --report --policy [--baseline] [--config] --format text|json` (exit 1 при нарушениях): minScore, maxErrors/maxWarnings, minMetrics/maxMetrics (null-метрика — нарушение), maxNewDiagnostics через baseline, maxOverdueRegistries по frontmatter-реестрам; сценарий в cli-physical-test, docs/INTEGRATION.
+
+Проверено: unit-тесты `tests/unit/gate.test.ts` (валидация полей/диапазонов/неизвестных ключей, pass/fail нарушений с actual/threshold, null-метрика, baseline maxNewDiagnostics, просроченные реестры); temp-CLI: policy-pass → PASS/exit 0/«Гейт пройден», policy-fail → FAIL minScore/maxErrors/maxOverdueRegistries/exit 1, `--format json` violations; cli-physical PASS; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

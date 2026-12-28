@@ -215,6 +215,32 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'путь к sa-kit.config.json (для сводки реестров)',
     'path to sa-kit.config.json (for registry summary)',
   ],
+  [
+    'Проверить JSON-отчёт по декларативной политике гейта (F-37.2)',
+    'Check a JSON report against a declarative gate policy (F-37.2)',
+  ],
+  ['JSON-отчёт lint --format json', 'JSON report from lint --format json'],
+  [
+    'JSON-политика гейта (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries)',
+    'gate policy JSON (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries)',
+  ],
+  ['baseline для maxNewDiagnostics', 'baseline for maxNewDiagnostics'],
+  [
+    'путь к sa-kit.config.json (для maxOverdueRegistries)',
+    'path to sa-kit.config.json (for maxOverdueRegistries)',
+  ],
+  [
+    'gate: укажите --report <path> (JSON-отчёт lint --format json)',
+    'gate: provide --report <path> (JSON report from lint --format json)',
+  ],
+  ['Не найдены данные гейта:', 'Gate data not found:'],
+  ['Не найдена политика гейта:', 'Gate policy not found:'],
+  [
+    'gate: политика maxNewDiagnostics требует --baseline <path>',
+    'gate: policy maxNewDiagnostics requires --baseline <path>',
+  ],
+  ['Гейт пройден', 'Gate passed'],
+  ['Гейт НЕ пройден: нарушений', 'Gate FAILED: violations'],
   ['превышают лимит', 'exceed the limit'],
   ['вопросов нет: структурных пробелов не обнаружено', 'no questions: no structural gaps found'],
   ['Всего вопросов:', 'Total questions:'],

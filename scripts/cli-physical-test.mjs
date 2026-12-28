@@ -936,6 +936,48 @@ try {
       dashHtml.includes('1.1'),
     `status=${dashRun.status} htmlLen=${dashHtml.length}`,
   );
+  // F-37.2: gate — декларативная политика гейта (score/errors/overdue-реестры), exit 0/1 и JSON-нарушения
+  const gateProj = join(tmp, 'gate-proj');
+  mkdirSync(join(gateProj, 'spec'), { recursive: true });
+  writeFileSync(join(gateProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(
+    join(gateProj, 'spec', 'us-good.md'),
+    `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+    'utf8',
+  );
+  writeFileSync(
+    join(gateProj, 'spec', 'risk.md'),
+    `---\nid: R-1\nregistry: risk\nowner: anna\ndue: 2020-01-01\nstatus: draft\n---\n\n# Потеря данных\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`,
+    'utf8',
+  );
+  const gateLint = await runCli(['lint', '--format', 'json', 'spec'], gateProj);
+  writeFileSync(join(gateProj, 'report.json'), gateLint.stdout, 'utf8');
+  writeFileSync(
+    join(gateProj, 'pass.json'),
+    JSON.stringify({ minScore: 60, maxErrors: 10, maxMetrics: { ambiguityRate: 20 } }),
+    'utf8',
+  );
+  writeFileSync(
+    join(gateProj, 'fail.json'),
+    JSON.stringify({ minScore: 99, maxErrors: 0, maxOverdueRegistries: 0 }),
+    'utf8',
+  );
+  const gatePass = await runCli(['gate', '--report', 'report.json', '--policy', 'pass.json'], gateProj);
+  const gateFail = await runCli(
+    ['gate', '--report', 'report.json', '--policy', 'fail.json', '--format', 'json'],
+    gateProj,
+  );
+  const gateJson = JSON.parse(gateFail.stdout || '{}');
+  check(
+    'F-37.2: gate по политике — проход/провал, нарушения и просроченные реестры',
+    gatePass.status === 0 &&
+      gatePass.stdout.includes('Гейт пройден') &&
+      gateFail.status === 1 &&
+      gateJson.passed === false &&
+      gateJson.violations.some((v) => v.field === 'minScore') &&
+      gateJson.violations.some((v) => v.field === 'maxOverdueRegistries'),
+    `pass=${gatePass.status} fail=${gateFail.status} violations=${(gateJson.violations ?? []).map((v) => v.field).join(',')}`,
+  );
   // F-36.3: CLI-режим интервьюера — вопросы по диагностикам/trace/реестрам, без секретов, гейт --fail-on-questions
   const intProj = join(tmp, 'interview-proj');
   mkdirSync(join(intProj, 'spec'), { recursive: true });

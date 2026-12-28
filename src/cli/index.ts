@@ -41,6 +41,7 @@ import {
   diagnosticsFromFindings,
   diffBaseline,
   docsOfInputs,
+  evaluateGatePolicy,
   expandCollection,
   FileCache,
   findConfigFile,
@@ -94,6 +95,7 @@ import {
   traceRequirements,
   translateRuleTitle,
   validateDraftProposal,
+  validateGatePolicy,
   workspaceFor,
 } from '../core/index.js';
 import { type CliLocale, cliTranslate } from './i18n.js';
@@ -1415,6 +1417,96 @@ program
         }),
       );
       cliLog(`Дашборд записан: ${outPath} (прогонов: ${entries.length})`);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+program
+  .command('gate')
+  .description('Проверить JSON-отчёт по декларативной политике гейта (F-37.2)')
+  .option('--report <path>', 'JSON-отчёт lint --format json')
+  .option(
+    '--policy <path>',
+    'JSON-политика гейта (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries)',
+    '.sa-kit-gate.json',
+  )
+  .option('--baseline <path>', 'baseline для maxNewDiagnostics')
+  .option('--config <path>', 'путь к sa-kit.config.json (для maxOverdueRegistries)')
+  .option('--format <format>', 'text|json', 'text')
+  .action((opts) => {
+    try {
+      const cwd = process.cwd();
+      const format = opts.format as string;
+      if (format !== 'text' && format !== 'json') {
+        fail(`Неизвестный формат "${format}": ожидается text|json`);
+        return;
+      }
+      if (typeof opts.report !== 'string' || !opts.report) {
+        fail('gate: укажите --report <path> (JSON-отчёт lint --format json)');
+        return;
+      }
+      const reportPath = resolve(cwd, opts.report);
+      if (!existsSync(reportPath)) {
+        fail(`Не найдены данные гейта: ${reportPath}`);
+        return;
+      }
+      let report: ReturnType<typeof runStructural>;
+      try {
+        report = JSON.parse(readFileSync(reportPath, 'utf8')) as ReturnType<typeof runStructural>;
+      } catch (err) {
+        fail(
+          `gate: не читается JSON-отчёт ${opts.report}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return;
+      }
+      if (!report || typeof report !== 'object' || !report.summary) {
+        fail(`gate: отчёт ${opts.report} не содержит summary`);
+        return;
+      }
+      const policyLabel = (opts.policy as string | undefined) ?? '.sa-kit-gate.json';
+      const policyPath = resolve(cwd, policyLabel);
+      if (!existsSync(policyPath)) {
+        fail(`Не найдена политика гейта: ${policyPath} (создайте ${policyLabel})`);
+        return;
+      }
+      let policy: ReturnType<typeof validateGatePolicy>;
+      try {
+        policy = validateGatePolicy(JSON.parse(readFileSync(policyPath, 'utf8')));
+      } catch (err) {
+        fail(err instanceof Error ? err.message : String(err));
+        return;
+      }
+      let baselineDiff: ReturnType<typeof diffBaseline> | undefined;
+      if (policy.maxNewDiagnostics !== undefined) {
+        if (typeof opts.baseline !== 'string' || !opts.baseline) {
+          fail('gate: политика maxNewDiagnostics требует --baseline <path>');
+          return;
+        }
+        baselineDiff = diffBaseline(report, loadBaseline(resolve(cwd, opts.baseline)));
+      }
+      let overdueRegistries: number | undefined;
+      if (policy.maxOverdueRegistries !== undefined) {
+        const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+        overdueRegistries = buildRegistryOwners(collectDocs([], config, cwd)).filter(
+          (r) => r.overdue,
+        ).length;
+      }
+      const evaluation = evaluateGatePolicy(report, policy, {
+        ...(baselineDiff ? { baselineDiff } : {}),
+        ...(overdueRegistries !== undefined ? { overdueRegistries } : {}),
+      });
+      if (format === 'json') {
+        cliLog(JSON.stringify(evaluation, null, 2));
+      } else {
+        for (const c of evaluation.checks) cliLog(`${c.passed ? 'PASS' : 'FAIL'}  ${c.message}`);
+        cliLog(
+          evaluation.passed
+            ? 'Гейт пройден'
+            : `Гейт НЕ пройден: нарушений ${evaluation.violations.length}`,
+        );
+      }
+      if (!evaluation.passed) process.exitCode = 1;
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }

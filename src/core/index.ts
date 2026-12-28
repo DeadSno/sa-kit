@@ -5,6 +5,7 @@ export * from './dashboard/index.js';
 export * from './draft/index.js';
 export * from './exporter/index.js';
 export * from './fixer/index.js';
+export * from './gate/index.js';
 export * from './generate/index.js';
 export * from './graph/index.js';
 export * from './ids/index.js';
