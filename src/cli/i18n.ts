@@ -110,7 +110,7 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['корень кодовой базы', 'codebase root'],
   [
-    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd (F-32.1)',
     'stage artifact: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
   ],
   [

@@ -402,7 +402,8 @@
               "pattern",
               "required-heading",
               "required-field",
-              "required-section"
+              "required-section",
+              "section-order"
             ]
           },
           "pattern": {

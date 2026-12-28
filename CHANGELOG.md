@@ -361,6 +361,13 @@
 
 Проверено: физический сценарий в `scripts/cli-physical-test.mjs` (git-репо, правка FR-01 → `since.changedIds=['FR-01']`, impact содержит US-001 distance 1); typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (50): F-32.1 BRD/FRD, F-31.5 section-order
+
+- **F-32.1 (закрыто)**: шаблоны артефактов `brd` и `frd` добавлены в `ARTIFACT_TEMPLATES` (`init --artifact`), роли + все шаблоны этапов (elicitation brief, BRD/FRD, ADR, test plan, acceptance checklist).
+- **F-31.5 (закрыто)**: вид кастомного правила `section-order` (разделы через `>`/`|`, проверка существования и порядка; валидация минимум 2 разделов; JSON-схема перегенерирована, docs/PACKS.md).
+
+Проверено: temp-CLI `init --artifact brd/frd` → lint 0 ошибок; `section-order` на переставленных разделах → SA-CUS-030 «Нарушен порядок … у последствия»; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

@@ -2014,6 +2014,62 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           ),
         ];
   }
+  // F-31.5: порядок обязательных разделов — regex-ы через `>` (или `|`), в этом порядке.
+  if (rule.kind === 'section-order') {
+    const parts = rule.pattern
+      .split('>')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const orderedParts =
+      parts.length >= 2
+        ? parts
+        : rule.pattern
+            .split('|')
+            .map((p) => p.trim())
+            .filter(Boolean);
+    const found: { idx: number; line: number; pattern: string }[] = [];
+    let missing: string | undefined;
+    for (const part of orderedParts) {
+      let re: RegExp;
+      try {
+        re = new RegExp(part, 'iu');
+      } catch {
+        missing = part;
+        break;
+      }
+      const heading = doc.headings.find((h) => re.test(h.text));
+      if (!heading) {
+        missing = part;
+        break;
+      }
+      found.push({ idx: found.length, line: heading.line, pattern: part });
+    }
+    if (missing !== undefined) {
+      return [
+        diag(
+          rule.id,
+          rule.message.replaceAll('{section}', missing).replaceAll('{order}', rule.pattern),
+          topRange(),
+          rule.severity,
+        ),
+      ];
+    }
+    for (let i = 1; i < found.length; i++) {
+      if ((found[i]?.line ?? 0) < (found[i - 1]?.line ?? 0)) {
+        return [
+          diag(
+            rule.id,
+            rule.message
+              .replaceAll('{section}', found[i]?.pattern ?? '')
+              .replaceAll('{order}', rule.pattern),
+            topRange(),
+            rule.severity,
+          ),
+        ];
+      }
+    }
+    return [];
+  }
   // F-31.5: обязательный раздел с непустым содержимым (не только заголовок).
   if (rule.kind === 'required-section') {
     const re = new RegExp(rule.pattern, 'iu');

@@ -1555,7 +1555,7 @@ program
   .option('--target <target>', 'speckit|openspec|gost|ears: шаблон под фреймворк/стиль')
   .option(
     '--artifact <name>',
-    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief (F-32.1)',
+    'артефакт этапа: adr|test-plan|acceptance-checklist|elicitation-brief|brd|frd (F-32.1)',
   )
   .action((opts) => {
     try {

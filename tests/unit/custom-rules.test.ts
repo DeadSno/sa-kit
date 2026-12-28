@@ -110,6 +110,59 @@ describe('custom declarative rules (rule-паки)', () => {
     ).toThrow(/требует поле field/);
   });
 
+  it('F-31.5: section-order проверяет порядок разделов', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-030',
+        title: 'Порядок ADR',
+        kind: 'section-order',
+        pattern: 'контекст>решение>последствия',
+        message: 'Нарушен порядок разделов {order} (проблема: {section})',
+        severity: 'warn',
+      },
+    ];
+    const good = runStructural(
+      [
+        {
+          path: 'good.md',
+          source: wrap(
+            '## Контекст\n\nТекст.\n\n## Решение\n\nТекст.\n\n## Последствия\n\nТекст.',
+          ).replace('## Критерии', '## Итог'),
+        },
+      ],
+      config,
+    );
+    expect((good.files[0]?.diagnostics ?? []).map((d) => d.ruleId)).not.toContain('SA-CUS-030');
+
+    const bad = runStructural(
+      [
+        {
+          path: 'bad.md',
+          source: wrap('## Последствия\n\nТекст.\n\n## Контекст\n\nТекст.\n\n## Решение\n\nТекст.'),
+        },
+      ],
+      config,
+    );
+    expect((bad.files[0]?.diagnostics ?? []).map((d) => d.ruleId)).toContain('SA-CUS-030');
+
+    expect(() =>
+      validateCustomRules(
+        [
+          {
+            id: 'SA-CUS-031',
+            title: 't',
+            kind: 'section-order',
+            pattern: 'одно',
+            message: 'm',
+            severity: 'warn',
+          },
+        ],
+        'pack.json',
+      ),
+    ).toThrow(/минимум 2 раздела/);
+  });
+
   it('required-heading: нет раздела — диагностика, раздел есть — чисто', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.customRules = [

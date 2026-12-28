@@ -15,7 +15,7 @@ export const CustomRuleSchema = z.strictObject({
   id: z.string().regex(/^SA-CUS-\d{3}$/, 'ID кастомного правила: SA-CUS-NNN'),
   title: z.string().min(1),
   kind: z
-    .enum(['pattern', 'required-heading', 'required-field', 'required-section'])
+    .enum(['pattern', 'required-heading', 'required-field', 'required-section', 'section-order'])
     .default('pattern'),
   pattern: z.string().default(''),
   /** F-31.5: имя frontmatter-поля для kind=required-field. */
@@ -197,6 +197,34 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       throw new Error(
         `Правило ${rule.id} в ${sourcePath}: pattern обязателен для kind=${rule.kind}`,
       );
+    }
+    if (rule.kind === 'section-order') {
+      const parts = rule.pattern
+        .split('>')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const list =
+        parts.length >= 2
+          ? parts
+          : rule.pattern
+              .split('|')
+              .map((p) => p.trim())
+              .filter(Boolean);
+      if (list.length < 2) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: kind=section-order требует минимум 2 раздела через «>»`,
+        );
+      }
+      for (const part of list) {
+        try {
+          new RegExp(part, 'iu');
+        } catch (err) {
+          throw new Error(
+            `Правило ${rule.id} в ${sourcePath}: некорректная регулярка раздела «${part}» (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+      continue;
     }
     assertSafePattern(rule.pattern, rule.id, sourcePath);
     try {

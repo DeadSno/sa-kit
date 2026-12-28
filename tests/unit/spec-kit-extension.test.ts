@@ -50,8 +50,18 @@ describe('F-24.1: Spec Kit extension package (schema 1.0)', () => {
   });
 
   it('F-32.1: шаблоны артефактов этапов — валидные документы с id/title/Criteria', () => {
-    expect(ARTIFACT_TEMPLATES.length).toBeGreaterThanOrEqual(4);
+    expect(ARTIFACT_TEMPLATES).toEqual(
+      expect.arrayContaining([
+        'adr',
+        'test-plan',
+        'acceptance-checklist',
+        'elicitation-brief',
+        'brd',
+        'frd',
+      ]),
+    );
     expect(isArtifactTemplate('adr')).toBe(true);
+    expect(isArtifactTemplate('brd')).toBe(true);
     expect(isArtifactTemplate('nope')).toBe(false);
     for (const name of ARTIFACT_TEMPLATES) {
       const doc = parseDocument(`${name}.md`, ARTIFACT_TEMPLATE_DOCS[name]);
