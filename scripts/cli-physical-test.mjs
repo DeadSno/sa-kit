@@ -871,6 +871,31 @@ try {
       `createdId=${createdId ?? '(нет)'} status=${initRun.status} dup=${dupDiags.length} id002=${id002Diags.length}`,
     );
   }
+  // F-37.3: эталонный dashboard-сценарий — lint --history дважды + dashboard с --report
+  const dashProj = join(tmp, 'dashboard-proj');
+  mkdirSync(join(dashProj, 'spec'), { recursive: true });
+  const dashDoc = (bad) =>
+    `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: ${bad ? 'плохо' : 'Отвечает за 2 секунды'}.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+  writeFileSync(join(dashProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  writeFileSync(join(dashProj, 'spec', 'a.md'), dashDoc(true), 'utf8');
+  const histRun1 = await runCli(['lint', '--history', 'history.jsonl', '--format', 'json', 'spec'], dashProj);
+  writeFileSync(join(dashProj, 'report.json'), histRun1.stdout, 'utf8');
+  writeFileSync(join(dashProj, 'spec', 'a.md'), dashDoc(false), 'utf8');
+  await runCli(['lint', '--history', 'history.jsonl', 'spec'], dashProj);
+  const dashRun = await runCli(
+    ['dashboard', 'history.jsonl', '--report', 'report.json', '--out', 'dashboard.html'],
+    dashProj,
+  );
+  const dashHtml = readFileSync(join(dashProj, 'dashboard.html'), 'utf8');
+  check(
+    'F-37.3: dashboard по двум прогонам истории строит HTML с трендом и худшими файлами',
+    dashRun.status === 0 &&
+      existsSync(join(dashProj, 'history.jsonl')) &&
+      dashHtml.includes('<svg') &&
+      dashHtml.includes('Прогонов: 2') &&
+      dashHtml.includes('Худшие файлы'),
+    `status=${dashRun.status} htmlLen=${dashHtml.length}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

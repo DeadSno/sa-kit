@@ -325,6 +325,12 @@
 
 Проверено: unit-тест наличия required-section правил в каждом профиле, temp-CLI `lint --domain ecommerce` → SA-CUS-971 на документе без раздела возвратов; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (44): F-37.3 эталонный dashboard-сценарий
+
+- **F-37.3 (частично)**: физический сценарий в `scripts/cli-physical-test.mjs` — два `lint --history` + `dashboard --report` → HTML с SVG-трендом и блоком худших файлов; unit-тесты метрик/dashboard уже были.
+
+Проверено: cli-physical PASS (F-37.3), typecheck/lint/build, unit/integration suite, остальные физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
