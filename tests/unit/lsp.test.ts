@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_CONFIG, WorkspaceContext } from '../../src/core/index.js';
+import { DEFAULT_CONFIG, parseDocument, WorkspaceContext } from '../../src/core/index.js';
 import {
+  buildAcCoverageLenses,
   buildRequirementIndex,
   computeDiagnosticsByPath,
   computeDiagnosticsByPathIncremental,
@@ -84,6 +85,31 @@ describe('computeDiagnosticsByPath (LSP grouping)', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('F-30.3: buildAcCoverageLenses показывает покрытые и непокрытые AC-пункты', () => {
+    const source =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n- AC2: за 3 с.\n';
+    const parsed = parseDocument('a.md', source);
+    const report = {
+      requirements: [
+        {
+          id: 'US-001',
+          refs: [
+            { file: 'tests/a.test.ts', line: 1, testName: 'covers ac1', ac: 'AC1', kind: 'covers' },
+          ],
+          mentions: [],
+        },
+      ],
+      orphans: [],
+      coverage: { covered: 1, passed: 1, total: 1, percent: 100 },
+      tests: [],
+    } as unknown as Parameters<typeof buildAcCoverageLenses>[3];
+    const lenses = buildAcCoverageLenses(parsed, source.split('\n'), 'US-001', report);
+    expect(lenses).toEqual([
+      { line: 11, title: 'AC1: покрыт (covers ac1)' },
+      { line: 12, title: 'AC2: не покрыт' },
+    ]);
   });
 
   it('P2-68: инкрементальная валидация эквивалентна полной после правки и удаления файла', () => {

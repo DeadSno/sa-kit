@@ -24,6 +24,7 @@ import {
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import {
+  acSectionRanges,
   applySaKitPreset,
   baseId,
   CORE_VERSION,
@@ -140,6 +141,42 @@ export function computeDiagnosticsByPathIncremental(
     byPath.set(base, list);
   }
   return byPath;
+}
+
+/** F-30.3: CodeLens по AC-пунктам — покрыт ли пункт тестом (по .ACn-тегам refs). */
+export function buildAcCoverageLenses(
+  parsed: ReturnType<typeof parseDocument>,
+  lines: string[],
+  docId: string | undefined,
+  report: Awaited<ReturnType<typeof traceRequirements>>,
+): { line: number; title: string }[] {
+  if (!docId) return [];
+  const acByAc = new Map<string, Set<string>>();
+  for (const r of report.requirements) {
+    if (r.id !== docId) continue;
+    for (const ref of r.refs) {
+      if (!ref.ac || ref.status === 'skipped') continue;
+      const set = acByAc.get(ref.ac) ?? new Set<string>();
+      set.add(ref.testName ?? ref.file);
+      acByAc.set(ref.ac, set);
+    }
+  }
+  const out: { line: number; title: string }[] = [];
+  let acIndex = 0;
+  for (const range of acSectionRanges(parsed)) {
+    for (let idx = range.fromLine - 1; idx < range.toLine; idx++) {
+      const line = lines[idx] ?? '';
+      if (!/^\s*([-*]|(\d+)\.)\s+/.test(line)) continue;
+      acIndex++;
+      const ac = `AC${acIndex}`;
+      const tests = acByAc.get(ac);
+      out.push({
+        line: idx,
+        title: tests ? `${ac}: покрыт (${[...tests].sort().join(', ')})` : `${ac}: не покрыт`,
+      });
+    }
+  }
+  return out;
 }
 
 import { buildRequirementIndex } from '../core/index.js';
@@ -827,6 +864,8 @@ export function createLspServer() {
     );
     const parsed = parseDocument(relPathForUri(doc.uri), doc.getText());
     const lenses: CodeLens[] = [];
+    const docId = parsed.frontmatter?.id ? baseId(parsed.frontmatter.id).toUpperCase() : undefined;
+    const lines = doc.getText().split('\n');
     for (const heading of parsed.headings) {
       const m = heading.text.match(HEADING_ID_RE);
       if (!m?.[0]) continue;
@@ -838,6 +877,13 @@ export function createLspServer() {
           end: { line: heading.line - 1, character: 0 },
         },
         command: { title: `Покрыто тестами: ${refsById.get(id) ?? 0}`, command: 'sa-kit.coverage' },
+      });
+    }
+    // F-30.3: AC-покрытие по .ACn-тегам refs (covers, не mentions).
+    for (const lens of buildAcCoverageLenses(parsed, lines, docId, codeLensCache.report)) {
+      lenses.push({
+        range: { start: { line: lens.line, character: 0 }, end: { line: lens.line, character: 0 } },
+        command: { title: lens.title, command: 'sa-kit.coverage' },
       });
     }
     return lenses.length > 0 ? lenses : null;

@@ -331,6 +331,12 @@
 
 Проверено: cli-physical PASS (F-37.3), typecheck/lint/build, unit/integration suite, остальные физические скрипты PASS.
 
+### Проход 2026-12-28 (45): F-30.3 LSP CodeLens по AC
+
+- **F-30.3 (частично)**: `buildAcCoverageLenses` — CodeLens на каждом AC-пункте в открытом документе («ACn: покрыт (тесты)» / «ACn: не покрыт») по `.ACn`-тегам covers-ссылок трейсера; unit-тест и lsp-physical (US-001 показывает AC1/AC2 покрыты, AC3 не покрыт).
+
+Проверено: unit-тест, lsp-physical PASS, typecheck/lint/build, unit/integration suite, остальные физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
