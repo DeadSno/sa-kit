@@ -1630,6 +1630,56 @@ status: draft
   });
 });
 
+describe('F-34.3: SA-STR-038 термин глоссария', () => {
+  const termDoc = (term: string, body: string): string => `---
+id: US-990
+type: prd
+title: Термин
+status: draft
+registry: term
+${term}---
+
+# Термин
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run038 = (docs: { path: string; source: string }[]) =>
+    runStructural(docs, structuredClone(DEFAULT_CONFIG)).files.map((f) => ({
+      path: f.path,
+      ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-038').map((d) => d.message),
+    }));
+
+  it('нет term/определения — warn; конфликт определений между документами — warn', () => {
+    expect(run038([{ path: 't0.md', source: termDoc('', 'Текст.') }])[0]?.ids).toHaveLength(1);
+    expect(run038([{ path: 't1.md', source: termDoc('term: заявка\n', '') }])[0]?.ids).toHaveLength(
+      1,
+    );
+    // Одинаковые определения — чисто.
+    const same = run038([
+      { path: 'a.md', source: termDoc('term: заявка\n', 'Обращение клиента.') },
+      {
+        path: 'b.md',
+        source: termDoc('term: заявка\n', 'Обращение клиента.').replace('US-990', 'US-991'),
+      },
+    ]);
+    expect(same.every((r) => r.ids.length === 0)).toBe(true);
+    // Разные определения — диагностика на каждом документе.
+    const conflict = run038([
+      { path: 'a.md', source: termDoc('term: заявка\n', 'Обращение клиента.') },
+      {
+        path: 'b.md',
+        source: termDoc('term: заявка\n', 'Любой документ.').replace('US-990', 'US-991'),
+      },
+    ]);
+    expect(conflict[0]?.ids.join(' ')).toContain('b.md');
+    expect(conflict[1]?.ids.join(' ')).toContain('a.md');
+  });
+});
+
 describe('F-34.2: SA-STR-037 Mermaid', () => {
   const doc037 = (block: string): string => `---
 id: US-980

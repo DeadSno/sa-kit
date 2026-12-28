@@ -1839,6 +1839,76 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-34.3: термин-документ (frontmatter `registry: term`, поле `term`) — определение
+    // обязательно и не должно противоречить определению того же термина в другом документе.
+    id: 'SA-STR-038',
+    title: 'Термин глоссария: нет определения или конфликт определений',
+    defaultSeverity: 'warn',
+    check: ({ doc, index }) => {
+      if (doc.frontmatter?.registry !== 'term') return [];
+      const termRaw = doc.frontmatter?.term;
+      const term = typeof termRaw === 'string' ? termRaw.trim() : '';
+      const out: Diagnostic[] = [];
+      if (!term) {
+        out.push(diag('SA-STR-038', 'Термин-документ: не указано поле term', topRange()));
+        return out;
+      }
+      const normalize = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
+      const definition = (d: ParsedDocument): string => {
+        const fromFm = d.frontmatter?.definition;
+        if (typeof fromFm === 'string' && fromFm.trim()) return normalize(fromFm);
+        // Текст определения — абзац после H1 до следующего заголовка (AC-разделы не считаются).
+        const lines = d.source.split('\n');
+        const h1 = d.headings.find((h) => h.depth === 1);
+        if (!h1) return normalize(d.segments.map((s) => s.text).join(' '));
+        const body: string[] = [];
+        for (let i = h1.line; i < lines.length; i++) {
+          const line = lines[i] ?? '';
+          if (/^#{1,6}\s/.test(line)) break;
+          if (line.trim()) body.push(line.trim());
+        }
+        return normalize(body.join(' '));
+      };
+      const ownDef = definition(doc);
+      if (!ownDef) {
+        out.push(
+          diag(
+            'SA-STR-038',
+            `Термин «${term}»: не задано определение (поле definition или текст)`,
+            topRange(),
+          ),
+        );
+        return out;
+      }
+      const seen = new Set<ParsedDocument>([doc]);
+      for (const docs of index.values()) {
+        for (const other of docs) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          if (other.frontmatter?.registry !== 'term') continue;
+          const otherTerm = other.frontmatter?.term;
+          if (
+            typeof otherTerm !== 'string' ||
+            otherTerm.trim().toLowerCase() !== term.toLowerCase()
+          ) {
+            continue;
+          }
+          const otherDef = definition(other);
+          if (otherDef && otherDef !== ownDef) {
+            out.push(
+              diag(
+                'SA-STR-038',
+                `Термин «${term}»: определение конфликтует с документом ${other.path}`,
+                topRange(),
+              ),
+            );
+          }
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export {

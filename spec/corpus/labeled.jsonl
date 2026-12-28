@@ -455,3 +455,5 @@
 {"id":"S402","text":"Риск перегрузки команды.","section":"Формулировка","expect":null,"source":"synthetic F-34.1 (SA-STR-035): negative-registry-ok","fm":{"registry":"risk","owner":"anna","due":"2999-01-01"}}
 {"id":"S403","text":"Схема потоков:\n\n```mermaid\ngraph TD\n A[FR-99]\n```","section":"Формулировка","expect":"SA-STR-037","source":"synthetic F-34.2 (SA-STR-037): positive-mermaid-dangling"}
 {"id":"S404","text":"Схема потоков:\n\n```mermaid\ngraph TD\n A[US-900] --> B\n```","section":"Формулировка","expect":null,"source":"synthetic F-34.2 (SA-STR-037): negative-mermaid-ok"}
+{"id":"S405","text":"Термин без определения.","section":"Формулировка","expect":"SA-STR-038","source":"synthetic F-34.3 (SA-STR-038): positive-term-no-definition","fm":{"registry":"term"}}
+{"id":"S406","text":"Термин с определением.","section":"Формулировка","expect":null,"source":"synthetic F-34.3 (SA-STR-038): negative-term-defined","fm":{"registry":"term","term":"заявка","definition":"Обращение клиента на обслуживание."}}
