@@ -2305,6 +2305,79 @@ export const RULES: RuleDef[] = [
         countCapped(cap, out, () => diag('SA-STR-038', message, topRange()));
       };
       const normalize = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
+      const ruEndingsShared =
+        '(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)?';
+      const glossaryWordPattern = (word: string): string => {
+        if (!config.dictionaries.stemmed || !/^[а-яё]+$/i.test(word) || word.length < 4) {
+          return escapeRegExp(word);
+        }
+        const stem = word.replace(
+          /(?:ая|ое|ые|ие|ия|ий|ой|ей|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь|й)$/i,
+          '',
+        );
+        if (stem.length < 3) return escapeRegExp(word);
+        return `${escapeRegExp(stem)}${ruEndingsShared}`;
+      };
+      const appearsIn = (text: string, phrase: string): boolean => {
+        const pattern = phrase
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((w) => glossaryWordPattern(w))
+          .join('\\s+');
+        if (!pattern) return false;
+        const re = cachedRegExp(`${BOUNDARY_BEFORE}${pattern}${BOUNDARY_AFTER}`, 'giu');
+        re.lastIndex = 0;
+        return re.test(text);
+      };
+      // F-34.3: запрещённые варианты глоссария в диаграммах (подписи узлов/потоков
+      // не являются сегментами прозы, SA-STR-029 их не видит).
+      {
+        const docLines = doc.source.split('\n');
+        const diagramLines: { line: number; text: string }[] = [];
+        let inFence = false;
+        let fenceIsDiagram = false;
+        for (let li = 0; li < docLines.length; li++) {
+          const raw = docLines[li] ?? '';
+          const fence = /^\s*```([A-Za-z0-9_-]*)\s*$/.exec(raw);
+          if (fence) {
+            if (!inFence) {
+              const lang = (fence[1] ?? '').toLowerCase();
+              const first = (docLines[li + 1] ?? '').trim();
+              fenceIsDiagram =
+                ['mermaid', 'dfd', 'bpmn', 'plantuml', 'puml'].includes(lang) ||
+                /^(graph|flowchart|sequencediagram|classdiagram|erdiagram|statediagram|journey|gantt|pie|mindmap|timeline|quadrantchart|architecture-beta)\b/i.test(
+                  first,
+                ) ||
+                /^@startuml\b/i.test(first) ||
+                /<(?:bpmn:)?definitions\b/i.test(first) ||
+                /^(?:EXTERNAL|PROCESS|STORE)\b/i.test(first);
+            }
+            inFence = !inFence;
+            if (!inFence) fenceIsDiagram = false;
+            continue;
+          }
+          if (inFence && fenceIsDiagram && raw.trim()) {
+            diagramLines.push({ line: li + 1, text: raw });
+          }
+        }
+        if (diagramLines.length > 0) {
+          for (const entry of config.glossary?.terms ?? []) {
+            for (const forbidden of entry.forbidden ?? []) {
+              if (!forbidden.trim()) continue;
+              const hit = diagramLines.find((l) => appearsIn(l.text, forbidden.trim()));
+              if (hit) {
+                countCapped(cap, out, () =>
+                  diag(
+                    'SA-STR-038',
+                    `Запрещённый термин «${forbidden.trim()}» использован в диаграмме (предпочитается «${entry.preferred.trim()}»)`,
+                    lineRange(hit.line),
+                  ),
+                );
+              }
+            }
+          }
+        }
+      }
       const termOf = (d: ParsedDocument): string =>
         typeof d.frontmatter?.term === 'string' ? normalize(d.frontmatter.term) : '';
       // Все term-документы воркспейса — для онтологии и проверки определений глоссария.
@@ -3820,6 +3893,131 @@ export const RULES: RuleDef[] = [
         i = end;
       }
       finishDiagCap(cap, out, 'SA-STR-052', topRange());
+      return out;
+    },
+  },
+  {
+    // F-34.2: UML classDiagram (Mermaid) — классы объявлены явно (class/блок/одиночный
+    // токен): концы связей обязаны быть объявлены, члены класса не дублируются,
+    // блок класса закрыт. Без явных объявлений классы связей неявны (валидный Mermaid).
+    id: 'SA-STR-053',
+    title: 'UML class: висячий класс в связи, дубль члена или незакрытый блок',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-053', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      const tokenSrc = '[A-Za-zА-Яа-яЁё_][\\wА-Яа-яЁё.]*';
+      const arrows = ['<|--', '--|>', '*--', '--*', 'o--', '--o', '<--', '-->', '..>', '..', '--'];
+      const arrowSrc = arrows.map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      for (let i = 0; i < lines.length; i++) {
+        const fence = /^\s*```(mermaid|classdiagram)\s*$/i.exec(lines[i] ?? '');
+        if (!fence) continue;
+        const lang = (fence[1] ?? '').toLowerCase();
+        let bodyStart = i + 1;
+        if (lang === 'mermaid') {
+          if (!/^\s*classDiagram\b/i.test(lines[bodyStart] ?? '')) continue;
+          bodyStart++;
+        }
+        let end = bodyStart;
+        while (end < lines.length && !/^\s*```\s*$/.test(lines[end] ?? '')) end++;
+        const declared = new Map<string, number>();
+        const membersByClass = new Map<string, Map<string, number>>();
+        const relations: { from: string; to: string; line: number }[] = [];
+        let openClass: string | undefined;
+        let openClassLine = 0;
+        let namespaceDepth = 0;
+        const declareClass = (name: string, lineNo: number): void => {
+          const key = name.toLowerCase();
+          if (!declared.has(key)) declared.set(key, lineNo);
+          if (!membersByClass.has(key)) membersByClass.set(key, new Map());
+        };
+        for (let j = bodyStart; j < end; j++) {
+          const lineNo = j + 1;
+          const text = (lines[j] ?? '').trim();
+          if (!text || text.startsWith('%%')) continue;
+          if (openClass) {
+            if (text === '}') {
+              openClass = undefined;
+              continue;
+            }
+            if (text.startsWith('<<')) continue;
+            const stripped = text
+              .replace(/^[-+*#~]\s*/, '')
+              .replace(/\$.*$/, '')
+              .trim();
+            const parenIdx = stripped.indexOf('(');
+            const head = (parenIdx >= 0 ? stripped.slice(0, parenIdx) : stripped).trim();
+            const nameTok = head.split(/\s+/).filter(Boolean).at(-1) ?? '';
+            const member = nameTok.replace(/[*\s]+$/g, '');
+            if (member) {
+              const members = membersByClass.get(openClass.toLowerCase());
+              if (members?.has(member.toLowerCase())) {
+                push(`UML class: дублируется член ${openClass}.${member}`, lineNo);
+              } else {
+                members?.set(member.toLowerCase(), lineNo);
+              }
+            }
+            continue;
+          }
+          if (/^namespace\b/i.test(text)) {
+            if (text.includes('{')) namespaceDepth++;
+            continue;
+          }
+          if (text === '}' && namespaceDepth > 0) {
+            namespaceDepth--;
+            continue;
+          }
+          const blockOpen = new RegExp(
+            `^(?:class\\s+)?(${tokenSrc})(?:\\s*<<[^>]*>>)?\\s*\\{$`,
+            'i',
+          ).exec(text);
+          if (blockOpen?.[1]) {
+            openClass = blockOpen[1];
+            openClassLine = lineNo;
+            declareClass(openClass, lineNo);
+            continue;
+          }
+          const classDecl = new RegExp(`^class\\s+(${tokenSrc})\\b`, 'i').exec(text);
+          if (classDecl?.[1]) {
+            declareClass(classDecl[1], lineNo);
+            continue;
+          }
+          const relRe = new RegExp(
+            `^(${tokenSrc})\\s+(?:"[^"]*"\\s+)?(?:${arrowSrc})\\s+(?:"[^"]*"\\s+)?(${tokenSrc})(?:\\s*:\\s*.*)?$`,
+          );
+          const rel = relRe.exec(text);
+          if (rel?.[1] && rel?.[2]) {
+            relations.push({ from: rel[1], to: rel[2], line: lineNo });
+            continue;
+          }
+          if (new RegExp(`^${tokenSrc}$`).test(text)) {
+            declareClass(text, lineNo);
+            continue;
+          }
+          if (/^(classdef|cssclass|click|style|direction|<<)/i.test(text)) {
+            continue;
+          }
+          push(`UML class: нераспознанная строка classDiagram «${text.slice(0, 60)}»`, lineNo);
+        }
+        if (openClass) {
+          push(`UML class: незакрытый блок класса ${openClass}`, openClassLine);
+        }
+        if (declared.size > 0) {
+          for (const rel of relations) {
+            for (const endpoint of [rel.from, rel.to]) {
+              if (!declared.has(endpoint.toLowerCase())) {
+                push(`UML class: класс «${endpoint}» в связи не объявлен`, rel.line);
+              }
+            }
+          }
+        }
+        i = end;
+      }
+      finishDiagCap(cap, out, 'SA-STR-053', topRange());
       return out;
     },
   },

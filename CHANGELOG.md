@@ -521,6 +521,14 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (82): цикл подзадач F-35.1 (Notion), F-34.2 (UML class SA-STR-053), F-34.3 (terms in diagrams)
+
+- **F-35.1 (частично)**: Notion-коннектор `sa_sync_jira` (`tracker: "notion"`, `NOTION_TOKEN` + опц. `NOTION_BASE_URL`, database_id как projectKey): query с курсорной пагинацией, pull страниц (title/rich_text/select свойства), push — PATCH страницы + append блоков описания / создание страницы в базе, `dryRun`/`audit`; схема MCP и реестр секретов обновлены.
+- **F-34.2 (частично)**: новое правило SA-STR-053 для UML `classDiagram` (Mermaid и ```classDiagram): явные классы (class/блок/одиночный токен), висячие концы связей при объявленных классах, дубли членов класса, незакрытые блоки классов; без объявлений классы связей неявны; EN-переводы, диапазон `001…053`, +2 корпусных кейса; docs/INTEGRATION.
+- **F-34.3 (частично)**: SA-STR-038 сверяет глоссарий с диаграммами — запрещённый вариант (`forbidden`) в подписях mermaid/dfd/bpmn/plantuml-блоков даёт отдельную диагностику с preferred-термином и строкой диаграммы (сегменты прозы SA-STR-029 их не видят); EN-перевод; docs/INTEGRATION.
+
+Проверено: unit-тесты (Notion pull/push/dryRun на loopback-стабе и отсутствие env; SA-STR-052/053 валидные и битые диаграммы, неявные участники/классы; запрещённый термин только в диаграмме vs только в прозе); физический CLI/MCP-прогон на временных фикстурах для каждой подзадачи (MCP HTTP Notion pull, `lint` ловит висячий класс/дубль члена SA-STR-053 и запрещённый термин в диаграмме), сценарии в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-053, 485 кейсов, TP=316); typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (81): цикл подзадач F-35.1 (Notion), F-34.2 (UML SA-STR-052), F-31.1 (domain templates)
 
 - **F-35.1 (частично)**: Notion-коннектор `sa_sync_jira` (`tracker: "notion"`, `NOTION_TOKEN` + опц. `NOTION_BASE_URL`, database_id как projectKey): query с курсорной пагинацией, pull страниц (title/rich_text/select свойства), push — PATCH страницы + append блоков описания / создание страницы в базе, `dryRun`/`audit`; схема MCP и реестр секретов обновлены.

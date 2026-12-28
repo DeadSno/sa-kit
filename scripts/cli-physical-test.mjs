@@ -1469,6 +1469,82 @@ try {
     `init=${domTplInit.status} lint=${domTplLint.status} domDiags=${domTplDiags.length}`,
   );
 
+  // F-34.3: запрещённый термин глоссария в диаграмме (SA-STR-038)
+  const tdProj = join(tmp, 'term-diagram-proj');
+  mkdirSync(join(tdProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(tdProj, 'sa-kit.config.json'),
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      glossary: { terms: [{ preferred: 'заказ', forbidden: ['приказ покупки'] }], requireDefinitions: false },
+    }),
+    'utf8',
+  );
+  writeFileSync(
+    join(tdProj, 'spec', 'a.md'),
+    '---\nid: US-001\ntype: user-story\ntitle: Заказ\nstatus: draft\n---\n\n# Заказ\n\nКак пользователь, я хочу оформить заказ, чтобы была польза.\n\n```mermaid\ngraph TD\n  A[Приказ покупки] --> B[Заказ]\n```\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const tdRun = await runCli(['lint', '--format', 'json'], tdProj);
+  let tdReport = null;
+  try {
+    tdReport = JSON.parse(tdRun.stdout);
+  } catch {
+    tdReport = null;
+  }
+  const tdDiags = (tdReport?.files?.[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-038');
+  check(
+    'F-34.3: SA-STR-038 ловит запрещённый термин в диаграмме',
+    tdRun.status === 0 &&
+      tdDiags.some((d) => d.message.includes('использован в диаграмме')) &&
+      tdDiags.some((d) => d.message.includes('предпочитается «заказ»')),
+    `status=${tdRun.status} diags=${tdDiags.length}`,
+  );
+
+  // F-34.2: SA-STR-053 UML classDiagram (висячий класс/дубль члена)
+  const clsProj = join(tmp, 'class-proj');
+  mkdirSync(join(clsProj, 'spec'), { recursive: true });
+  writeFileSync(join(clsProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const clsDoc = (id, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: Классы\nstatus: draft\n---\n\n# Классы\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(clsProj, 'spec', 'bad.md'),
+    clsDoc(
+      'FR-061',
+      '```mermaid\nclassDiagram\n  class Order {\n    +int id\n    +int id\n  }\n  Order --> Ghost : связь\n```',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(clsProj, 'spec', 'good.md'),
+    clsDoc(
+      'FR-062',
+      '```mermaid\nclassDiagram\n  class Order {\n    +int id\n  }\n  class Customer {\n    +int id\n  }\n  Customer "1" --> "*" Order : размещает\n```',
+    ),
+    'utf8',
+  );
+  const clsRun = await runCli(['lint', '--format', 'json'], clsProj);
+  let clsReport = null;
+  try {
+    clsReport = JSON.parse(clsRun.stdout);
+  } catch {
+    clsReport = null;
+  }
+  const clsBad = (clsReport?.files?.find((f) => f.path.includes('bad.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-053',
+  );
+  const clsGood = (clsReport?.files?.find((f) => f.path.includes('good.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-053',
+  );
+  check(
+    'F-34.2: SA-STR-053 ловит дубль члена и висячий класс',
+    clsRun.status === 0 &&
+      clsBad.some((d) => d.message.includes('дублируется член Order.id')) &&
+      clsBad.some((d) => d.message.includes('класс «Ghost» в связи не объявлен')) &&
+      clsGood.length === 0,
+    `status=${clsRun.status} bad=${clsBad.length} good=${clsGood.length}`,
+  );
+
   // F-34.2: SA-STR-052 UML sequence (висячий участник/незакрытый блок)
   const umlProj = join(tmp, 'uml-proj');
   mkdirSync(join(umlProj, 'spec'), { recursive: true });

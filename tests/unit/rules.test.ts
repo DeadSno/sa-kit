@@ -1998,6 +1998,46 @@ describe('F-33.3: SA-STR-051 аспекты сценариев (opt-in)', () => 
   });
 });
 
+describe('F-34.2: SA-STR-053 UML classDiagram', () => {
+  const doc = (body = ''): string =>
+    `---\nid: FR-908\ntype: prd\ntitle: Модель классов\nstatus: draft\n---\n\n# Модель классов\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run053 = (src: string) =>
+    (
+      runStructural([{ path: 'uml.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-053');
+  const cls = (lines: string[]): string =>
+    doc(['```mermaid', 'classDiagram', ...lines, '```'].join('\n'));
+
+  it('валидная classDiagram и неявные классы без объявлений — чисто', () => {
+    expect(
+      run053(
+        cls([
+          '  class Order {',
+          '    +int id',
+          '    +String code',
+          '  }',
+          '  class Customer {',
+          '    +int id',
+          '  }',
+          '  Customer "1" --> "*" Order : размещает',
+        ]),
+      ),
+    ).toHaveLength(0);
+    expect(run053(cls(['  Animal --> Dog : наследует']))).toHaveLength(0);
+  });
+
+  it('висячий класс, дубль члена и незакрытый блок — warn', () => {
+    const diags = run053(
+      cls(['  class Order {', '    +int id', '    +int id', '  }', '  Order --> Ghost : связь']),
+    );
+    expect(diags.some((d) => d.message.includes('дублируется член Order.id'))).toBe(true);
+    expect(diags.some((d) => d.message.includes('класс «Ghost» в связи не объявлен'))).toBe(true);
+    const unclosed = run053(cls(['  class Order {', '    +int id']));
+    expect(unclosed.some((d) => d.message.includes('незакрытый блок класса Order'))).toBe(true);
+  });
+});
+
 describe('F-34.2: SA-STR-052 UML sequenceDiagram', () => {
   const doc = (body = ''): string =>
     `---\nid: FR-907\ntype: prd\ntitle: Последовательность\nstatus: draft\n---\n\n# Последовательность\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
@@ -2388,6 +2428,29 @@ ${body}
     ]);
     expect(cyc[0]?.ids.join(' ')).toContain('цикл отношений');
     expect(cyc[1]?.ids.join(' ')).toContain('цикл отношений');
+  });
+
+  it('F-34.3: запрещённый термин глоссария в диаграмме — warn SA-STR-038 с preferred', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.glossary = {
+      terms: [{ preferred: 'заказ', forbidden: ['приказ покупки'] }],
+      requireDefinitions: false,
+    };
+    const doc = `---\nid: US-996\ntype: user-story\ntitle: Заказ\nstatus: draft\n---\n\n# Заказ\n\nКак пользователь, я хочу оформить заказ, чтобы была польза.\n\n\`\`\`mermaid\ngraph TD\n  A[Приказ покупки] --> B[Заказ]\n\`\`\`\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const diags =
+      runStructural([{ path: 'a.md', source: doc }], cfg).files[0]?.diagnostics.filter(
+        (d) => d.ruleId === 'SA-STR-038',
+      ) ?? [];
+    expect(diags.some((d) => d.message.includes('использован в диаграмме'))).toBe(true);
+    expect(diags[0]?.message).toContain('предпочитается «заказ»');
+    // В обычной прозе тот же вариант ловит SA-STR-029, диаграммная ветка не дублирует.
+    const prose =
+      '---\nid: US-996\ntype: user-story\ntitle: Заказ\nstatus: draft\n---\n\n# Заказ\n\nКак пользователь, я хочу, чтобы приказ покупки оформлялся за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    const prose038 =
+      runStructural([{ path: 'a.md', source: prose }], cfg).files[0]?.diagnostics.filter(
+        (d) => d.ruleId === 'SA-STR-038',
+      ) ?? [];
+    expect(prose038).toHaveLength(0);
   });
 
   it('F-34.3: glossary.requireDefinitions — термин глоссария без документа registry: term — warn при использовании', () => {

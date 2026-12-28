@@ -32,7 +32,7 @@ Structural checks (`sa_lint_structural`) run fully locally and offline; the defa
 
 ## What is checked
 
-Rules `SA-STR-001…052`: ID presence and format (`US-042`), duplicate IDs in the workspace,
+Rules `SA-STR-001…053`: ID presence and format (`US-042`), duplicate IDs in the workspace,
 required frontmatter fields, the "role → goal → benefit" triad (RU, EN, DE, FR), vague words
 from RU/EN/DE/FR dictionaries, acceptance criteria (including measurability), negative scenarios,
 broken references to other requirements (including relation-type checks), TODO/TBD,

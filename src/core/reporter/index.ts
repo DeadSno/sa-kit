@@ -311,6 +311,20 @@ const EN_PATTERNS: [RegExp, string][] = [
     'UML: unrecognized sequenceDiagram line "$1"',
   ],
   [
+    /^Запрещённый термин «(.+)» использован в диаграмме \(предпочитается «(.+)»\)$/,
+    'Forbidden term "$1" used in a diagram (preferred: "$2")',
+  ],
+  [/^UML class: дублируется член (\S+)\.(\S+)$/, 'UML class: duplicate member $1.$2'],
+  [/^UML class: незакрытый блок класса (\S+)$/, 'UML class: unclosed class block $1'],
+  [
+    /^UML class: класс «(.+)» в связи не объявлен$/,
+    'UML class: class "$1" in a relationship is not declared',
+  ],
+  [
+    /^UML class: нераспознанная строка classDiagram «(.+)»$/,
+    'UML class: unrecognized classDiagram line "$1"',
+  ],
+  [
     /^Доменный профиль «(\w+)» требует валидации организации: проверки не являются сертификацией$/,
     'Domain profile "$1" requires organization validation: these checks are not certification',
   ],
@@ -386,6 +400,8 @@ const RULE_TITLE_EN: Record<string, string> = {
     'Scenario aspects missing: boundaries, authorization, concurrency, pre/postconditions',
   'SA-STR-052':
     'UML sequence diagram: dangling participant, duplicate participant, or unclosed block',
+  'SA-STR-053':
+    'UML class diagram: dangling class in a relationship, duplicate member, or unclosed class block',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
