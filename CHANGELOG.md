@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-28 (106): пост-релизная проверка README по факту публикации 0.0.4-alpha
+
+- **verify-published-readme**: гейт переориентирован на появление версии в packument реестра, пустой top-level `readme` — теперь предупреждение: 2026-12-28 packument отдаёт пустой readme и для latest `sa-kit@0.0.3`, чья страница npm README показывала (P1-44 закрыт визуально), т.е. поле ненадёжно. Для prerelease версия публикуется с dist-tag `alpha` и `latest` не двигает, поэтому прежняя проверка `latest === version` для 0.0.4-alpha гарантированно падала и блокировала шаги после публикации.
+- **Релиз 0.0.4-alpha**: публикация в npm успешна (`+ sa-kit@0.0.4-alpha`, dist-tag `alpha`, `latest` остался `0.0.3`; staged publishing задержал появление версии в реестре на несколько минут). GitHub Release создан вручную по завершающему шагу workflow (notes — секция `[0.0.4-alpha]` этого файла, релиз помечен prerelease): автоматический шаг пропущен из-за падения прежней проверки, а повторный dispatch блокирует verify-guard «версия уже опубликована». Тег `v0.0.4-alpha` не двигался — provenance публикации соответствует коммиту `c74966d`. Шаги VSIX/Open VSX пропущены штатно: секреты `VSCE_PAT`/`OVSX_TOKEN` в репозитории отсутствуют (`gh secret list` пуст).
+
+Проверено: `node scripts/verify-published-readme.mjs` — `0.0.4-alpha` OK (published=true, dist-tags latest=0.0.3/alpha=0.0.4-alpha), `0.0.3` OK с WARN о пустом readme, `9.9.9` FAIL на коротком окне; `npm view sa-kit@0.0.4-alpha` (version/dist-tags/bin на месте); установка из реестра во временный prefix — bin `--version` = `0.0.4-alpha` (shim и прямой node); `npx -y sa-kit@0.0.4-alpha --version` из нейтрального каталога = `0.0.4-alpha` (из корня репозитория npm exec падает на локальном разрешении bin — tarball при этом корректен, см. установку в чистый prefix).
+
 ### Проход 2026-12-28 (105): фикс публикации prerelease в release workflow
 
 - **Release workflow**: шаг «Publish with provenance» передаёт `--tag <prerelease-id>` (для `0.0.4-alpha` — `alpha`): npm отклоняет публикацию prerelease-версии без `--tag` («You must specify a tag using --tag when publishing a prerelease version») — первый запуск релиза 0.0.4-alpha прошёл verify-джоб, но publish упал на этом шаге (до реестра публикация не дошла, GitHub Release не создан). Для стабильных версий поведение прежнее (`latest` не двигается для prerelease). Тег `v0.0.4-alpha` переставлен на коммит с исправлением.
