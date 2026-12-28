@@ -301,6 +301,12 @@
 
 Проверено: unit-тест (schemaVersion, предложения, дедуп с frontmatter), temp-CLI: US-001 реализует FR-01 → предложение `implements`, файлы не изменены.
 
+### Проход 2026-12-28 (40): F-36.3 интервьюер аналитика (MCP prompt)
+
+- **F-36.3 (частично)**: `buildInterviewQuestions` + MCP prompt `analyst-interview` — детерминированные вопросы по диагностикам документа, фиксация ответов только после подтверждения человеком; unit/integration тесты (детерминизм, исключение info).
+
+Проверено: typecheck/lint/build, unit/integration suite, физические скрипты PASS; SDK-проба живого MCP: `listPrompts` содержит `analyst-interview`, промпт выдаёт нумерованные вопросы по SA-STR-007/009/006 без записи файлов.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)

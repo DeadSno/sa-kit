@@ -1,5 +1,6 @@
 import {
   buildDraftPrompt,
+  buildInterviewQuestions,
   draftTcFromAc,
   parseDocument,
   validateDraftProposal,
@@ -46,6 +47,40 @@ describe('F-36: draft guardrails', () => {
     ]);
     expect(Object.keys(proposals[0] ?? {})).toEqual(['text', 'evidenceQuote']);
     expect(dropped).toHaveLength(2);
+  });
+
+  it('F-36.3: buildInterviewQuestions детерминированно строит вопросы по диагностикам', () => {
+    const diags = [
+      {
+        ruleId: 'SA-STR-021',
+        message: 'AC без измеримого критерия',
+        severity: 'warn',
+        range: { start: { line: 14 } },
+      },
+      {
+        ruleId: 'SA-STR-021',
+        message: 'AC без измеримого критерия',
+        severity: 'warn',
+        range: { start: { line: 14 } },
+      },
+      { ruleId: 'SA-STR-006', message: 'туман', severity: 'warn', range: { start: { line: 9 } } },
+      { ruleId: 'SA-STR-009', message: 'info', severity: 'info', range: { start: { line: 1 } } },
+    ] as Parameters<typeof buildInterviewQuestions>[0];
+    const questions = buildInterviewQuestions(diags);
+    expect(questions).toEqual([
+      {
+        ruleId: 'SA-STR-021',
+        line: 14,
+        question: 'Какая метрика и граница делают критерий измеримым (число с единицей)?',
+      },
+      {
+        ruleId: 'SA-STR-006',
+        line: 9,
+        question: 'Какое измеримое значение заменить у расплывчатой формулировки?',
+      },
+    ]);
+    // Повторный вызов даёт тот же результат (детерминизм).
+    expect(buildInterviewQuestions(diags)).toEqual(questions);
   });
 
   it('draftTcFromAc: Gherkin-черновики из AC с цитатами источника', () => {

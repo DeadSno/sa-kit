@@ -8,6 +8,7 @@ import {
   baseId,
   buildAcMatrix,
   buildDraftPrompt,
+  buildInterviewQuestions,
   buildRequirementGraph,
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
@@ -889,6 +890,36 @@ export async function callTool(
     default:
       throw new Error(`Неизвестный инструмент: ${name}`);
   }
+}
+
+/**
+ * F-36.3: «интервьюер аналитика» — детерминированные вопросы по диагностикам документа;
+ * ответы фиксируются только после подтверждения человеком (промпт ничего не пишет).
+ */
+export function getInterviewMessages(args: Record<string, unknown>, root: string) {
+  const doc = resolveDoc(root, args);
+  const structural = lintAgainstWorkspace(root, doc);
+  const fileReport = structural.files.find(
+    (f) => f.path === normalizeWorkspacePath(doc.path) || f.path === doc.path,
+  );
+  const questions = buildInterviewQuestions(fileReport?.diagnostics ?? []);
+  const lines = questions.map((q, i) => `${i + 1}. [${q.ruleId}, строка ${q.line}] ${q.question}`);
+  const text = [
+    'Ты — интервьюер аналитика требований. Задай перечисленные вопросы владельцу требования, не выдумывай факты.',
+    'Ответы и решения фиксируются только после явного подтверждения человеком; сам ты файлы не меняешь и статусы не ставишь.',
+    '',
+    ...(lines.length > 0
+      ? lines
+      : ['Вопросов нет: структурных пробелов в документе не обнаружено.']),
+  ].join('\n');
+  return {
+    messages: [
+      {
+        role: 'user' as const,
+        content: { type: 'text' as const, text },
+      },
+    ],
+  };
 }
 
 export function getPromptMessages(args: Record<string, unknown>, root: string) {

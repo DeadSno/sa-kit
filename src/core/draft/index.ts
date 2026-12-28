@@ -141,6 +141,47 @@ export function validateDraftProposal(
   return { proposals, dropped };
 }
 
+/** F-36.3: шаблоны вопросов интервьюера аналитика по диагностикам документа. */
+const INTERVIEW_QUESTIONS: Record<string, string> = {
+  'SA-STR-005': 'Кто пользователь, что он хочет и какую измеримую ценность получает?',
+  'SA-STR-006': 'Какое измеримое значение заменить у расплывчатой формулировки?',
+  'SA-STR-007': 'Как проверить требование — какие критерии приёмки?',
+  'SA-STR-008': 'Можно ли перечислить проверяемые пункты AC списком?',
+  'SA-STR-009': 'Что происходит при ошибке, недопустимом вводе или сбое?',
+  'SA-STR-021': 'Какая метрика и граница делают критерий измеримым (число с единицей)?',
+  'SA-STR-024': 'Какой тест подтверждает покрытие требования?',
+  'SA-STR-029': 'Какой термин из глоссария использовать вместо синонима?',
+  'SA-STR-034': 'Какая метрика и порог определяют этот NFR?',
+  'SA-STR-036': 'Какой тест покрывает пункт AC?',
+};
+
+/**
+ * F-36.3: детерминированные вопросы интервьюера аналитика по диагностикам документа.
+ * Ответы не фиксируются автоматически — возвращаются только вопросы (human approval в канале).
+ */
+export function buildInterviewQuestions(
+  diagnostics: {
+    ruleId: string;
+    message: string;
+    severity: string;
+    range: { start: { line: number } };
+  }[],
+): { ruleId: string; line: number; question: string }[] {
+  const out: { ruleId: string; line: number; question: string }[] = [];
+  const seen = new Set<string>();
+  for (const d of diagnostics) {
+    if (d.severity === 'info') continue;
+    const template = INTERVIEW_QUESTIONS[d.ruleId];
+    if (!template) continue;
+    const key = `${d.ruleId}:${d.range.start.line}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ruleId: d.ruleId, line: d.range.start.line, question: template });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 /**
  * Детерминированный черновик Gherkin-TC из пунктов AC документа (без LLM):
  * каждый пункт становится сценарием с цитатой-строкой AC как evidenceQuote.

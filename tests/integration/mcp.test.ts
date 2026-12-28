@@ -186,6 +186,17 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     });
     const firstMessage = prompt.messages[0] as { content: { text?: string } };
     expect(firstMessage.content.text).toContain('SA-SEM-003');
+
+    // F-36.3: интервьюер аналитика — детерминированные вопросы по диагностикам.
+    const interview = await client.getPrompt({
+      name: 'analyst-interview',
+      arguments: { content: BAD_DOC },
+    });
+    const interviewText =
+      (interview.messages[0] as { content: { text?: string } }).content.text ?? '';
+    expect(interviewText).toContain('интервьюер');
+    expect(interviewText).toMatch(/1\. \[SA-STR-/);
+    expect(interviewText).toContain('после явного подтверждения человеком');
   });
 
   it('P0-1: sa_lint_structural строит индекс по воркспейсу (нет ложного SA-STR-010, дубликат → SA-STR-003)', async () => {

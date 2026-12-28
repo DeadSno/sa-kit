@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { CORE_VERSION } from '../core/index.js';
-import { callTool, getPromptMessages, readResourceContent } from './tools.js';
+import { callTool, getInterviewMessages, getPromptMessages, readResourceContent } from './tools.js';
 
 export interface McpDeps {
   rootDir?: string;
@@ -295,6 +295,19 @@ export function createServer(deps: McpDeps = {}): McpServer {
       }),
     },
     async (args) => getPromptMessages(args as unknown as Record<string, unknown>, root),
+  );
+
+  server.registerPrompt(
+    'analyst-interview',
+    {
+      description:
+        'Вопросы интервьюера аналитика по диагностикам документа (F-36.3); ответы — только после подтверждения человеком',
+      argsSchema: z.object({
+        path: z.string().optional().describe('Путь к .md в воркспейсе'),
+        content: z.string().optional().describe('Текст документа'),
+      }),
+    },
+    async (args) => getInterviewMessages(args as unknown as Record<string, unknown>, root),
   );
 
   const registerStatic = (name: string, uri: string, mimeType: string, title: string): void => {
