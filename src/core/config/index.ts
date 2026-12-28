@@ -15,7 +15,15 @@ export const CustomRuleSchema = z.strictObject({
   id: z.string().regex(/^SA-CUS-\d{3}$/, 'ID кастомного правила: SA-CUS-NNN'),
   title: z.string().min(1),
   kind: z
-    .enum(['pattern', 'required-heading', 'required-field', 'required-section', 'section-order'])
+    .enum([
+      'pattern',
+      'required-heading',
+      'required-field',
+      'required-section',
+      'section-order',
+      // F-31.2: согласованность валют и лимитов в одном требовании.
+      'money-consistency',
+    ])
     .default('pattern'),
   pattern: z.string().default(''),
   /** F-31.5: имя frontmatter-поля для kind=required-field. */
@@ -788,6 +796,22 @@ export const DOMAIN_PROFILES: Record<
         message: 'Нет раздела об аудите/журнале операций (требование F-31.2)',
         severity: 'warn',
       },
+      {
+        id: 'SA-CUS-912',
+        title: 'Согласованность валют и лимитов (банк)',
+        kind: 'money-consistency',
+        pattern: '',
+        message: 'Несогласованные валюты в документе: {currencies} — уточните валюту сумм',
+        severity: 'warn',
+      },
+      {
+        id: 'SA-CUS-913',
+        title: 'Идемпотентность, 2FA и SCA для платёжных операций (банк)',
+        kind: 'required-section',
+        pattern: 'идемпотент|2fa|двухфактор|sca|сильная аутентификац',
+        message: 'Нет мер идемпотентности, 2FA/SCA (раздел «Идемпотентность и 2FA/SCA»)',
+        severity: 'warn',
+      },
     ],
     failUnder: 80,
   },
@@ -841,6 +865,15 @@ export const DOMAIN_PROFILES: Record<
         message: 'Нет раздела SLA/доступности (требование F-31.3)',
         severity: 'warn',
       },
+      {
+        id: 'SA-CUS-932',
+        title: 'Трафик, протоколы, интерфейсы и время (телеком)',
+        kind: 'required-section',
+        pattern: 'трафик|протокол|интерфейс|время задерж|latency|throughput|protocol',
+        message:
+          'Нет раздела трафика/протоколов/интерфейсов с временными характеристиками (F-31.3)',
+        severity: 'warn',
+      },
     ],
   },
   aspice: {
@@ -858,6 +891,14 @@ export const DOMAIN_PROFILES: Record<
         message: 'Нет ASIL/SIL (поле asil) для требования безопасности',
         severity: 'error',
         types: ['prd', 'nfr'],
+      },
+      {
+        id: 'SA-CUS-942',
+        title: 'Интерфейсы и временные ограничения (ASPICE)',
+        kind: 'required-section',
+        pattern: 'интерфейс|врем[яен]|тайминг| timing|interface|postmarket|постмаркет',
+        message: 'Нет раздела интерфейсов/времени/постмаркета (требование F-31.3)',
+        severity: 'warn',
       },
       {
         id: 'SA-CUS-941',

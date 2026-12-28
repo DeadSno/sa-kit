@@ -1636,6 +1636,86 @@ try {
     `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
   );
 
+  // F-31.3: SA-CUS-932/942 трафик/протоколы и интерфейсы/время (telecom/aspice)
+  const dom313Proj = join(tmp, 'domain-313-proj');
+  mkdirSync(join(dom313Proj, 'tel'), { recursive: true });
+  mkdirSync(join(dom313Proj, 'aspice'), { recursive: true });
+  writeFileSync(
+    join(dom313Proj, 'tel.json'),
+    JSON.stringify({ include: ['tel/**/*.md'], domain: 'telecom' }),
+    'utf8',
+  );
+  writeFileSync(
+    join(dom313Proj, 'aspice.json'),
+    JSON.stringify({ include: ['aspice/**/*.md'], domain: 'aspice' }),
+    'utf8',
+  );
+  const dom313Doc = (fm, section) =>
+    `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n${fm}---\n\n# T\n\nСистема должна отвечать за 2 секунды.\n\n${section}## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(dom313Proj, 'tel', 'a.md'),
+    dom313Doc('sla: 99,9%\n', '## SLA/доступность\n\n99,9% времени.\n\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(dom313Proj, 'aspice', 'a.md'),
+    dom313Doc('asil: D\n', '## Безопасность и риски\n\nРиски оценены.\n\n'),
+    'utf8',
+  );
+  const tel313 = await runCli(['lint', '--config', 'tel.json', '--format', 'json'], dom313Proj);
+  const asp313 = await runCli(['lint', '--config', 'aspice.json', '--format', 'json'], dom313Proj);
+  let tel313Json = null;
+  let asp313Json = null;
+  try {
+    tel313Json = JSON.parse(tel313.stdout);
+    asp313Json = JSON.parse(asp313.stdout);
+  } catch {
+    // ignore
+  }
+  check(
+    'F-31.3: SA-CUS-932/942 требуют разделы трафика и интерфейсов/времени',
+    tel313.status === 0 &&
+      asp313.status === 0 &&
+      tel313Json?.files?.[0]?.diagnostics.some((d) => d.ruleId === 'SA-CUS-932') === true &&
+      asp313Json?.files?.[0]?.diagnostics.some((d) => d.ruleId === 'SA-CUS-942') === true,
+    `tel=${tel313Json?.files?.[0]?.diagnostics.map((d) => d.ruleId).join(',')} aspice=${asp313Json?.files?.[0]?.diagnostics.map((d) => d.ruleId).join(',')}`,
+  );
+
+  // F-31.2: SA-CUS-912 money-consistency в банковском профиле
+  const moneyProj = join(tmp, 'money-proj');
+  mkdirSync(join(moneyProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(moneyProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }),
+    'utf8',
+  );
+  writeFileSync(
+    join(moneyProj, 'spec', 'a.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Перевод\nstatus: draft\nregulatoryBasis: 152-ФЗ\n---\n\n# Перевод\n\n## Формулировка\n\nКомиссия составляет 100 ₽. Лимит на перевод равен 1000 ₽. Операция до 50 USD.\n\n## Аудит операций\n\nЖурнал хранится 30 дней.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const moneyRun = await runCli(['lint', '--format', 'json'], moneyProj);
+  let moneyReport = null;
+  try {
+    moneyReport = JSON.parse(moneyRun.stdout);
+  } catch {
+    moneyReport = null;
+  }
+  const moneyDiags = (moneyReport?.files?.[0]?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-CUS-912',
+  );
+  const money913 = (moneyReport?.files?.[0]?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-CUS-913',
+  );
+  check(
+    'F-31.2: SA-CUS-912/913 ловят смешанные валюты и отсутствие 2FA/SCA в банковском профиле',
+    moneyRun.status === 0 &&
+      moneyDiags.some((d) => d.message.includes('rub, usd')) &&
+      money913.some((d) => d.message.includes('2FA/SCA')) &&
+      moneyReport?.notice?.includes('валидации организации') === true,
+    `status=${moneyRun.status} 912=${moneyDiags.length} 913=${money913.length}`,
+  );
+
   // F-34.3: сверка сущностей диаграммы с dataModel.entities (SA-STR-048)
   const modelProj = join(tmp, 'model-diag-proj');
   mkdirSync(join(modelProj, 'spec'), { recursive: true });

@@ -79,6 +79,18 @@ ${section}
 
 Содержимое раздела.
 
+## Идемпотентность и 2FA/SCA
+
+Повтор запроса с тем же ключом не создаёт платёж; требуется сильная аутентификация.
+
+## Трафик, протоколы и интерфейсы
+
+Протокол HTTP/2, задержка не более 200 мс.
+
+## Интерфейсы и время
+
+Интерфейс обмена данными с временем ответа не более 200 мс; постмаркет-мониторинг.
+
 ## Критерии приёмки
 
 - AC1: Отвечает за 2 секунды.
@@ -87,6 +99,98 @@ ${section}
 
 Ошибка ввода.
 `;
+
+describe('F-31.3: трафик/протоколы и интерфейсы/время', () => {
+  it('telecom SA-CUS-932 и aspice SA-CUS-942 требуют разделы и проходят при их наличии', () => {
+    for (const [domain, ruleId, heading] of [
+      ['telecom', 'SA-CUS-932', '## Трафик, протоколы и интерфейсы'],
+      ['aspice', 'SA-CUS-942', '## Интерфейсы и время'],
+    ] as const) {
+      const cfg = applyDomainProfile(structuredClone(DEFAULT_CONFIG), domain);
+      const fm = domain === 'telecom' ? 'sla: 99,9%' : 'asil: D';
+      const base = `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n${fm}\n---\n\n# T\n\nСистема должна отвечать за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+      const without =
+        runStructural([{ path: 'a.md', source: base }], cfg).files[0]?.diagnostics ?? [];
+      expect(
+        without.some((d) => d.ruleId === ruleId),
+        domain,
+      ).toBe(true);
+      const withSection =
+        runStructural(
+          [
+            {
+              path: 'a.md',
+              source: base.replace(
+                '## Критерии приёмки',
+                `${heading}\n\nПротокол HTTP/2, задержка не более 200 мс.\n\n## Критерии приёмки`,
+              ),
+            },
+          ],
+          cfg,
+        ).files[0]?.diagnostics ?? [];
+      expect(
+        withSection.some((d) => d.ruleId === ruleId),
+        domain,
+      ).toBe(false);
+    }
+  });
+});
+
+describe('F-31.2: идемпотентность/2FA/SCA в банковском профиле', () => {
+  const cfg = applyDomainProfile(structuredClone(DEFAULT_CONFIG), 'bank');
+  const run913 = (body: string) => {
+    const withoutSection = goldenDoc('regulatoryBasis', '## Аудит операций').replace(
+      /## Идемпотентность и 2FA\/SCA[\s\S]*?(?=## Критерии приёмки)/i,
+      '',
+    );
+    const source = withoutSection.replace('Содержимое раздела.', `Содержимое раздела.\n\n${body}`);
+    return (runStructural([{ path: 'a.md', source }], cfg).files[0]?.diagnostics ?? []).filter(
+      (d) => d.ruleId === 'SA-CUS-913',
+    );
+  };
+  it('без раздела про идемпотентность/2FA/SCA — warn; с разделом — чисто', () => {
+    expect(run913('Журнал хранится 30 дней.')).toHaveLength(1);
+    expect(
+      run913(
+        '## Идемпотентность и 2FA/SCA\n\nПовтор запроса с тем же ключом не создаёт платёж; требуется SCA.',
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe('F-31.2: согласованность валют и лимитов (money-consistency)', () => {
+  const cfg = applyDomainProfile(structuredClone(DEFAULT_CONFIG), 'bank');
+  const run912 = (body: string) =>
+    (
+      runStructural(
+        [
+          {
+            path: 'a.md',
+            source: goldenDoc('regulatoryBasis', `## Аудит операций\n\n${body}`).replace(
+              '## Идемпотентность и 2FA/SCA\n\nПовтор запроса с тем же ключом не создаёт платёж; требуется сильная аутентификация.\n\n',
+              '',
+            ),
+          },
+        ],
+        cfg,
+      ).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-CUS-912');
+
+  it('разные валюты и разные значения одного лимита — warn', () => {
+    const mixed = run912(
+      'Комиссия составляет 100 ₽. Лимит на перевод равен 1000 руб. Операция до 50 USD.',
+    );
+    expect(mixed.some((d) => d.message.includes('Несогласованные валюты'))).toBe(true);
+    const conflict = run912('Лимит на перевод равен 1000 ₽. Лимит на перевод не более 2000 ₽.');
+    expect(conflict.some((d) => d.message.includes('Противоречие лимита'))).toBe(true);
+  });
+
+  it('одна валюта и согласованные суммы — чисто', () => {
+    expect(
+      run912('Комиссия составляет 100 ₽. Лимит на перевод равен 1000 ₽. Лимит на снятие 5000 ₽.'),
+    ).toHaveLength(0);
+  });
+});
 
 describe('F-31.4: маркировка «требует валидации организации» в отчёте', () => {
   it('notice появляется при активном домене и отсутствует в обычном конфиге', () => {

@@ -430,7 +430,8 @@
               "required-heading",
               "required-field",
               "required-section",
-              "section-order"
+              "section-order",
+              "money-consistency"
             ]
           },
           "pattern": {

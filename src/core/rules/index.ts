@@ -4111,6 +4111,58 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           ),
         ];
   }
+  // F-31.2: согласованность валют/лимитов одного параметра в документе:
+  // не более одной валюты на денежную сумму, не более одного значения у поименованного лимита.
+  if (rule.kind === 'money-consistency') {
+    const out: Diagnostic[] = [];
+    const moneyRe =
+      /(?<![A-Za-zА-Яа-яЁё0-9])(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+)(?:[.,](\d+))?\s*(₽|руб(?:лей|ля|ль)?|RUB|\$|USD|€|EUR)/giu;
+    const seenCurrencies = new Set<string>();
+    for (const segment of doc.segments) {
+      const text = protectEarsDots(segment.text);
+      for (const m of text.matchAll(moneyRe)) {
+        const cur = (m[3] ?? '')
+          .toLowerCase()
+          .replace(/^[₽$€]/, (c) => ({ '₽': 'rub', $: 'usd', '€': 'eur' })[c] ?? c);
+        const canonical = /^руб/.test(cur) ? 'rub' : cur;
+        seenCurrencies.add(canonical);
+      }
+    }
+    if (seenCurrencies.size > 1) {
+      out.push(
+        diag(
+          rule.id,
+          rule.message.replaceAll('{currencies}', [...seenCurrencies].sort().join(', ')),
+          topRange(),
+          rule.severity,
+        ),
+      );
+    }
+    const limitRe =
+      /лимит\w*\s+(?:на\s+)?([а-яёa-z_ ]{3,40}?)\s*(?:составляет|равен|равно|не\s+более|не\s+превышает|=|:)\s*(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+(?:[.,]\d+)?)/giu;
+    const byLimit = new Map<string, { value: string; line: number }>();
+    for (const segment of doc.segments) {
+      const text = protectEarsDots(segment.text);
+      for (const m of text.matchAll(limitRe)) {
+        const key = (m[1] ?? '').trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ');
+        const value = (m[2] ?? '').replaceAll(/[ \u00A0\u202F]/g, '');
+        const prev = byLimit.get(key);
+        if (prev && prev.value !== value) {
+          out.push(
+            diag(
+              rule.id,
+              `Противоречие лимита «${key}»: ${prev.value} и ${value} в одном документе`,
+              locateInSegment(segment, m.index ?? 0, m[0].length),
+              rule.severity,
+            ),
+          );
+        } else if (!prev) {
+          byLimit.set(key, { value, line: segment.range.start.line });
+        }
+      }
+    }
+    return out;
+  }
   // F-31.5: порядок обязательных разделов — regex-ы через `>` (или `|`), в этом порядке.
   if (rule.kind === 'section-order') {
     const parts = rule.pattern

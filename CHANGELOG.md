@@ -521,6 +521,13 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (84): цикл подзадач F-31.2 (валюты/лимиты, 2FA/SCA), F-31.3 (трафик/интерфейсы)
+
+- **F-31.2 (частично)**: новый kind декларативного правила `money-consistency` (одна валюта на суммы документа, согласованность значений поименованного лимита), правило банковского профиля SA-CUS-912 и SA-CUS-913 (идемпотентность и 2FA/SCA), JSON-схема конфига перегенерирована.
+- **F-31.3 (частично)**: SA-CUS-932 (telecom: трафик/протоколы/интерфейсы/время), SA-CUS-942 (aspice: интерфейсы/время/постмаркет); golden-документы доменных профилей обновлены; docs/PACKS.
+
+Проверено: unit-тесты (`money-consistency` смешанные валюты/противоречие лимита/чистый вариант, SA-CUS-913 on/off, SA-CUS-932/942 on/off, все 7 доменных golden/анти-примеров); физический CLI-прогон на временных фикстурах (`domain: bank` → SA-CUS-912+913, `telecom` → SA-CUS-932, `aspice` → SA-CUS-942), сценарии в `cli-physical-test.mjs`; typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (83): цикл подзадач F-35.1 (conflict policy), F-37.1 (NFR completeness), F-34.3 (model ↔ diagram)
 
 - **F-35.1 (частично)**: разрешение конфликтов статусов и владелец истины в `sa_sync_jira` для всех трекеров — `conflictPolicy: report|skip|source-wins`, `sourceOfTruth: tracker|local`; при расхождении статуса документа с локальным по заголовку возвращается `conflicts[]` (trackerStatus/localStatus/resolution), `skip` исключает конфликтные документы из pull, `local` подставляет локальный статус.
