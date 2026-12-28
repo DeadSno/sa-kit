@@ -18,9 +18,7 @@
 
 ## Деталь: Архитектура и рефакторинг
 
-### Задача P2-70 (остаток): Крупные модули rules/index.ts и cli/index.ts
-Закрыто кодом: P2-70.1 — единый `docsOfInputs`/`expandCollection` в parser, используется validator/workspace/incremental/cli/mcp/navigation (fixer оставлен с прямым `splitCollection` — только проверка наличия секций); P2-70.2 — единый `AC_HEADING_RE` (расширенный вариант SA-STR-007) в rules/validator/generate/fixer.
-- Подзадача P2-70.3 (частично закрыто): из `rules/index.ts` вынесены вспомогательные модули в `src/core/rules/helpers.ts` (~474 строки: EARS/нормативные секции, реестры и статусы жизненного цикла, термины/онтология, измеримость AC, dedup/индекс, regex-кэш) с реэкспортом `dedupWordsOf`/`indexDocCount`/`isMeasurableAcItem`; `rules/index.ts` сокращён до реестра RULES и рантайма; из `cli/index.ts` вынесены общий слой вывода `src/cli/io.ts` (`CliIo`/`createCliIo`/`parseFailUnder`), сбор входов `src/cli/collect.ts` (`createDocCollector`) и **все команды** в `src/cli/commands/{lint,trace,migrate,dashboard,draft,exchange,graph,interview,init,doctor,rules}.ts`, так что `cli/index.ts` стал реестром (~50 строк). Остаток: разбиение массива `RULES` в `src/core/rules/index.ts` по семействам.
+
 
 ## Деталь: GitHub Action, CI и Release
 

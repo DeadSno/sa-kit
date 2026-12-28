@@ -5,10 +5,25 @@ import {
   createBaseline,
   DEFAULT_CONFIG,
   listRuleDefinitions,
+  RULES,
   runStructural,
   scoreFor,
   validateFindings,
 } from '../../src/core/index.js';
+
+describe('P2-71: целостность реестра RULES', () => {
+  it('все 54 правила уникальны, определены и имеют корректный defaultSeverity', () => {
+    expect(RULES).toHaveLength(54);
+    const ids = RULES.map((r) => r.id);
+    expect(new Set(ids).size).toBe(54);
+    expect(ids[0]).toBe('SA-STR-001');
+    expect(ids[ids.length - 1]).toBe('SA-STR-054');
+    for (const r of RULES) {
+      expect(typeof r.check, r.id).toBe('function');
+      expect(['error', 'warn', 'info'], r.id).toContain(r.defaultSeverity);
+    }
+  });
+});
 
 const fixture = (rel: string): string =>
   readFileSync(join(process.cwd(), 'spec', 'examples', rel), 'utf8');

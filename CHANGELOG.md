@@ -592,6 +592,18 @@
 
 Проверено: unit-тесты (доменный notice on/off, `shouldRetryTracker` + loopback-стаб 429→200 и неповтор POST, SA-STR-049 валидная/битая DFD); физический CLI-прогон на временных фикстурах для каждой подзадачи (доменный warning в stderr и `notice` в JSON; MCP-процесс с GitLab-стабом hits=2 после 429; `SA-STR-049` GHOST/isolated на CLI), сценарии внесены в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-049, 477 кейсов, TP=312); typecheck/lint/build, все тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (98): P2-71 защита реестра `RULES`; P2-71 закрыта
+
+- **P2-71 (закрыто)**: `pickRule(id)` вместо `BY_ID.get(id) as RuleDef` при сборке `RULES` по семействам — явное исключение с именем отсутствующего ID, проверка уникальности ID между семействами и полноты (`used.size === ALL_FAMILY_RULES.length`, иначе исключение со списком неподключённых правил); unit-тест целостности всех 54 правил в `tests/unit/rules.test.ts`.
+
+Проверено: `typecheck`/`lint`/build PASS, 451 тест PASS; физический прогон `rules --format json` на собранном dist (60 определений: 54 SA-STR + 6 SA-SEM), `corpus-eval` 100%/100% (TP=317), полный `scripts/cli-physical-test.mjs` PASS. P2-71 удалена из ROADMAP.
+
+### Проход 2026-12-28 (97): P2-70.3 разбиение `RULES` по семействам; P2-70 закрыта
+
+- **P2-70.3 (остаток закрыт)**: `RuleContext`/`RuleDef` и diag-cap (`diag`, `diagCap`, `countCapped`, `finishDiagCap`, `registerRuleRegistry`) вынесены в `src/core/rules/context.ts`; 54 определения `SA-STR-001…054` разбиты по семействам `src/core/rules/families/{basic,clarity,structure,advanced}.ts` (16/17/14/7); `src/core/rules/index.ts` (было 4012 строк) сведён к 305 строкам — собирает `RULES` в **исходном порядке** через `BY_ID`, регистрирует реестр severity и держит рантайм кастомных правил. Реэкспорты `RuleContext`/`RuleDef`/`dedupWordsOf`/`indexDocCount`/`isMeasurableAcItem` сохранены.
+
+Проверено: `typecheck`/`lint`/build PASS, 450 тестов PASS; порядок `listRuleDefinitions()` побайтово совпадает с исходным (54 ID, включая перестановки 026/027 перед 024/025 и 048 перед 045–047); `corpus-eval` 100%/100% (TP=317), полный `scripts/cli-physical-test.mjs` PASS, `rules --format text` на собранном dist PASS. P2-70 удалена из ROADMAP.
+
 ### Проход 2026-12-28 (96): P2-70.3 `cli/index.ts` сведён к реестру команд
 
 - **P2-70.3 (инкремент, вынос CLI завершён)**: команды `trace`, `lint` и все их хелперы (бюджет семантики, `mapWithConcurrency`, `resolveSemanticProvider`, `parseFormat`, `parsePositiveInt`) вынесены в `src/cli/commands/trace.ts` и `src/cli/commands/lint.ts`; `parseFailUnder` перенесён в `src/cli/io.ts`. `src/cli/index.ts` (было 2516 строк) сведён к определению локали, IO/коллектора и регистрации 11 модулей команд (~50 строк). Поведение всех опций, EN-каталог и локаль из `--config` сохранены.
