@@ -226,6 +226,138 @@ function registryDueIssue(dueText: string, status: string): string | undefined {
   return undefined;
 }
 
+/**
+ * F-34.1: словарь жизненного цикла записей реестра и допустимые переходы между
+ * каноническими статусами. Синонимы — RU/EN с вариантами окончаний; статусы
+ * жизненного цикла документа (draft/in-review/...) признаются общими, чтобы
+ * реестровый документ со своим статусным полем требования не флагался лишним.
+ */
+const REGISTRY_LIFECYCLES: Record<string, Record<string, string[]>> = {
+  question: {
+    open: ['открыт', 'открыта', 'открыто', 'открытые', 'новый', 'новая', 'new', 'open', 'draft'],
+    answered: ['отвечен', 'ответ дан', 'answered', 'responded'],
+    deferred: ['отложен', 'отложена', 'отложено', 'deferred', 'postponed'],
+    closed: ['закрыт', 'закрыта', 'закрыто', 'closed', 'resolved', 'решён', 'решен', 'done'],
+  },
+  risk: {
+    open: ['открыт', 'открыта', 'открыто', 'выявлен', 'выявлена', 'новый', 'new', 'open', 'draft'],
+    mitigating: ['обрабатывается', 'в работе', 'mitigating', 'in progress', 'in-progress'],
+    accepted: ['принят', 'принята', 'принято', 'accepted'],
+    occurred: ['реализовался', 'материализовался', 'occurred', 'materialized'],
+    closed: ['закрыт', 'закрыта', 'закрыто', 'closed', 'resolved', 'решён', 'решен', 'done'],
+  },
+  assumption: {
+    open: ['открыт', 'открыта', 'открыто', 'новый', 'new', 'open', 'draft'],
+    'under-review': ['на проверке', 'проверяется', 'in review', 'in-review', 'under review'],
+    accepted: ['принят', 'принята', 'принято', 'accepted', 'approved', 'подтверждено'],
+    rejected: ['отклонён', 'отклонена', 'отклонено', 'rejected', 'invalid', 'неверно'],
+  },
+  adr: {
+    proposed: ['предложено', 'предложен', 'proposed', 'draft', 'черновик'],
+    accepted: ['принято', 'принят', 'принята', 'accepted', 'approved'],
+    rejected: ['отклонено', 'отклонён', 'rejected'],
+    deprecated: ['устарело', 'deprecated', 'obsolete'],
+    superseded: ['заменено', 'superseded', 'replaced'],
+  },
+  stakeholder: {
+    identified: ['выявлен', 'выявлена', 'identified', 'active', 'активен', 'draft'],
+    engaged: ['вовлечён', 'вовлечена', 'engaged', 'involved', 'в работе'],
+    blocked: ['заблокирован', 'blocked', 'ожидает'],
+    satisfied: ['удовлетворён', 'удовлетворена', 'satisfied'],
+  },
+  constraint: {
+    proposed: ['предложено', 'proposed', 'draft', 'новый'],
+    active: ['действует', 'активно', 'active', 'открыто'],
+    waived: ['исключение', 'waived', 'exception'],
+    lifted: ['снято', 'lifted', 'removed', 'closed', 'закрыто'],
+    rejected: ['отклонено', 'rejected'],
+  },
+};
+
+/** F-34.1: допустимые переходы канонических статусов (previousStatus → status). */
+const REGISTRY_TRANSITIONS: Record<string, Record<string, string[]>> = {
+  question: {
+    open: ['answered', 'deferred', 'closed'],
+    answered: ['closed', 'open', 'deferred'],
+    deferred: ['open', 'closed'],
+    closed: ['open'],
+  },
+  risk: {
+    open: ['mitigating', 'accepted', 'occurred', 'closed'],
+    mitigating: ['accepted', 'occurred', 'closed', 'open'],
+    occurred: ['closed', 'open'],
+    accepted: ['closed', 'open'],
+    closed: ['open'],
+  },
+  assumption: {
+    open: ['under-review', 'accepted', 'rejected'],
+    'under-review': ['accepted', 'rejected', 'open'],
+    accepted: ['under-review', 'open'],
+    rejected: ['open'],
+  },
+  adr: {
+    proposed: ['accepted', 'rejected'],
+    accepted: ['deprecated', 'superseded'],
+    rejected: ['proposed'],
+    deprecated: ['proposed'],
+    superseded: [],
+  },
+  stakeholder: {
+    identified: ['engaged', 'blocked'],
+    engaged: ['satisfied', 'blocked', 'identified'],
+    blocked: ['engaged', 'identified'],
+    satisfied: ['engaged'],
+  },
+  constraint: {
+    proposed: ['active', 'rejected'],
+    active: ['lifted', 'waived', 'proposed'],
+    waived: ['active'],
+    lifted: ['proposed'],
+    rejected: ['proposed'],
+  },
+};
+
+function canonicalRegistryStatus(kind: string, raw: string): string | undefined {
+  const vocab = REGISTRY_LIFECYCLES[kind];
+  if (!vocab) return undefined;
+  const key = raw
+    .trim()
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (!key) return undefined;
+  for (const [canonical, synonyms] of Object.entries(vocab)) {
+    if (canonical.replaceAll('-', ' ') === key || synonyms.includes(key)) return canonical;
+  }
+  return undefined;
+}
+
+/** F-34.1: неизвестный статус записи или недопустимый переход из previousStatus. */
+function registryStatusIssue(
+  kind: string,
+  statusRaw: string,
+  previousRaw?: string,
+): string | undefined {
+  if (!REGISTRY_LIFECYCLES[kind] || !statusRaw.trim()) return undefined;
+  const current = canonicalRegistryStatus(kind, statusRaw);
+  const allowed = Object.keys(REGISTRY_LIFECYCLES[kind] ?? []).join('/');
+  if (!current) {
+    return `неизвестный статус «${statusRaw.trim()}» (допустимые: ${allowed})`;
+  }
+  if (previousRaw?.trim()) {
+    const previous = canonicalRegistryStatus(kind, previousRaw);
+    if (previous && previous !== current) {
+      const targets = REGISTRY_TRANSITIONS[kind]?.[previous] ?? [];
+      if (!targets.includes(current)) {
+        return `недопустимый переход статуса ${previous} → ${current} (поле previousStatus)`;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** F-34.1: в строке/тексте записи есть ссылка на требование или URL. */
 function hasRegistryLink(text: string): boolean {
   return (
@@ -1822,7 +1954,8 @@ export const RULES: RuleDef[] = [
   {
     // F-34.1: реестровые документы (frontmatter `registry: assumption|risk|question|adr|stakeholder|constraint`):
     // владелец обязателен для вопроса/риска/допущения, просроченный due при незакрытом статусе —
-    // warn, ADR без связей с требованиями — warn. Конвенция полей — docs/INTEGRATION.md.
+    // warn, ADR без связей с требованиями — warn; статус записи должен быть из словаря жизненного
+    // цикла вида реестра, переход из previousStatus — допустимым. Конвенция полей — docs/INTEGRATION.md.
     id: 'SA-STR-035',
     title: 'Реестр: нет владельца / просрочено / ADR без связей с требованиями',
     defaultSeverity: 'warn',
@@ -1848,6 +1981,12 @@ export const RULES: RuleDef[] = [
           const issue = registryDueIssue(due.trim(), String(fm.status ?? ''));
           if (issue) push(`Реестр (${kind}): ${issue}`, topRange());
         }
+        const statusIssue = registryStatusIssue(
+          kind,
+          String(fm.status ?? ''),
+          typeof fm.previousStatus === 'string' ? fm.previousStatus : undefined,
+        );
+        if (statusIssue) push(`Реестр (${kind}): ${statusIssue}`, topRange());
         if (kind === 'adr') {
           const hasRelations =
             Array.isArray(fm.relations) && (fm.relations as unknown[]).length > 0;
@@ -1911,6 +2050,11 @@ export const RULES: RuleDef[] = [
                 }
               }
             }
+            if (statusIdx >= 0) {
+              const statusIssue = registryStatusIssue(kind, row.cells[statusIdx] ?? '');
+              if (statusIssue)
+                push(`Реестр (${kind}, строка ${row.line}): ${statusIssue}`, lineRange(row.line));
+            }
             if (kind === 'adr') {
               const rowText =
                 (linkIdx >= 0 ? `${row.cells[linkIdx] ?? ''} ` : '') + row.cells.join(' ');
@@ -1964,6 +2108,9 @@ export const RULES: RuleDef[] = [
             const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
             if (issue) push(`Реестр (${kind}, строка ${lineNo}): ${issue}`, lineRange(lineNo));
           }
+          const bulletStatusIssue = registryStatusIssue(kind, fields.get('status') ?? '');
+          if (bulletStatusIssue)
+            push(`Реестр (${kind}, строка ${lineNo}): ${bulletStatusIssue}`, lineRange(lineNo));
           if (kind === 'adr' && !hasRegistryLink(bullet)) {
             push(
               `Реестр (adr, строка ${lineNo}): запись без связи с требованиями`,
@@ -2003,6 +2150,12 @@ export const RULES: RuleDef[] = [
             const issue = registryDueIssue(dueVal, fields.get('status') ?? '');
             if (issue) push(`Реестр (${kind}, строка ${sub.line}): ${issue}`, lineRange(sub.line));
           }
+          const sectionStatusIssue = registryStatusIssue(kind, fields.get('status') ?? '');
+          if (sectionStatusIssue)
+            push(
+              `Реестр (${kind}, строка ${sub.line}): ${sectionStatusIssue}`,
+              lineRange(sub.line),
+            );
           if (kind === 'adr' && !hasRegistryLink(`${sub.text}\n${bodyLines.join('\n')}`)) {
             push(
               `Реестр (adr, строка ${sub.line}): запись без связи с требованиями`,
@@ -2097,13 +2250,17 @@ export const RULES: RuleDef[] = [
           push('Диаграмма Mermaid: первая строка не задаёт тип диаграммы', startLine);
         }
         const joined = blockLines.join('\n');
+        // F-34.3: в erDiagram фигурные скобки в кардинальности (`o{`, `|{`) — не блоки сущностей.
+        const isEr = /^erDiagram\b/.test((firstMeaningful ?? '').trim());
+        const braceText = isEr ? joined.replace(/[|o]\{/g, '').replace(/\}[|o]/g, '') : joined;
         for (const [open, close] of [
           ['[', ']'],
           ['{', '}'],
           ['(', ')'],
         ] as const) {
-          const opens = joined.split(open).length - 1;
-          const closes = joined.split(close).length - 1;
+          const textForPair = open === '{' ? braceText : joined;
+          const opens = textForPair.split(open).length - 1;
+          const closes = textForPair.split(close).length - 1;
           if (opens !== closes) {
             push(
               `Диаграмма Mermaid: небаланс «${open}…${close}» (${opens} открывающих, ${closes} закрывающих)`,
@@ -2600,6 +2757,8 @@ export const RULES: RuleDef[] = [
       interface NumHit {
         dim: string;
         value: number;
+        /** Верхняя граница для диапазона/допуска (`от 2 до 5 с`, `2±0.5 с`), иначе равно value. */
+        high: number;
         raw: string;
         offset: number;
         length: number;
@@ -2626,23 +2785,54 @@ export const RULES: RuleDef[] = [
               const neg = NEG_RE.test(rawSentence);
               const pos = neg || POS_RE.test(rawSentence);
               if (pos) {
+                const numVal = (intPartRaw: string, fracPartRaw?: string): number =>
+                  Number(
+                    `${intPartRaw.replace(/[ \u00A0\u202F]/g, '')}${fracPartRaw ? `.${fracPartRaw}` : ''}`,
+                  );
+                // F-33.2: диапазоны «от 2 до 5 с», «2–5 с» и допуски «2 ± 0,5 с» / «±10%».
+                const RANGE_SRC =
+                  '(?<![A-Za-zА-Яа-яЁё0-9])(?:от\\s+)?(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(?:до|[-–—]|±)\\s*(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(%|процент(?:а|ов)?|percent(?:s)?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|hours?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps)(?![A-Za-zА-Яа-яЁё0-9])';
+                const rangeRe = new RegExp(RANGE_SRC, 'giu');
                 const re = new RegExp(NUM_SRC, 'giu');
                 const hits: NumHit[] = [];
                 const parts: string[] = [];
                 let last = 0;
-                let m = re.exec(rawSentence);
+                let m = rangeRe.exec(rawSentence);
+                while (m !== null) {
+                  const info = unitInfo(m[5] ?? '');
+                  const lo = numVal(m[1] ?? '', m[2]);
+                  const hi = numVal(m[3] ?? '', m[4]);
+                  if (info && Number.isFinite(lo) && Number.isFinite(hi)) {
+                    const isTolerance = m[0].includes('±');
+                    const low = isTolerance ? lo - hi : Math.min(lo, hi);
+                    const high = isTolerance ? lo + hi : Math.max(lo, hi);
+                    const raw = m[0].replaceAll(EARS_DOT, '.');
+                    parts.push(rawSentence.slice(last, m.index), '<n>');
+                    last = m.index + m[0].length;
+                    hits.push({
+                      dim: info.dim,
+                      value: low * info.factor,
+                      high: high * info.factor,
+                      raw,
+                      offset: s.index + m.index,
+                      length: m[0].length,
+                    });
+                  }
+                  m = rangeRe.exec(rawSentence);
+                }
+                m = re.exec(rawSentence);
                 while (m !== null) {
                   const info = unitInfo(m[3] ?? '');
                   if (info) {
-                    const intPart = (m[1] ?? '').replace(/[ \u00A0\u202F]/g, '');
-                    const fracPart = m[2] ? `.${m[2]}` : '';
-                    const value = Number(`${intPart}${fracPart}`);
-                    if (Number.isFinite(value)) {
+                    const value = numVal(m[1] ?? '', m[2]);
+                    if (Number.isFinite(value) && m.index >= last) {
                       parts.push(rawSentence.slice(last, m.index), '<n>');
                       last = m.index + m[0].length;
+                      const val = value * info.factor;
                       hits.push({
                         dim: info.dim,
-                        value: value * info.factor,
+                        value: val,
+                        high: val,
                         raw: m[0].replaceAll(EARS_DOT, '.'),
                         offset: s.index + m.index,
                         length: m[0].length,
@@ -2652,6 +2842,7 @@ export const RULES: RuleDef[] = [
                   m = re.exec(rawSentence);
                 }
                 if (hits.length > 0) {
+                  hits.sort((a, b) => a.offset - b.offset);
                   parts.push(rawSentence.slice(last));
                   const keyBase = parts
                     .join('')
@@ -2681,14 +2872,110 @@ export const RULES: RuleDef[] = [
         }
         return items;
       };
+      // F-33.2: статусные противоречия — один и тот же предикат с противоположной
+      // полярностью статуса в разных документах (доступен/недоступен, включён/выключен…).
+      const STATUS_LEXICON: [RegExp, string, boolean][] = [
+        [/^(?:доступн|available)\p{L}*$/iu, 'available', true],
+        [/^(?:недоступн|unavailable)\p{L}*$/iu, 'available', false],
+        [/^(?:включ[её]н|enabled)\p{L}*$/iu, 'enabled', true],
+        [/^(?:отключ[её]н|выключ[её]н|disabled)\p{L}*$/iu, 'enabled', false],
+        [/^(?:активн|active)\p{L}*$/iu, 'active', true],
+        [/^(?:неактивн|inactive)\p{L}*$/iu, 'active', false],
+        [/^(?:открыт|open)\p{L}*$/iu, 'open', true],
+        [/^(?:закрыт|closed)\p{L}*$/iu, 'open', false],
+        [/^(?:разреш[её]н|allowed)\p{L}*$/iu, 'allowed', true],
+        [/^(?:запрещ[её]н|forbidden|prohibited)\p{L}*$/iu, 'allowed', false],
+        [/^(?:обязательн|required)\p{L}*$/iu, 'required', true],
+        [/^(?:необязательн|опциональн|optional)\p{L}*$/iu, 'required', false],
+      ];
+      const statusWord = (s: string): { group: string; positive: boolean } | undefined => {
+        for (const [re, group, positive] of STATUS_LEXICON) {
+          if (re.test(s)) return { group, positive };
+        }
+        return undefined;
+      };
+      interface StatusSentence {
+        key: string;
+        group: string;
+        positive: boolean;
+        display: string;
+        word: string;
+        line: number;
+        range: SourceRange;
+      }
+      const extractStatus = (d: ParsedDocument): StatusSentence[] => {
+        const items: StatusSentence[] = [];
+        for (const segment of d.segments) {
+          const section = sectionHeadingAt(d, segment.range.start.line);
+          if (section && !isNormativeSection(section.text)) continue;
+          const text = protectEarsDots(segment.text);
+          const sentenceRe = /[^.!?…\n]+/g;
+          let s = sentenceRe.exec(text);
+          while (s !== null) {
+            const rawSentence = s[0];
+            const neg = NEG_RE.test(rawSentence);
+            if (neg || POS_RE.test(rawSentence)) {
+              const wordMatch = /(?<![\p{L}\p{N}-])([\p{L}\p{N}-]+)(?![\p{L}\p{N}-])/gu;
+              let wm = wordMatch.exec(rawSentence);
+              while (wm !== null) {
+                const found = statusWord(wm[1] ?? '');
+                if (found) {
+                  const keyBase =
+                    `${rawSentence.slice(0, wm.index)}<status>${rawSentence.slice((wm.index ?? 0) + (wm[0]?.length ?? 0))}`
+                      .replaceAll(EARS_DOT, '.')
+                      .toLowerCase()
+                      .replaceAll('ё', 'е')
+                      .replace(/[.,;:!?…()"«»]+/g, ' ')
+                      .replace(/\s+/g, ' ')
+                      .trim();
+                  const letters = keyBase.replace(/<status>/g, '').replace(/[^a-zа-яе0-9]/g, '');
+                  if (letters.length >= 12) {
+                    const range = locateInSegment(
+                      segment,
+                      s.index + (wm.index ?? 0),
+                      wm[0]?.length ?? 0,
+                    );
+                    items.push({
+                      key: keyBase,
+                      group: found.group,
+                      positive: found.positive !== neg,
+                      display: keyBase,
+                      word: wm[1] ?? '',
+                      line: range.start.line,
+                      range,
+                    });
+                  }
+                }
+                wm = wordMatch.exec(rawSentence);
+              }
+            }
+            s = sentenceRe.exec(text);
+          }
+        }
+        return items;
+      };
       const own = extract(doc);
-      if (own.length === 0) return [];
+      const ownStatus = extractStatus(doc);
+      if (own.length === 0 && ownStatus.length === 0) return [];
       const seen = new Set<ParsedDocument>([doc]);
       for (const docs of index.values()) {
         for (const other of docs) {
           if (seen.has(other)) continue;
           seen.add(other);
           const otherItems = extract(other);
+          const otherStatus = extractStatus(other);
+          for (const o of ownStatus) {
+            for (const t of otherStatus) {
+              if (o.key !== t.key || o.group !== t.group || o.positive === t.positive) continue;
+              countCapped(cap, out, () =>
+                diag(
+                  'SA-STR-043',
+                  `Противоречие статуса с документом ${other.path}:${t.line}: «${o.display.slice(0, 70)}» — ${o.word} vs ${t.word}`,
+                  o.range,
+                ),
+              );
+            }
+          }
           for (const o of own) {
             for (const t of otherItems) {
               if (o.key !== t.key || o.hits.length !== t.hits.length) continue;
@@ -2700,8 +2987,16 @@ export const RULES: RuleDef[] = [
                   mismatch = true;
                   break;
                 }
-                const tol = 1e-9 * Math.max(1, Math.abs(a.value), Math.abs(b.value));
-                if (Math.abs(a.value - b.value) > tol) {
+                const tol =
+                  1e-9 *
+                  Math.max(
+                    1,
+                    Math.abs(a.value),
+                    Math.abs(b.value),
+                    Math.abs(a.high),
+                    Math.abs(b.high),
+                  );
+                if (Math.abs(a.value - b.value) > tol || Math.abs(a.high - b.high) > tol) {
                   mismatch = true;
                   break;
                 }
@@ -2759,6 +3054,135 @@ export const RULES: RuleDef[] = [
           ),
         );
       }
+      return out;
+    },
+  },
+  {
+    // F-34.3: модель данных/ER — блоки Mermaid `erDiagram` (объявление сущностей,
+    // висячие концы связей, дубли сущностей/атрибутов, связь без подписи) и
+    // frontmatter-инварианты (`invariants` / `dataModel.invariants`).
+    id: 'SA-STR-048',
+    title: 'Модель данных ER: висячая связь, дубль сущности или пустой инвариант',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-048', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      const dm = doc.frontmatter?.dataModel;
+      const dmEntities =
+        dm &&
+        typeof dm === 'object' &&
+        !Array.isArray(dm) &&
+        Array.isArray((dm as Record<string, unknown>).entities)
+          ? ((dm as Record<string, unknown>).entities as unknown[])
+          : [];
+      for (let i = 0; i < lines.length; i++) {
+        const open = /^\s*```(?:mermaid)?\s*$/i.exec(lines[i] ?? '');
+        if (!open) continue;
+        const header = (lines[i + 1] ?? '').trim();
+        if (!/^erDiagram\b/i.test(header)) continue;
+        let end = i + 2;
+        while (end < lines.length && !/^\s*```\s*$/.test(lines[end] ?? '')) end++;
+        const body = lines.slice(i + 2, end);
+        const declared = new Map<string, number>();
+        for (const e of dmEntities) {
+          if (typeof e === 'string' && e.trim()) declared.set(e.trim(), 1);
+        }
+        const blockDeclared = new Set<string>();
+        const attributes = new Map<string, Map<string, number>>();
+        let openEntity: string | undefined;
+        const rels: { left: string; right: string; line: number; label: string }[] = [];
+        for (let j = 0; j < body.length; j++) {
+          const lineNo = i + 3 + j;
+          const text = (body[j] ?? '').trim();
+          if (!text || text.startsWith('%%')) continue;
+          const entityBlock = /^([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s*\{$/.exec(text);
+          if (entityBlock?.[1]) {
+            const name = entityBlock[1];
+            if (blockDeclared.has(name)) {
+              push(`ER: дублируется объявление сущности ${name}`, lineNo);
+            } else {
+              blockDeclared.add(name);
+              declared.set(name, lineNo);
+            }
+            openEntity = name;
+            attributes.set(name, new Map());
+            continue;
+          }
+          if (text === '}') {
+            openEntity = undefined;
+            continue;
+          }
+          if (openEntity) {
+            const attrs = attributes.get(openEntity);
+            const attrMatch =
+              /^([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s+([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)(?:\s+(?:PK|FK|UK)(?:\s*[,A-Za-zА-Яа-яЁё_]+)*)?$/.exec(
+                text,
+              );
+            if (attrs && attrMatch?.[2]) {
+              const attr = attrMatch[2];
+              if (attrs.has(attr)) {
+                push(`ER: дублируется атрибут ${openEntity}.${attr}`, lineNo);
+              } else attrs.set(attr, lineNo);
+              continue;
+            }
+          }
+          const relMatch =
+            /^([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s*[|}o]{1,2}[-]{2}[|{o]{1,2}\s*([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s*:\s*(.+?)\s*$/.exec(
+              text,
+            );
+          if (relMatch) {
+            rels.push({
+              left: relMatch[1] ?? '',
+              right: relMatch[2] ?? '',
+              line: lineNo,
+              label: (relMatch[3] ?? '').trim(),
+            });
+          } else {
+            push(`ER: нераспознанная строка диаграммы «${text.slice(0, 60)}»`, lineNo);
+          }
+        }
+        if (declared.size === 0 && rels.length === 0) {
+          push('ER: в блоке erDiagram нет сущностей', i + 2);
+        }
+        for (const rel of rels) {
+          // Если сущности объявлены блоками или dataModel.entities, концы связей
+          // обязаны ссылаться на них; в диаграмме только со связями концы считаем
+          // неявным объявлением (не ложно флагуем корректный компактный ER).
+          if (declared.size > 0) {
+            for (const entity of [rel.left, rel.right]) {
+              if (!declared.has(entity)) {
+                push(
+                  `ER: сущность ${entity} в связи не объявлена (нет блока ${entity} { … } и записи в dataModel.entities)`,
+                  rel.line,
+                );
+              }
+            }
+          }
+          if (!rel.label) push('ER: связь без подписи', rel.line);
+        }
+        i = end;
+      }
+      // Инварианты данных из frontmatter (если объявлены).
+      const rawInvariants = doc.frontmatter?.invariants;
+      const nestedInvariants =
+        dm && typeof dm === 'object' && !Array.isArray(dm)
+          ? (dm as Record<string, unknown>).invariants
+          : undefined;
+      const sourceInv = nestedInvariants ?? rawInvariants;
+      if (sourceInv !== undefined) {
+        const list = Array.isArray(sourceInv) ? sourceInv : [sourceInv];
+        if (list.length === 0) push('Инварианты данных пусты: заполните invariants', 1);
+        for (const item of list) {
+          if (typeof item !== 'string' || !item.trim()) {
+            push('Инвариант данных пуст: укажите проверяемое условие', 1);
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-048', topRange());
       return out;
     },
   },
@@ -3012,6 +3436,48 @@ export const RULES: RuleDef[] = [
       }
       finishDiagCap(cap, out, 'SA-STR-046', topRange());
       return out;
+    },
+  },
+  {
+    // F-30.2: требование без бизнес-цели/источника (opt-in: requirements.requireBusinessGoal).
+    // Цель/источник объявляются во frontmatter (businessGoal/goal/source/origin/rationale/
+    // stakeholder/businessCase) либо в секции «Бизнес-цель/Источник/Обоснование», ссылкой
+    // на цель/заказчика (BR-/BG-/US-…) в тексте документа.
+    id: 'SA-STR-047',
+    title: 'Требование без бизнес-цели или источника',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.requirements?.requireBusinessGoal) return [];
+      const fm = doc.frontmatter ?? {};
+      const fmKeys = [
+        'businessGoal',
+        'goal',
+        'source',
+        'origin',
+        'rationale',
+        'businessCase',
+        'stakeholder',
+        'бизнесЦель',
+        'источник',
+      ];
+      const hasFmGoal = fmKeys.some((k) => {
+        const v = fm[k];
+        return (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0);
+      });
+      if (hasFmGoal) return [];
+      const goalHeadingRe =
+        /^(?:бизнес[-\s]?цель|цель|источник|обоснование|заинтересованн\w*|business\s+goal|goal|source|rationale|stakeholder)/i;
+      if (doc.headings.some((h) => goalHeadingRe.test(h.text.trim()))) return [];
+      const goalTokenRe =
+        /\b(?:BR|BG|GOAL|US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b|бизнес[-\s]?цел|источник:|обоснование:|заказчик:|business\s+goal:|source:/i;
+      if (doc.segments.some((s) => goalTokenRe.test(s.text))) return [];
+      return [
+        diag(
+          'SA-STR-047',
+          'Требование без бизнес-цели/источника: укажите businessGoal или source во frontmatter либо секцию «Бизнес-цель»',
+          topRange(),
+        ),
+      ];
     },
   },
 ];

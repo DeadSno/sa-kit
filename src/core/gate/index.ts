@@ -20,6 +20,10 @@ export interface GatePolicy {
   maxMetrics?: Partial<Record<(typeof GATE_MAX_METRICS)[number], number>>;
   maxNewDiagnostics?: number;
   maxOverdueRegistries?: number;
+  /** F-32.2: допустимая просадка score относительно последнего прогона в --history. */
+  maxScoreDrop?: number;
+  /** F-32.2: допустимая просадка score относительно лучшего прогона в --history. */
+  maxScoreDropFromBest?: number;
 }
 
 const TOP_LEVEL_KEYS = new Set([
@@ -30,6 +34,8 @@ const TOP_LEVEL_KEYS = new Set([
   'maxMetrics',
   'maxNewDiagnostics',
   'maxOverdueRegistries',
+  'maxScoreDrop',
+  'maxScoreDropFromBest',
 ]);
 
 function requireScore(name: string, value: unknown): number {
@@ -77,6 +83,11 @@ export function validateGatePolicy(raw: unknown): GatePolicy {
   }
   if (rec.maxOverdueRegistries !== undefined) {
     out.maxOverdueRegistries = requireCount('maxOverdueRegistries', rec.maxOverdueRegistries);
+  }
+  if (rec.maxScoreDrop !== undefined)
+    out.maxScoreDrop = requireScore('maxScoreDrop', rec.maxScoreDrop);
+  if (rec.maxScoreDropFromBest !== undefined) {
+    out.maxScoreDropFromBest = requireScore('maxScoreDropFromBest', rec.maxScoreDropFromBest);
   }
   if (rec.minMetrics !== undefined) {
     if (!rec.minMetrics || typeof rec.minMetrics !== 'object' || Array.isArray(rec.minMetrics)) {
@@ -128,6 +139,8 @@ export interface GateEvaluation {
 export interface GateEvaluationOptions {
   baselineDiff?: BaselineDiffSummary;
   overdueRegistries?: number;
+  /** F-32.2: история `lint --history` (JSONL → parseHistory().entries). */
+  history?: { score: number }[];
 }
 
 /** F-37.2: вычисление декларативной политики гейта по отчёту lint. */
@@ -233,6 +246,35 @@ export function evaluateGatePolicy(
       ok,
       `maxOverdueRegistries: просроченных записей ${actual} ${ok ? '<=' : '>'} ${policy.maxOverdueRegistries}`,
     );
+  }
+  const addScoreDrop = (
+    field: 'maxScoreDrop' | 'maxScoreDropFromBest',
+    threshold: number,
+    reference: number | undefined,
+  ): void => {
+    if (reference === undefined) {
+      throw new Error(`gate policy: ${field} требует историю (--history <path>)`);
+    }
+    const actual = Math.max(0, Math.round((reference - summary.score) * 100) / 100);
+    const ok = actual <= threshold;
+    add(
+      field,
+      actual,
+      threshold,
+      ok,
+      `${field}: просадка score ${actual} ${ok ? '<=' : '>'} ${threshold} (в истории: ${reference})`,
+    );
+  };
+  if (policy.maxScoreDrop !== undefined) {
+    const last = opts.history?.[opts.history.length - 1]?.score;
+    addScoreDrop('maxScoreDrop', policy.maxScoreDrop, last);
+  }
+  if (policy.maxScoreDropFromBest !== undefined) {
+    const best =
+      opts.history && opts.history.length > 0
+        ? Math.max(...opts.history.map((h) => h.score))
+        : undefined;
+    addScoreDrop('maxScoreDropFromBest', policy.maxScoreDropFromBest, best);
   }
   const violations = checks.filter((c) => !c.passed);
   return { passed: violations.length === 0, checks, violations };

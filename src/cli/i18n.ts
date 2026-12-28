@@ -159,6 +159,18 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['Трассировка записана:', 'Traceability written to:'],
   ['Обратная связь покрытия: подтверждено требований', 'Coverage feedback: confirmed requirements'],
+  [
+    'JSON-политика гейта (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries, maxScoreDrop, maxScoreDropFromBest)',
+    'Gate policy JSON (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries, maxScoreDrop, maxScoreDropFromBest)',
+  ],
+  [
+    'JSONL-история lint --history для maxScoreDrop / maxScoreDropFromBest (F-32.2)',
+    'JSONL history from lint --history for maxScoreDrop / maxScoreDropFromBest (F-32.2)',
+  ],
+  [
+    'gate: политика maxScoreDrop/maxScoreDropFromBest требует --history <path>',
+    'gate policy maxScoreDrop/maxScoreDropFromBest requires --history <path>',
+  ],
   ['Итого: подтверждено=', 'Totals: confirmed='],
   ['статус-изменился=', 'status-changed='],
   ['нет-связи=', 'missing='],
@@ -306,6 +318,11 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'Environment check: Node, config, packs, files, MCP handshake',
   ],
   ['Список правил', 'List of rules'],
+  [
+    'показать происхождение валидации по корпусу (по умолчанию spec/corpus/labeled.jsonl; P2-36.3)',
+    'show validation provenance from the corpus (default spec/corpus/labeled.jsonl; P2-36.3)',
+  ],
+  ['Корпус provenance не найден:', 'Provenance corpus not found:'],
   // Ошибки и сообщения CLI
   ['--fail-under должен быть целым числом 0..100', '--fail-under must be an integer 0..100'],
   ['должен быть целым числом >= 1', 'must be an integer >= 1'],

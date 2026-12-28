@@ -242,6 +242,36 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^BPMN: элемент (.+) недостижим от startEvent$/,
     'BPMN: element $1 is unreachable from startEvent',
   ],
+  [
+    /^Требование без бизнес-цели\/источника: укажите businessGoal или source во frontmatter либо секцию «Бизнес-цель»$/,
+    'Requirement without a business goal/source: add businessGoal or source in frontmatter or a "Business goal" section',
+  ],
+  [
+    /^Реестр \((\w+)\): неизвестный статус «(.+)» \(допустимые: (.+)\)$/,
+    'Registry ($1): unknown status "$2" (allowed: $3)',
+  ],
+  [
+    /^Реестр \((\w+)\): недопустимый переход статуса (\S+) → (\S+) \(поле previousStatus\)$/,
+    'Registry ($1): invalid status transition $2 → $3 (previousStatus field)',
+  ],
+  [
+    /^Противоречие статуса с документом (\S+):(\d+): «(.+)» — (\S+) vs (\S+)$/,
+    'Status contradiction with $1:$2: "$3" — $4 vs $5',
+  ],
+  [/^ER: дублируется объявление сущности (\S+)$/, 'ER: duplicate entity declaration $1'],
+  [/^ER: дублируется атрибут (\S+)\.(\S+)$/, 'ER: duplicate attribute $1.$2'],
+  [
+    /^ER: сущность (\S+) в связи не объявлена \(нет блока \1 \{ … \} и записи в dataModel\.entities\)$/,
+    'ER: entity $1 in a relationship is not declared (no "$1 { … }" block or dataModel.entities entry)',
+  ],
+  [/^ER: связь без подписи$/, 'ER: relationship without a label'],
+  [/^ER: в блоке erDiagram нет сущностей$/, 'ER: no entities in the erDiagram block'],
+  [/^ER: нераспознанная строка диаграммы «(.+)»$/, 'ER: unrecognized diagram line "$1"'],
+  [/^Инварианты данных пусты: заполните invariants$/, 'Data invariants are empty: fill invariants'],
+  [
+    /^Инвариант данных пуст: укажите проверяемое условие$/,
+    'Data invariant is empty: state a checkable condition',
+  ],
   // P2-40: notice уровня прогона тоже переводится при locale=en.
   [
     /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
@@ -304,6 +334,9 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-045': 'State diagram: unreachable or dead-end state',
   'SA-STR-046':
     'BPMN diagram: missing process/startEvent/endEvent, duplicate IDs or dangling sequenceFlow',
+  'SA-STR-047': 'Requirement without a business goal or source',
+  'SA-STR-048':
+    'ER data model: undeclared entity in a relationship, duplicate entity/attribute, or empty invariant',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

@@ -115,7 +115,7 @@ CLI-режим (F-36.3): `sa-kit interview [paths...] --format text|json [--fail
 ## Политики гейтов (F-37.2)
 
 Декларативный CI-гейт по JSON-отчёту: `sa-kit gate --report report.json --policy gate.json
-[--baseline b.json] [--config sa-kit.config.json] [--format text|json]` (exit 0 — пройден,
+[--baseline b.json] [--history history.jsonl] [--config sa-kit.config.json] [--format text|json]` (exit 0 — пройден,
 1 — нарушение). Политика — JSON-объект, неизвестные поля отклоняются с указанием пути:
 
 ```json
@@ -126,14 +126,18 @@ CLI-режим (F-36.3): `sa-kit interview [paths...] --format text|json [--fail
   "minMetrics": { "testability": 70, "traceability": 50 },
   "maxMetrics": { "ambiguityRate": 10, "duplicateRate": 5 },
   "maxNewDiagnostics": 0,
-  "maxOverdueRegistries": 0
+  "maxOverdueRegistries": 0,
+  "maxScoreDrop": 5,
+  "maxScoreDropFromBest": 15
 }
 ```
 
 `minMetrics` принимает `completeness|clarity|testability|traceability|consistency`,
 `maxMetrics` — `ambiguityRate|duplicateRate`; отсутствующая метрика (null) считается
 нарушением. `maxNewDiagnostics` требует `--baseline`, `maxOverdueRegistries` считает
-просроченные записи реестров (`registry`, due) из воркспейса (`--config`/include).
+просроченные записи реестров (`registry`, due) из воркспейса (`--config`/include),
+`maxScoreDrop`/`maxScoreDropFromBest` (F-32.2) требуют `--history` (JSONL `lint --history`)
+и ограничивают просадку score текущего отчёта относительно последнего/лучшего прогона.
 Ядро: `validateGatePolicy`, `evaluateGatePolicy`.
 
 ## GitHub Action
@@ -271,6 +275,12 @@ EARS (Easy Approach to Requirements Syntax) включается явно: `{ "e
 SA-STR-035 предупреждает: нет `owner` у вопроса/риска/допущения; `due` просрочен при
 незакрытом статусе (resolved/closed/accepted/rejected/done/принят/отклонён/закрыт/решён —
 терминальные); ADR без единой ссылки на требования и без frontmatter `relations`.
+Статус записи должен быть из словаря жизненного цикла вида реестра (RU/EN синонимы:
+вопрос — open/answered/deferred/closed, риск — open/mitigating/accepted/occurred/closed,
+допущение — open/under-review/accepted/rejected, ADR — proposed/accepted/rejected/deprecated/superseded,
+стейкхолдер — identified/engaged/blocked/satisfied, ограничение — proposed/active/waived/lifted/rejected);
+неизвестный статус — warn. Опциональное поле `previousStatus` (frontmatter) задаёт предыдущий статус:
+недопустимый переход (например, ADR rejected → accepted вместо нового ADR) — warn.
 
 Реестры также поддерживаются **секциями** в обычном документе:
 - таблица под заголовком «Реестр рисков / Реестр допущений / Открытые вопросы / Реестр ADR /
@@ -284,6 +294,18 @@ SA-STR-035 предупреждает: нет `owner` у вопроса/риск
 
 Обычные документы без `registry` и без таких секций правило не затрагивает. Ссылка на
 требование — известный ID (`US/UC/FR/NFR/TC-…`) или markdown/URL-ссылка.
+
+Статусы записей проверяются по словарю жизненного цикла вида реестра (RU/EN синонимы);
+неизвестный статус — warn. Поле `previousStatus` (во frontmatter) задаёт предыдущий статус —
+недопустимый переход (например, `rejected → accepted` у ADR) также даёт warn.
+
+## Бизнес-цель или источник требования (SA-STR-047, F-30.2)
+
+При `requirements.requireBusinessGoal: true` (по умолчанию выключено) SA-STR-047 предупреждает,
+если у требования нет бизнес-цели или источника. Признаки наличия: frontmatter-поля
+`businessGoal`/`goal`/`source`/`origin`/`rationale`/`businessCase`/`stakeholder`,
+секция «Бизнес-цель / Источник / Обоснование / Business goal / Source», ссылка на цель
+(`BR-001`, `BG-001`) или явная пометка `Источник:` / `Обоснование:` / `Заказчик:` в тексте.
 
 ## Термины глоссария как документы (SA-STR-038)
 
@@ -339,7 +361,7 @@ SA-STR-044 требует все четыре поля (`metric`, `measurement`,
 NFR-документы без схемы и с неполной схемой. Ядро: `parseNfrSpec`, `buildNfrGapReport`,
 `formatNfrReport`.
 
-## Числовые противоречия между документами (SA-STR-043)
+## Противоречия между документами (SA-STR-043)
 
 Нормативные предложения (`должен`/`обязан`/`shall`/`must`) с одинаковой формулировкой, но
 разными числовыми значениями параметра в разных документах воркспейса дают warn SA-STR-043
@@ -347,7 +369,19 @@ NFR-документы без схемы и с неполной схемой. Я
 Единицы нормализуются: время (`мс`/`с`/`мин`/`ч`/дни), объём (`байты`/`КБ`/`МБ`/`ГБ`/`ТБ`),
 проценты (`%`/`процент`), валюты (`₽`/`руб`/`RUB`, `$`/`USD`, `€`/`EUR`), интенсивность
 (`запросов в секунду`/`rps`/`qps`/`tps`), поэтому `2 секунды` и `2000 мс` не конфликтуют.
+Диапазоны (`от 2 до 5 с`, `2–5 с`) и допуски (`10 ± 1 МБ`) сверяются по обеим границам.
+Также проверяются кросс-документные статусные противоречия одного предиката
+(доступен/недоступен, включён/выключен, активен/неактивен, открыт/закрыт,
+разрешён/запрещён, обязателен/необязателен и EN-пары) с учётом отрицания модальности.
 Полярность (`должен`/`не должен`) различается — такие пары проверяет SA-STR-039.
+
+## Модель данных ER и инварианты (SA-STR-048)
+
+Для блоков ```erDiagram (или ```mermaid с `erDiagram`) проверяются: объявление сущностей
+блоками `Имя { … }` и/или frontmatter `dataModel.entities`, висячие концы связей при
+объявленных сущностях, дубли сущностей и атрибутов, связи без подписи. Инварианты данных
+задаются frontmatter-полем `invariants` или `dataModel.invariants` (массив строк); пустой
+список или пустая строка дают warn.
 
 ## Диаграммы состояний Mermaid (SA-STR-045)
 

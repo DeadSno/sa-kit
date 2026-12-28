@@ -415,6 +415,12 @@ export const SaKitConfigSchema = z.strictObject({
       requireDefinitions: z.boolean().default(false),
     })
     .default(() => ({ terms: [], requireDefinitions: false })),
+  // F-30.2: требовать бизнес-цель/источник у требований (SA-STR-047, opt-in).
+  requirements: z
+    .strictObject({
+      requireBusinessGoal: z.boolean().default(false),
+    })
+    .default(() => ({ requireBusinessGoal: false })),
   ids: z
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),

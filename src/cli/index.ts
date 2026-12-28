@@ -28,6 +28,7 @@ import {
   buildNfrGapReport,
   buildRegistryOwners,
   buildRequirementGraph,
+  buildRuleProvenance,
   buildWorkspaceIndex,
   CORE_VERSION,
   collectDeclaredIds,
@@ -51,6 +52,7 @@ import {
   formatNfrReport,
   formatReport,
   formatReqif,
+  formatRuleProvenance,
   formatTraceCsv,
   formatTraceHtml,
   formatTraceXlsx,
@@ -1520,10 +1522,14 @@ program
   .option('--report <path>', 'JSON-отчёт lint --format json')
   .option(
     '--policy <path>',
-    'JSON-политика гейта (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries)',
+    'JSON-политика гейта (minScore, maxErrors, maxWarnings, minMetrics, maxMetrics, maxNewDiagnostics, maxOverdueRegistries, maxScoreDrop, maxScoreDropFromBest)',
     '.sa-kit-gate.json',
   )
   .option('--baseline <path>', 'baseline для maxNewDiagnostics')
+  .option(
+    '--history <path>',
+    'JSONL-история lint --history для maxScoreDrop / maxScoreDropFromBest (F-32.2)',
+  )
   .option('--config <path>', 'путь к sa-kit.config.json (для maxOverdueRegistries)')
   .option('--format <format>', 'text|json', 'text')
   .action((opts) => {
@@ -1584,9 +1590,23 @@ program
           (r) => r.overdue,
         ).length;
       }
+      let history: ReturnType<typeof parseHistory>['entries'] | undefined;
+      if (policy.maxScoreDrop !== undefined || policy.maxScoreDropFromBest !== undefined) {
+        if (typeof opts.history !== 'string' || !opts.history) {
+          fail('gate: политика maxScoreDrop/maxScoreDropFromBest требует --history <path>');
+          return;
+        }
+        const historyPath = resolve(cwd, opts.history);
+        if (!existsSync(historyPath)) {
+          fail(`Не найдена история гейта: ${historyPath}`);
+          return;
+        }
+        history = parseHistory(readFileSync(historyPath, 'utf8')).entries;
+      }
       const evaluation = evaluateGatePolicy(report, policy, {
         ...(baselineDiff ? { baselineDiff } : {}),
         ...(overdueRegistries !== undefined ? { overdueRegistries } : {}),
+        ...(history ? { history } : {}),
       });
       if (format === 'json') {
         cliLog(JSON.stringify(evaluation, null, 2));
@@ -2296,6 +2316,10 @@ program
   .description('Список правил')
   .option('--config <path>', 'путь к sa-kit.config.json (для locale)')
   .option('--format <format>', 'text|json', 'text')
+  .option(
+    '--provenance [path]',
+    'показать происхождение валидации по корпусу (по умолчанию spec/corpus/labeled.jsonl; P2-36.3)',
+  )
   .action((opts) => {
     const locale = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig()
       .locale;
@@ -2312,6 +2336,39 @@ program
         layer: 'semantic',
       })),
     ];
+    if (opts.provenance !== undefined && opts.provenance !== false) {
+      const corpusPath = resolve(
+        process.cwd(),
+        typeof opts.provenance === 'string' && opts.provenance
+          ? opts.provenance
+          : 'spec/corpus/labeled.jsonl',
+      );
+      if (!existsSync(corpusPath)) {
+        fail(`Корпус provenance не найден: ${corpusPath}`);
+        return;
+      }
+      const provenance = buildRuleProvenance(readFileSync(corpusPath, 'utf8'));
+      if (opts.format === 'json') {
+        cliLog(
+          JSON.stringify(
+            {
+              ...provenance,
+              rules: all.map((r) => ({ ...r, provenance: provenance.byRule[r.id] ?? null })),
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        cliLog(
+          formatRuleProvenance(
+            provenance,
+            all.map((r) => r.id),
+          ),
+        );
+      }
+      return;
+    }
     if (opts.format === 'json') {
       cliLog(JSON.stringify(all, null, 2));
     } else {

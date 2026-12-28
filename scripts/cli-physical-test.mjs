@@ -1116,6 +1116,182 @@ try {
       intGoodRun.stdout.includes('вопросов нет'),
     `json=${intJsonRun.status}/${intJson.total} kinds=${[...intKinds].join(',')} fail=${intFailRun.status} good=${intGoodRun.status}`,
   );
+  // F-34.3: SA-STR-048 модель данных ER и инварианты + SA-STR-037 кардинальность
+  const erProj = join(tmp, 'er-proj');
+  mkdirSync(join(erProj, 'spec'), { recursive: true });
+  writeFileSync(join(erProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const erDoc = (body, fm = '') =>
+    `---\nid: FR-904\ntype: prd\ntitle: Модель\nstatus: draft\n${fm}---\n\n# Модель\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(erProj, 'spec', 'er-bad.md'),
+    erDoc(
+      '```mermaid\nerDiagram\n  ORDER {\n    int id PK\n  }\n  CUSTOMER ||--o{ ORDER : размещает\n  ORDER ||--o{ GHOST : без_подписи\n```',
+      'dataModel:\n  entities: [ORDER, CUSTOMER]\ninvariants:\n  - ""\n',
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    join(erProj, 'spec', 'er-good.md'),
+    erDoc(
+      '```mermaid\nerDiagram\n  ORDER {\n    int id PK\n  }\n  CUSTOMER {\n    int id PK\n  }\n  CUSTOMER ||--o{ ORDER : размещает\n```',
+      'invariants:\n  - "сумма заказа неотрицательна"\n',
+    ).replace('FR-904', 'FR-905'),
+    'utf8',
+  );
+  const erRun = await runCli(['lint', '--format', 'json'], erProj);
+  let erReport = null;
+  try {
+    erReport = JSON.parse(erRun.stdout);
+  } catch {
+    erReport = null;
+  }
+  const erDiags = (erReport?.files ?? []).flatMap((f) => f.diagnostics ?? []);
+  check(
+    'F-34.3: SA-STR-048 висячая сущность ER/пустой инвариант; SA-STR-037 не ложно флагует кардинальность',
+    erRun.status === 0 &&
+      erDiags.some((d) => d.ruleId === 'SA-STR-048' && d.message.includes('сущность GHOST')) &&
+      erDiags.some((d) => d.ruleId === 'SA-STR-048' && d.message.includes('Инвариант данных пуст')) &&
+      !erDiags.some((d) => d.ruleId === 'SA-STR-037') &&
+      !(erReport?.files ?? []).find((f) => f.path.includes('er-good'))?.diagnostics.some(
+        (d) => d.ruleId === 'SA-STR-048',
+      ),
+    `status=${erRun.status} rules=${[...new Set(erDiags.map((d) => d.ruleId))].join(',')}`,
+  );
+
+  // P2-36.3: per-rule provenance валидации (не подменять gate 100% точностью)
+  const provJson = await runCli(['rules', '--provenance', '--format', 'json'], repoRoot);
+  let provData = null;
+  try {
+    provData = JSON.parse(provJson.stdout);
+  } catch {
+    provData = null;
+  }
+  check(
+    'P2-36.3: rules --provenance отделяет synthetic/external/none и объясняет границу gate',
+    provJson.status === 0 &&
+      provData?.externalCases > 0 &&
+      provData?.syntheticCases > 0 &&
+      provData?.note.includes('не является оценкой precision/recall') &&
+      (provData?.byRule?.['SA-STR-006']?.external ?? 0) > 0,
+    `status=${provJson.status} ext=${provData?.externalCases} syn=${provData?.syntheticCases}`,
+  );
+
+  // F-33.2: SA-STR-043 противоречия диапазонов и статусов между документами
+  const c43Proj = join(tmp, 'contradictions-43');
+  mkdirSync(join(c43Proj, 'spec'), { recursive: true });
+  writeFileSync(join(c43Proj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const c43Doc = (id, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n`;
+  writeFileSync(
+    join(c43Proj, 'spec', 'a.md'),
+    c43Doc('FR-01', 'Система должна отвечать от 2 до 5 секунд. Оплата должна быть доступна за 2 секунды.'),
+    'utf8',
+  );
+  writeFileSync(
+    join(c43Proj, 'spec', 'b.md'),
+    c43Doc('FR-02', 'Система должна отвечать от 3 до 5 секунд. Оплата должна быть недоступна за 2 секунды.'),
+    'utf8',
+  );
+  const c43Run = await runCli(['lint', '--format', 'json'], c43Proj);
+  let c43Report = null;
+  try {
+    c43Report = JSON.parse(c43Run.stdout);
+  } catch {
+    c43Report = null;
+  }
+  const c43Msgs = (c43Report?.files ?? []).flatMap((f) =>
+    (f.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
+  );
+  check(
+    'F-33.2: SA-STR-043 ловит противоречия диапазонов и статусов с ссылкой на файл',
+    c43Run.status === 0 &&
+      c43Msgs.some((m) => m.includes('от 2 до 5 секунд vs от 3 до 5 секунд')) &&
+      c43Msgs.some((m) => m.includes('Противоречие статуса') && m.includes('b.md:')),
+    `status=${c43Run.status} found=${c43Msgs.length}`,
+  );
+
+  // F-32.2: gate с историей (maxScoreDrop / maxScoreDropFromBest) в едином pipeline
+  const histPath = join(gateProj, 'history.jsonl');
+  writeFileSync(
+    histPath,
+    [100, 95, 90].map((score) => JSON.stringify({ score })).join('\n') + '\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(gateProj, 'history-pass.json'),
+    JSON.stringify({ maxScoreDrop: 15, maxScoreDropFromBest: 20 }),
+    'utf8',
+  );
+  writeFileSync(
+    join(gateProj, 'history-fail.json'),
+    JSON.stringify({ maxScoreDropFromBest: 1 }),
+    'utf8',
+  );
+  const gateHistPass = await runCli(
+    ['gate', '--report', 'report.json', '--policy', 'history-pass.json', '--history', 'history.jsonl'],
+    gateProj,
+  );
+  const gateHistFail = await runCli(
+    ['gate', '--report', 'report.json', '--policy', 'history-fail.json', '--history', 'history.jsonl'],
+    gateProj,
+  );
+  const gateNoHist = await runCli(
+    ['gate', '--report', 'report.json', '--policy', 'history-fail.json'],
+    gateProj,
+  );
+  check(
+    'F-32.2: gate --history проверяет просадку score к последнему/лучшему прогону',
+    gateHistPass.status === 0 &&
+      gateHistPass.stdout.includes('Гейт пройден') &&
+      gateHistFail.status === 1 &&
+      gateHistFail.stdout.includes('maxScoreDropFromBest') &&
+      gateNoHist.status === 2 &&
+      gateNoHist.stderr.includes('требует --history'),
+    `pass=${gateHistPass.status} fail=${gateHistFail.status} nohist=${gateNoHist.status}`,
+  );
+
+  // F-34.1/F-30.2: словарь статусов реестра/переходы и opt-in SA-STR-047 бизнес-цели
+  const lcProj = join(tmp, 'lifecycle-proj');
+  mkdirSync(join(lcProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(lcProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], requirements: { requireBusinessGoal: true } }),
+    'utf8',
+  );
+  const lcDoc = (id, title, fm, body) =>
+    `---\nid: ${id}\ntype: prd\ntitle: ${title}\nstatus: draft\n${fm}---\n\n# ${title}\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(lcProj, 'spec', 'adr-bad.md'),
+    lcDoc('FR-011', 'ADR плохой', 'registry: adr\nowner: anna\npreviousStatus: rejected\n', 'Связано с FR-012.').replace('status: draft', 'status: accepted'),
+    'utf8',
+  );
+  writeFileSync(
+    join(lcProj, 'spec', 'goal-bad.md'),
+    lcDoc('FR-012', 'Без цели', '', 'Система должна хранить журнал 30 дней.'),
+    'utf8',
+  );
+  writeFileSync(
+    join(lcProj, 'spec', 'good.md'),
+    lcDoc('FR-013', 'С целью', 'businessGoal: ускорение\n', 'Система должна хранить отчёт 30 дней.'),
+    'utf8',
+  );
+  const lcLint = await runCli(['lint', '--format', 'json'], lcProj);
+  let lcReport = null;
+  try {
+    lcReport = JSON.parse(lcLint.stdout);
+  } catch {
+    lcReport = null;
+  }
+  const lcDiags = (lcReport?.files ?? []).flatMap((f) => f.diagnostics ?? []);
+  const lcGood = (lcReport?.files ?? []).find((f) => f.path.includes('good.md'));
+  check(
+    'F-34.1/F-30.2: SA-STR-035 переход статуса реестра и SA-STR-047 бизнес-цель при opt-in',
+    lcLint.status === 0 &&
+      lcDiags.some((d) => d.ruleId === 'SA-STR-035' && d.message.includes('недопустимый переход')) &&
+      lcDiags.some((d) => d.ruleId === 'SA-STR-047' && d.message.includes('без бизнес-цели')) &&
+      !(lcGood?.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-047'),
+    `status=${lcLint.status} rules=${[...new Set(lcDiags.map((d) => d.ruleId))].join(',')}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

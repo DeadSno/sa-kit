@@ -125,6 +125,22 @@
       ],
       "additionalProperties": false
     },
+    "requirements": {
+      "default": {
+        "requireBusinessGoal": false
+      },
+      "type": "object",
+      "properties": {
+        "requireBusinessGoal": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "requireBusinessGoal"
+      ],
+      "additionalProperties": false
+    },
     "ids": {
       "default": {
         "patterns": {},
@@ -485,6 +501,7 @@
     "exclude",
     "dictionaries",
     "glossary",
+    "requirements",
     "ids",
     "rules",
     "thresholds",

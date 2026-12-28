@@ -1912,6 +1912,116 @@ ${body}
   });
 });
 
+describe('F-34.3: SA-STR-048 модель данных ER и инварианты', () => {
+  const doc = (body = '', fmExtra = ''): string =>
+    `---\nid: FR-904\ntype: prd\ntitle: Модель данных\nstatus: draft\n${fmExtra}---\n\n# Модель данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run048 = (src: string) =>
+    (
+      runStructural([{ path: 'er.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-048');
+  const er = (body: string): string => `\`\`\`mermaid\nerDiagram\n${body}\n\`\`\``;
+
+  it('корректная ER-диаграмма и инварианты — чисто', () => {
+    expect(
+      run048(
+        doc(
+          er(
+            `  ORDER {\n    int id PK\n    string code\n  }\n  CUSTOMER {\n    int id PK\n  }\n  CUSTOMER ||--o{ ORDER : размещает`,
+          ),
+          'dataModel:\n  entities: [ORDER, CUSTOMER]\ninvariants:\n  - "сумма заказа неотрицательна"\n',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('висячая сущность, дубль атрибута, связь без подписи и пустой инвариант — warn', () => {
+    const dangling = run048(
+      doc(
+        er(
+          `  ORDER {\n    int id PK\n    int id\n  }\n  CUSTOMER ||--o{ ORDER : размещает\n  ORDER ||--o{ GHOST : без_подписи`,
+        ),
+        'dataModel:\n  entities: [ORDER, CUSTOMER]\n',
+      ),
+    );
+    expect(dangling.some((d) => d.message.includes('дублируется атрибут ORDER.id'))).toBe(true);
+    expect(dangling.some((d) => d.message.includes('сущность GHOST в связи не объявлена'))).toBe(
+      true,
+    );
+    expect(run048(doc(er('ORDER ||--o{ CUSTOMER : размещает')))).toHaveLength(0);
+    expect(
+      run048(doc('', 'invariants: []\n')).some((d) =>
+        d.message.includes('Инварианты данных пусты'),
+      ),
+    ).toBe(true);
+    expect(
+      run048(doc('', 'invariants:\n  - ""\n')).some((d) =>
+        d.message.includes('Инвариант данных пуст'),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('F-33.2: SA-STR-043 диапазоны, допуски и статусные противоречия', () => {
+  const doc = (id: string, body: string): string => `---
+id: ${id}
+type: prd
+title: T
+status: draft
+---
+
+# T
+
+## Формулировка
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+`;
+  const run043 = (docs: { path: string; source: string }[]) =>
+    runStructural(docs, structuredClone(DEFAULT_CONFIG)).files.map((f) => ({
+      path: f.path,
+      ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
+    }));
+
+  it('диапазоны и допуски одного параметра сверяются по обеим границам', () => {
+    const res = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна отвечать от 2 до 5 секунд.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна отвечать от 3 до 5 секунд.') },
+    ]);
+    expect(res[0]?.ids.join(' ')).toContain('от 2 до 5 секунд vs от 3 до 5 секунд');
+    expect(res[1]?.ids.join(' ')).toMatch(/a\.md:\d+/);
+    const same = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна отвечать от 2 до 5 секунд.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна отвечать от 2000 до 5000 мс.') },
+    ]);
+    expect(same.every((r) => r.ids.length === 0)).toBe(true);
+    const tol = run043([
+      { path: 'a.md', source: doc('FR-01', 'Система должна хранить 10 ± 1 МБ данных.') },
+      { path: 'b.md', source: doc('FR-02', 'Система должна хранить 10 ± 2 МБ данных.') },
+    ]);
+    expect(tol[0]?.ids.join(' ')).toContain('10 ± 1 МБ vs 10 ± 2 МБ');
+  });
+
+  it('противоположные статусы одного предиката в разных документах — warn, одинаковые — чисто', () => {
+    const res = run043([
+      { path: 'a.md', source: doc('FR-01', 'Оплата должна быть доступна за 2 секунды.') },
+      { path: 'b.md', source: doc('FR-02', 'Оплата должна быть недоступна за 2 секунды.') },
+    ]);
+    expect(res[0]?.ids.join(' ')).toContain('Противоречие статуса с документом b.md:');
+    expect(res[0]?.ids.join(' ')).toContain('доступна vs недоступна');
+    expect(res[1]?.ids.join(' ')).toContain('a.md:');
+    expect(
+      run043([
+        { path: 'a.md', source: doc('FR-01', 'Оплата должна быть доступна за 2 секунды.') },
+        { path: 'b.md', source: doc('FR-02', 'Оплата должна быть доступна за 2 секунды.') },
+      ]).every((r) => r.ids.length === 0),
+    ).toBe(true);
+  });
+});
+
 describe('F-33.2: SA-STR-043 числовые противоречия между документами', () => {
   const doc = (id: string, body: string): string => `---
 id: ${id}
@@ -2190,6 +2300,12 @@ ${block}
     expect(run037('```mermaid\nA --> B\n```')).toHaveLength(1);
     expect(run037('```mermaid\ngraph TD\n A[broken --> B\n```')).toHaveLength(1);
     expect(run037('Обычный текст без диаграммы.')).toHaveLength(0);
+    // F-34.3: кардинальность erDiagram (`o{`, `|{`) не считается незакрытым блоком.
+    expect(
+      run037(
+        '```mermaid\nerDiagram\n  ORDER {\n    int id PK\n  }\n  CUSTOMER ||--o{ ORDER : размещает\n```',
+      ),
+    ).toHaveLength(0);
   });
 });
 
@@ -2317,6 +2433,92 @@ ${body}
       ),
     ).toBe(true);
     expect(run035(sec('- Владелец: Анна\n- Срок: 2020-01-01\n- Статус: принято\n'))).toHaveLength(
+      0,
+    );
+  });
+});
+
+describe('F-34.1: жизненный цикл статусов реестров', () => {
+  const regDoc = (fmExtra: string, body = 'Текст записи.'): string => `---
+id: US-961
+type: prd
+title: Запись реестра
+status: draft
+${fmExtra}---
+
+# Запись
+
+${body}
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+
+## Негативный сценарий
+
+Ошибка.
+`;
+  const run035 = (src: string) =>
+    (
+      runStructural([{ path: 'reg.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-035');
+
+  it('неизвестный статус и недопустимый переход previousStatus — warn; допустимые — чисто', () => {
+    // regDoc уже содержит status: draft — заменяем его, а не дублируем ключ YAML.
+    const withStatus = (fmExtra: string, status: string, body?: string): string =>
+      regDoc(fmExtra, body).replace('status: draft', `status: ${status}`);
+    const unknown = run035(withStatus('registry: risk\nowner: anna\n', 'банановый'));
+    expect(unknown.some((d) => d.message.includes('неизвестный статус'))).toBe(true);
+    expect(run035(withStatus('registry: risk\nowner: anna\n', 'в работе'))).toHaveLength(0);
+    expect(
+      run035(
+        withStatus('registry: adr\nowner: anna\npreviousStatus: proposed\n', 'accepted', 'FR-01.'),
+      ),
+    ).toHaveLength(0);
+    const badTransition = run035(
+      withStatus('registry: adr\nowner: anna\npreviousStatus: rejected\n', 'accepted', 'FR-01.'),
+    );
+    expect(badTransition.some((d) => d.message.includes('недопустимый переход'))).toBe(true);
+    // Табличная запись: статус вне словаря вида.
+    const table = run035(
+      regDoc(
+        '',
+        '## Реестр рисков\n\n| ID | Владелец | Статус |\n| --- | --- | --- |\n| R-001 | Иван | банановый |',
+      ),
+    );
+    expect(table.some((d) => d.message.includes('неизвестный статус'))).toBe(true);
+    // Допущение на проверке — допустимый статус вида.
+    expect(
+      run035(
+        regDoc(
+          '',
+          '## Реестр допущений\n\n### A-001 Данные локально\n\n- Владелец: Анна\n- Статус: на проверке\n',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe('F-30.2: SA-STR-047 требование без бизнес-цели/источника', () => {
+  const doc = (body = 'Система должна обрабатывать заказ за 2 секунды.', fmExtra = ''): string =>
+    `---\nid: FR-903\ntype: prd\ntitle: Заказ\nstatus: draft\n${fmExtra}---\n\n# Заказ\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run047 = (src: string, enabled = true) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.requirements.requireBusinessGoal = enabled;
+    return (
+      runStructural([{ path: 'fr.md', source: src }], config).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-047');
+  };
+  it('off по умолчанию; без цели/источника — warn; frontmatter/секция/ссылка — чисто', () => {
+    expect(run047(doc(), false)).toHaveLength(0);
+    expect(run047(doc())[0]?.message).toContain('без бизнес-цели');
+    expect(run047(doc('', 'businessGoal: ускорение оформления\n'))).toHaveLength(0);
+    expect(run047(doc('', 'source: BR-001\n'))).toHaveLength(0);
+    expect(run047(doc('Бизнес-цель: ускорение оформления.'))).toHaveLength(0);
+    expect(run047(doc('Источник: интервью с заказчиком.'))).toHaveLength(0);
+    expect(run047(doc('Связано с BR-001.'))).toHaveLength(0);
+    expect(run047(`${doc('', '')}\n## Бизнес-цель\n\nСократить время оформления.\n`)).toHaveLength(
       0,
     );
   });

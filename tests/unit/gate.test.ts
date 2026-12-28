@@ -1,5 +1,28 @@
 import { evaluateGatePolicy, validateGatePolicy } from '../../src/core/index.js';
 
+describe('F-32.2: история в gate-политике', () => {
+  it('maxScoreDrop и maxScoreDropFromBest считают просадку к последнему/лучшему прогону', () => {
+    const report = baseReport({ score: 85 });
+    const history = [{ score: 100 }, { score: 90 }, { score: 88 }];
+    const pass = evaluateGatePolicy(
+      report,
+      { maxScoreDrop: 5, maxScoreDropFromBest: 20 },
+      { history },
+    );
+    expect(pass.passed).toBe(true);
+    expect(pass.checks.find((c) => c.field === 'maxScoreDrop')?.actual).toBe(3);
+    expect(pass.checks.find((c) => c.field === 'maxScoreDropFromBest')?.actual).toBe(15);
+    const fail = evaluateGatePolicy(
+      report,
+      { maxScoreDrop: 2, maxScoreDropFromBest: 10 },
+      { history },
+    );
+    expect(fail.violations.map((v) => v.field)).toEqual(['maxScoreDrop', 'maxScoreDropFromBest']);
+    expect(() => evaluateGatePolicy(report, { maxScoreDrop: 5 })).toThrow(/требует историю/);
+    expect(() => validateGatePolicy({ maxScoreDrop: -1 })).toThrow(/0\.\.100/);
+  });
+});
+
 const baseReport = (
   over: {
     score?: number;

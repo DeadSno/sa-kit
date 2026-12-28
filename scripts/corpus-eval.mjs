@@ -49,6 +49,8 @@ const RULES = [
   'SA-STR-044',
   'SA-STR-045',
   'SA-STR-046',
+  'SA-STR-047',
+  'SA-STR-048',
 ];
 
 function expectedSet(item) {
@@ -78,6 +80,7 @@ function evaluate(stemmed) {
     const config = structuredClone(base);
     config.ears.enabled = item.ears === true;
     if (item.glossary) config.glossary = item.glossary;
+    if (item.requireBusinessGoal) config.requirements.requireBusinessGoal = true;
     const report = runStructural([{ path: 'corpus.md', source: docFor(item) }], config);
     const predicted = new Set(
       (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId).filter((r) => RULES.includes(r)),

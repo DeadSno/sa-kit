@@ -17,6 +17,7 @@ export * from './openapi/index.js';
 export * from './parser/index.js';
 export * from './reporter/index.js';
 export * from './rules/index.js';
+export * from './rules/provenance.js';
 export * from './semantic/index.js';
 export * from './templates/index.js';
 export * from './tracer/index.js';
