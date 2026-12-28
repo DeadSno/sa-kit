@@ -332,10 +332,12 @@ JUnit-ссылки сохраняется в `refs[].status` и виден в т
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
-`sa_sync_jira` (`tracker: "jira" | "youtrack"`, `syncMode: "push" | "pull" | "bidirectional"`)
-выполняет внешние REST-вызовы через тот же egress-контур, что и семантика: таймаут, лимит
-ответа 2 МБ, запрет редиректов, только `https` или loopback. При `privacy: "local-only"`
-внешний трекер отклоняется (допускается только loopback-стаб); для облачного Jira/YouTrack
-нужен `privacy: "standard"` и креды в env (`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`
-или `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN`). Push идемпотентен: существующие issue
-обновляются по заголовку, новые создаются.
+`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
+egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`
+или loopback. При `privacy: "local-only"` внешний трекер отклоняется (допускается только
+loopback-стаб); для облачных трекеров нужен `privacy: "standard"` и креды в env
+(`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`, `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN` или
+`GITLAB_BASE_URL`/`GITLAB_TOKEN`, projectKey — путь проекта `group/proj`). Push идемпотентен:
+существующие issue обновляются по заголовку, новые создаются; результат содержит `audit`
+(список планируемых/выполненных операций) и `dryRun`.

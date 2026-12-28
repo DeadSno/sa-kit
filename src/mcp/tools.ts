@@ -595,11 +595,20 @@ export async function callTool(
     case 'sa_sync_jira': {
       // Сетевой инструмент: egress через общий контур семантики (P0-16),
       // при privacy=local-only допускаются только loopback-стабы.
-      const tracker = args.tracker === 'youtrack' ? 'youtrack' : 'jira';
+      const tracker =
+        args.tracker === 'youtrack' ? 'youtrack' : args.tracker === 'gitlab' ? 'gitlab' : 'jira';
       const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
+      // F-35.1: dry-run — читаем, но не пишем в трекер.
+      const dryRun = args.dryRun === true;
+      const audit: string[] = [];
       const syncProjectKey = typeof args.projectKey === 'string' ? args.projectKey : '';
       if (!syncProjectKey) throw new Error('sa_sync_jira требует projectKey');
-      const keyRe = tracker === 'jira' ? /^[A-Z][A-Z0-9_]*$/ : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+      const keyRe =
+        tracker === 'jira'
+          ? /^[A-Z][A-Z0-9_]*$/
+          : tracker === 'gitlab'
+            ? /^[A-Za-z0-9][A-Za-z0-9_./-]*$/
+            : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
       if (!keyRe.test(syncProjectKey)) {
         throw new Error(`sa_sync_jira: некорректный projectKey "${syncProjectKey}"`);
       }
@@ -630,6 +639,97 @@ export async function callTool(
           }
         ).issues;
       };
+      if (tracker === 'gitlab') {
+        const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');
+        const glToken = process.env.GITLAB_TOKEN;
+        if (!glBase || !glToken) {
+          throw new Error('sa_sync_jira (gitlab) требует env GITLAB_BASE_URL, GITLAB_TOKEN');
+        }
+        const projectEnc = encodeURIComponent(syncProjectKey);
+        const glFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+          fetchJsonGuarded(
+            glBase,
+            path,
+            {
+              ...init,
+              headers: {
+                'private-token': glToken,
+                accept: 'application/json',
+                'content-type': 'application/json',
+                ...(init.headers ?? {}),
+              },
+            },
+            privacy,
+          );
+        const glResult: Record<string, unknown> = {
+          syncMode,
+          projectKey: syncProjectKey,
+          tracker,
+          dryRun,
+        };
+        const issues: { iid?: number; title?: string; description?: string; state?: string }[] = [];
+        for (let page = 1; page <= 100; page++) {
+          const rows = (await glFetch(
+            `/api/v4/projects/${projectEnc}/issues?per_page=100&page=${page}&state=all`,
+          )) as typeof issues;
+          if (!Array.isArray(rows)) break;
+          issues.push(...rows);
+          if (rows.length < 100) break;
+        }
+        if (syncMode === 'pull' || syncMode === 'bidirectional') {
+          glResult.documents = issues.map((issue) => {
+            const key = safePullKey(
+              `GL-${syncProjectKey.replace(/[^A-Za-z0-9]/g, '_')}-${issue.iid ?? '0'}`,
+            );
+            const summary = oneLine(typeof issue.title === 'string' ? issue.title : key);
+            return {
+              path: `${key}.md`,
+              content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(issue.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              status: issue.state === 'closed' ? 'closed' : 'opened',
+            };
+          });
+          glResult.pulled = issues.length;
+        }
+        if (syncMode === 'push' || syncMode === 'bidirectional') {
+          const bySummary = new Map<string, number>();
+          for (const issue of issues) {
+            if (typeof issue.title === 'string' && typeof issue.iid === 'number') {
+              bySummary.set(issue.title, issue.iid);
+            }
+          }
+          let created = 0;
+          let updated = 0;
+          for (const issue of exportedIssues()) {
+            const summary = oneLine(String(issue.fields.summary ?? issue.key));
+            const description = safeBody(String(issue.fields.description ?? ''));
+            const iid = bySummary.get(summary);
+            if (iid !== undefined) {
+              audit.push(`PUT issue ${iid}`);
+              if (!dryRun) {
+                await glFetch(`/api/v4/projects/${projectEnc}/issues/${iid}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({ title: summary, description }),
+                });
+              }
+              updated++;
+            } else {
+              audit.push(`POST issue ${summary}`);
+              if (!dryRun) {
+                await glFetch(`/api/v4/projects/${projectEnc}/issues`, {
+                  method: 'POST',
+                  body: JSON.stringify({ title: summary, description }),
+                });
+              }
+              created++;
+            }
+          }
+          glResult.pushed = created + updated;
+          glResult.created = created;
+          glResult.updated = updated;
+        }
+        glResult.audit = audit;
+        return glResult;
+      }
       if (tracker === 'youtrack') {
         const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');
         const ytToken = process.env.YOUTRACK_TOKEN;
@@ -655,6 +755,7 @@ export async function callTool(
           syncMode,
           projectKey: syncProjectKey,
           tracker,
+          dryRun,
         };
         const query = encodeURIComponent(`project: ${syncProjectKey}`);
         const fields = 'id,idReadable,summary,description,state(name),type(name)';
@@ -704,16 +805,22 @@ export async function callTool(
             };
             const key = bySummary.get(summary);
             if (key) {
-              await ytFetch(`/api/issues/${encodeURIComponent(key)}`, {
-                method: 'POST',
-                body: JSON.stringify(body),
-              });
+              audit.push(`POST issue ${key}`);
+              if (!dryRun) {
+                await ytFetch(`/api/issues/${encodeURIComponent(key)}`, {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                });
+              }
               updated++;
             } else {
-              await ytFetch('/api/issues?fields=id,idReadable', {
-                method: 'POST',
-                body: JSON.stringify(body),
-              });
+              audit.push(`POST issue ${summary}`);
+              if (!dryRun) {
+                await ytFetch('/api/issues?fields=id,idReadable', {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                });
+              }
               created++;
             }
           }
@@ -721,6 +828,7 @@ export async function callTool(
           ytResult.created = created;
           ytResult.updated = updated;
         }
+        ytResult.audit = audit;
         return ytResult;
       }
       const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
@@ -745,7 +853,11 @@ export async function callTool(
           },
           privacy,
         );
-      const result: Record<string, unknown> = { syncMode, projectKey: syncProjectKey };
+      const result: Record<string, unknown> = {
+        syncMode,
+        projectKey: syncProjectKey,
+        dryRun,
+      };
       // P2-43: Jira search пагинируется startAt/maxResults (до 100 страниц).
       const jiraSearch = async (): Promise<{
         issues?: { key: string; fields?: Record<string, unknown> }[];
@@ -825,16 +937,22 @@ export async function callTool(
           };
           const key = bySummary.get(summary);
           if (key) {
-            await jiraFetch(`/rest/api/3/issue/${encodeURIComponent(key)}`, {
-              method: 'PUT',
-              body: JSON.stringify({ fields }),
-            });
+            audit.push(`PUT issue ${key}`);
+            if (!dryRun) {
+              await jiraFetch(`/rest/api/3/issue/${encodeURIComponent(key)}`, {
+                method: 'PUT',
+                body: JSON.stringify({ fields }),
+              });
+            }
             updated++;
           } else {
-            await jiraFetch('/rest/api/3/issue', {
-              method: 'POST',
-              body: JSON.stringify({ fields }),
-            });
+            audit.push(`POST issue ${summary}`);
+            if (!dryRun) {
+              await jiraFetch('/rest/api/3/issue', {
+                method: 'POST',
+                body: JSON.stringify({ fields }),
+              });
+            }
             created++;
           }
         }
@@ -842,6 +960,7 @@ export async function callTool(
         result.created = created;
         result.updated = updated;
       }
+      result.audit = audit;
       return result;
     }
     case 'sa_baseline': {

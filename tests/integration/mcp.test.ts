@@ -970,6 +970,82 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira tracker=gitlab — pull/push и dryRun на локальном стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; url?: string; body: string }[] = [];
+    const gl = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({ method: req.method, url: req.url, body });
+        res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+        if (req.method === 'GET' && req.url?.includes('/issues')) {
+          res.end(
+            JSON.stringify([
+              { iid: 1, title: 'История', description: 'Описание из GitLab', state: 'opened' },
+            ]),
+          );
+        } else {
+          res.end(JSON.stringify({ iid: 2, title: 'История' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => gl.listen(0, '127.0.0.1', r));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-gitlab-'));
+    const saved = { ...process.env };
+    try {
+      const port = (gl.address() as { port: number }).port;
+      process.env.GITLAB_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.GITLAB_TOKEN = 'gl-token';
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'pull' },
+        root,
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('GL-group_proj-1.md');
+      expect(pulled.documents[0]?.content).toContain('Описание из GitLab');
+
+      const writesBefore = seen.filter((s) => s.method !== 'GET').length;
+      const dry = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'push', dryRun: true },
+        root,
+      )) as { dryRun: boolean; pushed: number; audit: string[] };
+      expect(dry.dryRun).toBe(true);
+      expect(dry.pushed).toBe(1);
+      expect(dry.audit.length).toBe(1);
+      // dryRun не пишет в трекер.
+      expect(seen.filter((s) => s.method !== 'GET').length).toBe(writesBefore);
+
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'gitlab', projectKey: 'group/proj', syncMode: 'push' },
+        root,
+      )) as { pushed: number; updated: number; created: number };
+      expect(pushed.pushed).toBe(1);
+      expect(pushed.updated).toBe(1);
+      expect(seen.some((s) => s.method === 'PUT' && s.url?.includes('/issues/1'))).toBe(true);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      gl.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {

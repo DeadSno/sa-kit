@@ -434,6 +434,12 @@
 
 Проверено: unit-тест (без опции AC-узлов нет; с includeAc — узлы и derives-рёбра, impact AC→родитель), temp-CLI `graph --ac --format json`: `US-001.AC1/AC2` и `US-001->US-001.AC1`; typecheck/lint/build, тесты и физические скрипты PASS.
 
+### Проход 2026-12-28 (62): F-35.1 GitLab-коннектор и dryRun/audit
+
+- **F-35.1 (частично)**: `sa_sync_jira` — `tracker: "gitlab"` (env `GITLAB_BASE_URL`/`GITLAB_TOKEN`, projectKey-путь, пагинация `/api/v4/projects/:id/issues?per_page=100`, идемпотентный push PUT/POST), `dryRun: true` (без записи) и массив `audit` для Jira/YouTrack/GitLab; схема MCP-инструмента обновлена, docs/INTEGRATION.
+
+Проверено: интеграционный MCP-тест на локальном GitLab-стабе (pull `GL-group_proj-1.md`, dryRun не пишет, push делает PUT /issues/1), SDK-проба реального dist/mcp/server.js по stdio: pull документ, dryRun writes=0, push writes=1; typecheck/lint/build, тесты и физические скрипты PASS.
+
 ## [0.0.3] — 2026-12-27
 
 ### Проход 2026-12-27 (6): F-26 (SA-STR-027 «No Imperatives»)
