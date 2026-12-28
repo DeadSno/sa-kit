@@ -1636,6 +1636,23 @@ try {
     `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
   );
 
+  // F-31.4: rules --domain-metrics — метрики точности доменных профилей
+  const domMet = await runCli(['rules', '--domain-metrics', '--format', 'json'], repoRoot);
+  let domMetJson = null;
+  try {
+    domMetJson = JSON.parse(domMet.stdout);
+  } catch {
+    domMetJson = null;
+  }
+  check(
+    'F-31.4: rules --domain-metrics отдаёт P/R по 7 доменам без смешивания с сертификацией',
+    domMet.status === 0 &&
+      domMetJson?.byDomain?.length === 7 &&
+      domMetJson.byDomain.every((d) => d.precision === 100 && d.recall === 100) &&
+      domMetJson.note.includes('не является сертификацией'),
+    `status=${domMet.status} domains=${domMetJson?.byDomain?.length}`,
+  );
+
   // F-31.3: SA-CUS-932/942 трафик/протоколы и интерфейсы/время (telecom/aspice)
   const dom313Proj = join(tmp, 'domain-313-proj');
   mkdirSync(join(dom313Proj, 'tel'), { recursive: true });

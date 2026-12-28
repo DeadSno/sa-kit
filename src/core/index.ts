@@ -16,6 +16,7 @@ export * from './nfr/index.js';
 export * from './openapi/index.js';
 export * from './parser/index.js';
 export * from './reporter/index.js';
+export * from './rules/domain-metrics.js';
 export * from './rules/index.js';
 export * from './rules/provenance.js';
 export * from './semantic/index.js';

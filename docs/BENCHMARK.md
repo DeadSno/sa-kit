@@ -150,6 +150,15 @@ scripts/corpus-eval.mjs измеряет 36 правил (005/006/010/017/018/01
 на 2026-12-28 — 100%/100% по всем правилам (TP=316, FP=0, FN=0); stemmed=false —
 precision 100%, recall 98% (6 FN из-за словоформ вне стемминга, ворот только production).
 
+### Hold-out протокол для INCOSE (P2-36.2)
+
+При `--incose-csv <path>` `scripts/corpus-eval.mjs` фиксирует разбиение строк по
+`sha256(text)` (70% dev / 30% test) **до** какой-либо донастройки словарей и правил
+и публикует Precision/Recall для `dev` и `test` отдельно (`holdoutSplit` в
+`src/core/rules/provenance.ts`). Правила и эвристики разрешается подстраивать только
+по dev; test-метрики не используются для выбора эвристик. Проверка протокола —
+`node scripts/holdout-physical-test.mjs`.
+
 ### Происхождение валидации по правилам (P2-36.3)
 
 `sa-kit rules --provenance [--format json]` показывает по каждому правилу число позитивных

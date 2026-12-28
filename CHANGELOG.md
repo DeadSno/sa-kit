@@ -521,6 +521,13 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (85): цикл подзадач P2-36.2 (hold-out INCOSE), F-31.4 (доменные метрики)
+
+- **P2-36.2 (частично)**: `holdoutSplit(items, devRatio=0.7)` в ядре фиксирует dev/test-разбиение по `sha256(text)` до донастройки; `corpus-eval --incose-csv` публикует `### INCOSE dev`/`### INCOSE test` с раздельными TP/FP/FN/P/R; физический тест `scripts/holdout-physical-test.mjs`; docs/BENCHMARK.
+- **F-31.4 (закрыто)**: `buildDomainMetrics`/`formatDomainMetrics` и CLI `sa-kit rules --domain-metrics [--format json]` — внутренние P/R по 7 доменным профилям на размеченном golden/анти-корпусе `spec/corpus/domain-labeled.jsonl` (все 7 доменов P=100%/R=100%), с явной оговоркой «не является сертификацией»; docs/PACKS.
+
+Проверено: unit-тесты (`holdoutSplit` детерминизм/независимость от порядка строк, `buildDomainMetrics` golden/anti с FP=0); физические прогоны `corpus-eval --incose-csv` на временном CSV (dev/test раздельно) и `rules --domain-metrics` (7 доменов 100%/100% в JSON и text), сценарии в `cli-physical-test.mjs`/`holdout-physical-test.mjs`; typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (84): цикл подзадач F-31.2 (валюты/лимиты, 2FA/SCA), F-31.3 (трафик/интерфейсы)
 
 - **F-31.2 (частично)**: новый kind декларативного правила `money-consistency` (одна валюта на суммы документа, согласованность значений поименованного лимита), правило банковского профиля SA-CUS-912 и SA-CUS-913 (идемпотентность и 2FA/SCA), JSON-схема конфига перегенерирована.

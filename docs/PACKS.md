@@ -60,6 +60,8 @@ SA-CUS-913 (идемпотентность и 2FA/SCA); `telecom` — SA-CUS-932
 и через `lint --domain <name>`, и через `applyDomainProfile`. Скелет документа профиля:
 `sa-kit init --domain-template <name>` (`domainTemplateDoc` генерирует frontmatter-реквизиты
 required-field и заголовки required-section текущего профиля; свободный ID подбирается по корпусу).
+Метрики точности доменных правил на golden/анти-кейсах (`spec/corpus/domain-labeled.jsonl`):
+`sa-kit rules --domain-metrics [--format json]` (F-31.4); это внутренняя проверка, не сертификация.
 
 ## Monorepo (F-18.3)
 

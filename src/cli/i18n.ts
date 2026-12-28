@@ -327,6 +327,11 @@ export const CLI_EN_PHRASES: [string, string][] = [
     '--domain-template is incompatible with --artifact',
   ],
   [
+    'показать метрики точности доменных профилей (по умолчанию spec/corpus/domain-labeled.jsonl; F-31.4)',
+    'show domain profile accuracy metrics (default spec/corpus/domain-labeled.jsonl; F-31.4)',
+  ],
+  ['Доменный корпус метрик не найден:', 'Domain metrics corpus not found:'],
+  [
     'показать происхождение валидации по корпусу (по умолчанию spec/corpus/labeled.jsonl; P2-36.3)',
     'show validation provenance from the corpus (default spec/corpus/labeled.jsonl; P2-36.3)',
   ],

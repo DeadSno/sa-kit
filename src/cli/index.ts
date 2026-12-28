@@ -49,6 +49,7 @@ import {
   FileCache,
   findConfigFile,
   findQuoteOccurrences,
+  formatDomainMetrics,
   formatGraph,
   formatJira,
   formatNfrReport,
@@ -78,6 +79,7 @@ import {
   isTemplateType,
   listRuleDefinitions,
   loadBaseline,
+  loadDomainMetrics,
   MAX_DOC_BYTES,
   mergeDiagnostics,
   normalizeWorkspacePath,
@@ -2348,6 +2350,10 @@ program
     '--provenance [path]',
     'показать происхождение валидации по корпусу (по умолчанию spec/corpus/labeled.jsonl; P2-36.3)',
   )
+  .option(
+    '--domain-metrics [path]',
+    'показать метрики точности доменных профилей (по умолчанию spec/corpus/domain-labeled.jsonl; F-31.4)',
+  )
   .action((opts) => {
     const locale = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig()
       .locale;
@@ -2364,6 +2370,22 @@ program
         layer: 'semantic',
       })),
     ];
+    if (opts.domainMetrics !== undefined && opts.domainMetrics !== false) {
+      const corpusPath = resolve(
+        process.cwd(),
+        typeof opts.domainMetrics === 'string' && opts.domainMetrics
+          ? opts.domainMetrics
+          : 'spec/corpus/domain-labeled.jsonl',
+      );
+      if (!existsSync(corpusPath)) {
+        fail(`Доменный корпус метрик не найден: ${corpusPath}`);
+        return;
+      }
+      const report = loadDomainMetrics(corpusPath);
+      if (opts.format === 'json') cliLog(JSON.stringify(report, null, 2));
+      else cliLog(formatDomainMetrics(report));
+      return;
+    }
     if (opts.provenance !== undefined && opts.provenance !== false) {
       const corpusPath = resolve(
         process.cwd(),

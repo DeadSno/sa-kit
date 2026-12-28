@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * P2-36.3: происхождение валидации правила по размеченному корпусу
  * (`spec/corpus/labeled.jsonl`). Не смешивает gate 100% на собственном
@@ -86,6 +88,28 @@ export function buildRuleProvenance(labeledJsonl: string): ProvenanceReport {
     syntheticCases,
     note: 'gate 100% измеряется на собственном корпусе (в основном синтетика) и не является оценкой precision/recall на независимых требованиях',
   };
+}
+
+/**
+ * P2-36.2: фиксированное dev/test-разбиение корпуса по sha256(текст) до донастройки.
+ * Один и тот же текст всегда попадает в одну группу (даже при перестановке строк CSV),
+ * доля dev задаётся `devRatio` (по умолчанию 0.7). Правила и словари разрешается
+ * донастраивать только по dev; test-метрики публикуются отдельно и не используются
+ * для выбора эвристик.
+ */
+export function holdoutSplit<T extends { text: string }>(
+  items: T[],
+  devRatio = 0.7,
+): { dev: T[]; test: T[] } {
+  const threshold = Math.round(devRatio * 0x100000000);
+  const dev: T[] = [];
+  const test: T[] = [];
+  for (const item of items) {
+    const digest = createHash('sha256').update(item.text).digest();
+    const bucket = digest.readUInt32BE(0);
+    (bucket < threshold ? dev : test).push(item);
+  }
+  return { dev, test };
 }
 
 /** Текстовое представление provenance для `sa-kit rules --provenance`. */

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG, runStructural } from '../dist/index.js';
+import { DEFAULT_CONFIG, holdoutSplit, runStructural } from '../dist/index.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const corpusPath = join(repoRoot, 'spec', 'corpus', 'labeled.jsonl');
@@ -308,27 +308,42 @@ if (incoseArg && existsSync(resolve(incoseArg))) {
     cells.push(cur);
     return cells;
   });
+  // P2-36.2: hold-out протокол — разбиение фиксируется sha256(текст) ДО донастройки;
+  // dev (70%) и test (30%) считаются и публикуются раздельно.
+  const incoseRows = rows
+    .map((cells) => ({
+      cells,
+      text: (cells[header.indexOf('text')] ?? '').trim(),
+    }))
+    .filter((r) => r.text);
+  const holdout = holdoutSplit(incoseRows, 0.7);
   console.log('## INCOSE GtWR v4 (внешний, приблизительный маппинг)');
-  for (const [col, rule] of Object.entries(INCOSE_MAP)) {
-    const ci = header.indexOf(col);
-    if (ci < 0) continue;
-    let tp = 0;
-    let fp = 0;
-    let fn = 0;
-    for (const cells of rows) {
-      const text = (cells[header.indexOf('text')] ?? '').trim();
-      if (!text || cells[ci] === undefined) continue;
-      const expected = cells[ci] === '1';
-      const report = runStructural([{ path: 'incose.md', source: text }], config);
-      const predicted =
-        report.files[0]?.diagnostics.some((d) => d.ruleId === rule) ?? false;
-      if (predicted && expected) tp++;
-      else if (predicted && !expected) fp++;
-      else if (!predicted && expected) fn++;
+  console.log(`Hold-out (P2-36.2): dev=${holdout.dev.length}, test=${holdout.test.length} (sha256(text), devRatio=0.7)`);
+  for (const [splitName, splitRows] of [
+    ['dev', holdout.dev],
+    ['test', holdout.test],
+  ]) {
+    console.log(`### INCOSE ${splitName}`);
+    for (const [col, rule] of Object.entries(INCOSE_MAP)) {
+      const ci = header.indexOf(col);
+      if (ci < 0) continue;
+      let tp = 0;
+      let fp = 0;
+      let fn = 0;
+      for (const { cells, text } of splitRows) {
+        if (cells[ci] === undefined) continue;
+        const expected = cells[ci] === '1';
+        const report = runStructural([{ path: 'incose.md', source: text }], config);
+        const predicted =
+          report.files[0]?.diagnostics.some((d) => d.ruleId === rule) ?? false;
+        if (predicted && expected) tp++;
+        else if (predicted && !expected) fp++;
+        else if (!predicted && expected) fn++;
+      }
+      console.log(
+        `${col} → ${rule}: TP=${tp} FP=${fp} FN=${fn} Precision=${fmtPercent(tp, tp + fp)} Recall=${fmtPercent(tp, tp + fn)}`,
+      );
     }
-    console.log(
-      `${col} → ${rule}: TP=${tp} FP=${fp} FN=${fn} Precision=${fmtPercent(tp, tp + fp)} Recall=${fmtPercent(tp, tp + fn)}`,
-    );
   }
 }
 

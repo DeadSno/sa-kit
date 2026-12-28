@@ -1,4 +1,4 @@
-import { buildRuleProvenance, formatRuleProvenance } from '../../src/core/index.js';
+import { buildRuleProvenance, formatRuleProvenance, holdoutSplit } from '../../src/core/index.js';
 
 const CORPUS = [
   JSON.stringify({ id: 'S1', expect: 'SA-STR-001', source: 'synthetic F-25: positive' }),
@@ -14,6 +14,23 @@ const CORPUS = [
     source: 'synthetic F-30.2 (SA-STR-047): positive',
   }),
 ].join('\n');
+
+describe('P2-36.2: hold-out разбиение корпуса', () => {
+  it('детерминировано по sha256(текст), независимо от порядка строк и сохраняет все элементы', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({ id: `S${i}`, text: `Требование №${i}.` }));
+    const first = holdoutSplit(rows, 0.7);
+    const shuffled = holdoutSplit([...rows].reverse(), 0.7);
+    expect(first.dev.length + first.test.length).toBe(rows.length);
+    expect(new Set(first.dev.map((r) => r.id))).toEqual(new Set(shuffled.dev.map((r) => r.id)));
+    expect(new Set(first.test.map((r) => r.id))).toEqual(new Set(shuffled.test.map((r) => r.id)));
+    expect(first.dev.length).toBeGreaterThan(first.test.length);
+    // Одинаковый текст всегда в одной группе.
+    const firstRow = rows[0] ?? { id: 'S0', text: 'x' };
+    const secondRow = rows[1] ?? { id: 'S1', text: 'y' };
+    const dup = holdoutSplit([firstRow, firstRow, secondRow], 0.7);
+    expect(dup.dev.length + dup.test.length).toBe(3);
+  });
+});
 
 describe('P2-36.3: per-rule provenance валидации', () => {
   it('отделяет synthetic/external/none и не приравнивает gate 100% к точности', () => {
