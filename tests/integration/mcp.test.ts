@@ -1082,6 +1082,39 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.3: sa_sync_jira без кредов называет отсутствующие env для всех коннекторов', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-noenv-'));
+    const saved = { ...process.env };
+    try {
+      for (const key of [
+        'JIRA_BASE_URL',
+        'JIRA_EMAIL',
+        'JIRA_API_TOKEN',
+        'YOUTRACK_BASE_URL',
+        'YOUTRACK_TOKEN',
+        'GITLAB_BASE_URL',
+        'GITLAB_TOKEN',
+      ]) {
+        delete process.env[key];
+      }
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'PROJ', tracker: 'jira' }, root),
+      ).rejects.toThrow(/JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN/);
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'PROJ', tracker: 'youtrack' }, root),
+      ).rejects.toThrow(/YOUTRACK_BASE_URL, YOUTRACK_TOKEN/);
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'group/proj', tracker: 'gitlab' }, root),
+      ).rejects.toThrow(/GITLAB_BASE_URL, GITLAB_TOKEN/);
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-13.2: sa_sync_jira с tracker=youtrack на локальном стабе', async () => {
     const { createServer: createHttp } = await import('node:http');
     const seen: string[] = [];

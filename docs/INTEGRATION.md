@@ -432,6 +432,27 @@ CLI: `sa-kit trace migrate --dry-run` (предложения переноса i
 сканирования кода. `failed`/`error` считаются покрытием, но не пройденными; статус каждой
 JUnit-ссылки сохраняется в `refs[].status` и виден в текстовом выводе `trace` (`[failed]`, `[skipped]` и т.д.).
 
+## Реестр секретов и сетевых кредов (F-35.3)
+
+Секреты не хранятся в репозитории, конфиге или шаблонах CI — только в переменных окружения
+процесса либо в secret store CI (`${{ secrets.* }}`, masked variables). Значения ниже —
+имена переменных, а не значения.
+
+| Компонент | Переменные окружения | Где используется |
+| --- | --- | --- |
+| Jira sync | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | MCP `sa_sync_jira` (`tracker: "jira"`) |
+| YouTrack sync | `YOUTRACK_BASE_URL`, `YOUTRACK_TOKEN` | MCP `sa_sync_jira` (`tracker: "youtrack"`) |
+| GitLab sync | `GITLAB_BASE_URL`, `GITLAB_TOKEN` | MCP `sa_sync_jira` (`tracker: "gitlab"`) |
+| Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
+| MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
+| Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |
+| npm publish | OIDC Trusted Publishing (без токена в репозитории) | `.github/workflows/release.yml` |
+
+Правила: `privacy: "local-only"` (дефолт) запрещает egress кроме loopback-стабов;
+CI-шаблоны `ci/*.example.yml` и composite-action не содержат секретов и передают только имена
+переменных; тест `tests/unit/secrets-registry.test.ts` проверяет отсутствие похожих на токены
+литералов в шаблонах/экшенах/конфиг-примере и полноту этого реестра.
+
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
 `sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab"`, `syncMode: "push" | "pull" | "bidirectional"`,
