@@ -521,6 +521,14 @@
 
 Проверено: unit-тесты (WinAnsi, Flate, ASCII85+Flate-цепочка, TJ с пробелом, страницы 1–2 с провенансом, Type0+ToUnicode кириллица, конфликтующие CMap двух шрифтов по косвенным Resources, модальный fallback с переносом, PNG-predictor, не-PDF/зашифрованный/без текста — ошибки, lint 0 ошибок); физический CLI-сценарий в `cli-physical-test.mjs`; temp-прогон на настоящем PDF от reportlab (TTF Arial/Arial-Bold, кириллица заголовков и тела из двух разных сабсет-шрифтов): `import spec.pdf` → FR-001.md/FR-002.md, lint 100; typecheck/lint/build, все тесты (395) и физические скрипты PASS.
 
+### Проход 2026-12-28 (80): цикл подзадач F-37.1 (trend metrics), F-35.1 (Confluence), F-33.3 (scenario aspects)
+
+- **F-37.1 (частично)**: трендовые метрики истории — `summarizeHistoryTrend` (runs, first/last/best/worst score, delta, maxDrop, dropRate, gateRuns/gatePassRate по `exitCode`, ageDays/stale >30 дней) в `dashboard --format json` (`trend`) и HTML; `lint --history` пишет `exitCode` и метки `gate`/`role`/`domain`.
+- **F-35.1 (частично)**: Confluence-коннектор `sa_sync_jira` (`tracker: "confluence"`, `CONFLUENCE_BASE_URL`/`CONFLUENCE_TOKEN` + опц. `CONFLUENCE_EMAIL`, spaceKey): pull страниц (`body.storage` → текст), идемпотентный push с версионированным PUT (`version.number+1`) и созданием страниц, `dryRun`/`audit`; схема MCP и реестр секретов обновлены.
+- **F-33.3 (частично)**: новое opt-in правило SA-STR-051 — аспекты сценариев US/UC (`requirements.requireScenarioAspects`): границы, авторизация, конкурентность, предусловия (`Given`), постусловия (`Then`), отсутствующие группы перечисляются в одном warn по сценарию; EN-переводы, диапазон `001…051`, +2 корпусных кейса; JSON-схема конфига перегенерирована.
+
+Проверено: unit-тесты (trend-метрики с фиксированным `now`, стаб Confluence pull/push/dryRun и отсутствие env, SA-STR-051 on/off/полный сценарий); физический CLI/MCP-прогон на временных фикстурах для каждой подзадачи (`dashboard` trend после двух `lint --history` с gate/role, MCP HTTP Confluence pull hits=1, SA-STR-051 перечисляет границы/авторизацию/конкурентность), сценарии в `cli-physical-test.mjs`/`mcp-http-physical-test.mjs`; `corpus-eval` 100% (SA-STR-051, 481 кейс, TP=314); typecheck/lint/build, все тесты и физические скрипты PASS.
+
 ### Проход 2026-12-28 (79): цикл подзадач F-35.1 (ADO), F-33.3 (decision tables), F-31.1 (external manifests), F-30.1 (prose cardinality)
 
 - **F-35.1 (частично)**: ADO-коннектор `sa_sync_jira` (`tracker: "ado"`/`"azure-devops"`, env `AZURE_DEVOPS_BASE_URL`/`AZURE_DEVOPS_TOKEN`, PAT Basic): WIQL-запрос work items проекта, batch-выгрузка полей, pull-документы `ADO-<project>-<id>`, push JSON Patch (`replace` по заголовку, `add` для `$User Story`), `dryRun`/`audit`; схема MCP-инструмента и реестр секретов обновлены, loopback-тест в интеграции MCP.

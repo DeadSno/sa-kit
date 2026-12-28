@@ -1438,6 +1438,98 @@ try {
     `pass=${gateHistPass.status} fail=${gateHistFail.status} nohist=${gateNoHist.status}`,
   );
 
+  // F-33.3: SA-STR-051 opt-in аспекты сценариев
+  const aspProj = join(tmp, 'aspects-proj');
+  mkdirSync(join(aspProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(aspProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['spec/**/*.md'], requirements: { requireScenarioAspects: true } }),
+    'utf8',
+  );
+  const aspDoc = (id, scenario) =>
+    `---\nid: ${id}\ntype: user-story\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nКак пользователь, я хочу оплачивать, чтобы был результат.\n\n## Сценарий оплаты\n\n${scenario}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(aspProj, 'spec', 'thin.md'),
+    aspDoc('US-041', 'Given заказ создан. When покупатель оплачивает. Then заказ оплачен.'),
+    'utf8',
+  );
+  writeFileSync(
+    join(aspProj, 'spec', 'full.md'),
+    aspDoc(
+      'US-042',
+      'Предусловие: заказ создан, пользователь авторизован с правом оплаты. Граница: сумма на границе минимума, пустое значение обрабатывается. When покупатель оплачивает параллельно из двух вкладок (конкурентность, блокировка записи). Then заказ оплачен, постусловие: статус Paid.',
+    ),
+    'utf8',
+  );
+  const aspRun = await runCli(['lint', '--format', 'json'], aspProj);
+  let aspReport = null;
+  try {
+    aspReport = JSON.parse(aspRun.stdout);
+  } catch {
+    aspReport = null;
+  }
+  const aspThin = (aspReport?.files?.find((f) => f.path.includes('thin.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-051',
+  );
+  const aspFull = (aspReport?.files?.find((f) => f.path.includes('full.md'))?.diagnostics ?? []).filter(
+    (d) => d.ruleId === 'SA-STR-051',
+  );
+  check(
+    'F-33.3: SA-STR-051 перечисляет отсутствующие аспекты сценария при opt-in',
+    aspRun.status === 0 &&
+      aspThin.length === 1 &&
+      aspThin[0].message.includes('границы') &&
+      aspThin[0].message.includes('авторизация') &&
+      aspThin[0].message.includes('конкурентность') &&
+      aspFull.length === 0,
+    `status=${aspRun.status} thin=${aspThin.length} full=${aspFull.length}`,
+  );
+
+  // F-37.1: трендовые метрики истории (gate pass rate/drop/stale) в dashboard JSON
+  const trendProj = join(tmp, 'trend-proj');
+  mkdirSync(join(trendProj, 'spec'), { recursive: true });
+  writeFileSync(join(trendProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+  const trendDoc = (body) =>
+    `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(
+    join(trendProj, 'spec', 'a.md'),
+    trendDoc('Система должна быстро отвечать за 2 секунды.'),
+    'utf8',
+  );
+  await runCli(['lint', '--gate', 'review', '--role', 'qa', '--history', 'history.jsonl'], trendProj);
+  writeFileSync(
+    join(trendProj, 'spec', 'a.md'),
+    trendDoc('Система должна отвечать за 2 секунды.'),
+    'utf8',
+  );
+  const trendRun2 = await runCli(
+    ['lint', '--gate', 'review', '--role', 'qa', '--history', 'history.jsonl'],
+    trendProj,
+  );
+  const trendHist = readFileSync(join(trendProj, 'history.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const trendDash = await runCli(['dashboard', '--format', 'json', 'history.jsonl'], trendProj);
+  let trendJson = null;
+  try {
+    trendJson = JSON.parse(trendDash.stdout);
+  } catch {
+    trendJson = null;
+  }
+  check(
+    'F-37.1: lint --history пишет exitCode/gate/role, dashboard отдаёт trend-метрики',
+    trendRun2.status === 0 &&
+      trendHist.length === 2 &&
+      trendHist.every((e) => e.exitCode === 0 && e.gate === 'review' && e.role === 'qa') &&
+      trendJson?.trend?.runs === 2 &&
+      trendJson?.trend?.gatePassRate === 100 &&
+      typeof trendJson?.trend?.maxDrop === 'number' &&
+      trendJson?.trend?.stale === false,
+    `hist=${JSON.stringify(trendHist.map((e) => [e.score, e.exitCode, e.gate, e.role]))} trend=${JSON.stringify(trendJson?.trend)}`,
+  );
+
   // F-34.1/F-30.2: словарь статусов реестра/переходы и opt-in SA-STR-047 бизнес-цели
   const lcProj = join(tmp, 'lifecycle-proj');
   mkdirSync(join(lcProj, 'spec'), { recursive: true });

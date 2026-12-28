@@ -32,7 +32,7 @@ ID правил не переиспользуются. `summary.scoreBreakdown.b
 
 `parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы, сплит коллекций по `### FR-01`,
 AsciiDoc-заголовки) · `ids` (паттерны только со встроенными префиксами US|UC|FR|NFR|TC, индекс с
-heading-ID, ссылки) · `rules` (правила SA-STR-001…050: встроенные + декларативные кастомные
+heading-ID, ссылки) · `rules` (правила SA-STR-001…051: встроенные + декларативные кастомные
 `SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr в `src/core/rules/dictionaries.ts`) ·
 `validator` (structural runner, `runStructural`, метрики качества, `rebuildReport`/`mergeDiagnostics`) ·
 `semantic` (порт `SemanticProvider`: openai-compatible/anthropic fetch-адаптеры, agent-cli

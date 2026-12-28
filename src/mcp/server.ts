@@ -263,11 +263,13 @@ export function createServer(deps: McpDeps = {}): McpServer {
     'sa_sync_jira',
     {
       description:
-        'СЕТЕВОЙ инструмент: синхронизация требований с Jira/YouTrack/GitLab/Azure DevOps (push/pull/bidirectional, dryRun). Требует privacy=standard и креды из env; при privacy=local-only доступен только loopback-стаб.',
+        'СЕТЕВОЙ инструмент: синхронизация требований с Jira/YouTrack/GitLab/Azure DevOps/Confluence (push/pull/bidirectional, dryRun). Требует privacy=standard и креды из env; при privacy=local-only доступен только loopback-стаб.',
       inputSchema: z.object({
         projectKey: z.string(),
         syncMode: z.enum(['push', 'pull', 'bidirectional']).optional(),
-        tracker: z.enum(['jira', 'youtrack', 'gitlab', 'ado', 'azure-devops']).optional(),
+        tracker: z
+          .enum(['jira', 'youtrack', 'gitlab', 'ado', 'azure-devops', 'confluence'])
+          .optional(),
         dryRun: z.boolean().optional(),
       }),
     },

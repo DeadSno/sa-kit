@@ -127,17 +127,23 @@
     },
     "requirements": {
       "default": {
-        "requireBusinessGoal": false
+        "requireBusinessGoal": false,
+        "requireScenarioAspects": false
       },
       "type": "object",
       "properties": {
         "requireBusinessGoal": {
           "default": false,
           "type": "boolean"
+        },
+        "requireScenarioAspects": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
-        "requireBusinessGoal"
+        "requireBusinessGoal",
+        "requireScenarioAspects"
       ],
       "additionalProperties": false
     },

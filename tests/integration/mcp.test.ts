@@ -1136,6 +1136,87 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
+  it('F-35.1: sa_sync_jira tracker=confluence — pull pages, versioned PUT push и dryRun на локальном стабе', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const seen: { method?: string; url?: string; body: string; auth?: string }[] = [];
+    const cf = createHttp((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        seen.push({ method: req.method, url: req.url, body, auth: req.headers.authorization });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (req.method === 'GET') {
+          res.end(
+            JSON.stringify({
+              results: [
+                {
+                  id: '777',
+                  title: 'История',
+                  version: { number: 3 },
+                  body: { storage: { value: '<p>Описание из Confluence</p>' } },
+                },
+              ],
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ id: '778' }));
+        }
+      });
+    });
+    await new Promise<void>((r) => cf.listen(0, '127.0.0.1', () => r()));
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-confluence-'));
+    const saved = { ...process.env };
+    try {
+      const port = (cf.address() as { port: number }).port;
+      process.env.CONFLUENCE_BASE_URL = `http://127.0.0.1:${port}`;
+      process.env.CONFLUENCE_TOKEN = 'cf-pat';
+      delete process.env.CONFLUENCE_EMAIL;
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ include: ['*.md'] }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'us.md'),
+        '---\nid: US-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# История\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: done\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+        'utf8',
+      );
+      const pulled = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'confluence', projectKey: 'DEV', syncMode: 'pull' },
+        root,
+      )) as { pulled: number; documents: { path: string; content: string }[] };
+      expect(pulled.pulled).toBe(1);
+      expect(pulled.documents[0]?.path).toBe('CF-DEV-777.md');
+      expect(pulled.documents[0]?.content).toContain('Описание из Confluence');
+      expect(seen[0]?.auth).toBe('Bearer cf-pat');
+      const writesBefore = seen.filter((s) => s.method !== 'GET').length;
+      const dry = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'confluence', projectKey: 'DEV', syncMode: 'push', dryRun: true },
+        root,
+      )) as { dryRun: boolean; pushed: number };
+      expect(dry.dryRun).toBe(true);
+      expect(dry.pushed).toBe(1);
+      expect(seen.filter((s) => s.method !== 'GET').length).toBe(writesBefore);
+      const pushed = (await callTool(
+        'sa_sync_jira',
+        { tracker: 'confluence', projectKey: 'DEV', syncMode: 'push' },
+        root,
+      )) as { pushed: number; updated: number; created: number };
+      expect(pushed.updated).toBe(1);
+      expect(seen.some((s) => s.method === 'PUT' && s.url?.includes('/content/777'))).toBe(true);
+      expect(seen.find((s) => s.method === 'PUT')?.body).toContain('"number":4');
+    } finally {
+      Object.keys(process.env).forEach((k) => {
+        if (!(k in saved)) delete process.env[k];
+      });
+      Object.assign(process.env, saved);
+      cf.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('F-01.3: эквивалентность MCP и core-runStructural для одного документа', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-equiv-'));
     try {
@@ -1186,6 +1267,8 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
         'GITLAB_TOKEN',
         'AZURE_DEVOPS_BASE_URL',
         'AZURE_DEVOPS_TOKEN',
+        'CONFLUENCE_BASE_URL',
+        'CONFLUENCE_TOKEN',
       ]) {
         delete process.env[key];
       }
@@ -1201,6 +1284,9 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       await expect(
         callTool('sa_sync_jira', { projectKey: 'MyProj', tracker: 'ado' }, root),
       ).rejects.toThrow(/AZURE_DEVOPS_BASE_URL, AZURE_DEVOPS_TOKEN/);
+      await expect(
+        callTool('sa_sync_jira', { projectKey: 'DEV', tracker: 'confluence' }, root),
+      ).rejects.toThrow(/CONFLUENCE_BASE_URL, CONFLUENCE_TOKEN/);
     } finally {
       Object.keys(process.env).forEach((k) => {
         if (!(k in saved)) delete process.env[k];

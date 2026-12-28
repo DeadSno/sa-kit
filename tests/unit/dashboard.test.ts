@@ -9,7 +9,38 @@ import {
   renderDashboardHtml,
   runStructural,
   summarizeHistoryBy,
+  summarizeHistoryTrend,
 } from '../../src/core/index.js';
+
+describe('F-37.1: трендовые метрики истории', () => {
+  it('gatePassRate/dropRate/maxDrop/stale считаются детерминированно от переданного now', () => {
+    const entries = [
+      { ts: '2026-01-01T00:00:00Z', score: 100, exitCode: 0 },
+      { ts: '2026-01-02T00:00:00Z', score: 90, exitCode: 1 },
+      { ts: '2026-01-03T00:00:00Z', score: 95, exitCode: 0 },
+      { ts: '2026-01-04T00:00:00Z', score: 80 },
+    ];
+    const trend = summarizeHistoryTrend(entries, new Date('2026-03-01T00:00:00Z'));
+    expect(trend).toMatchObject({
+      runs: 4,
+      firstScore: 100,
+      lastScore: 80,
+      delta: -20,
+      bestScore: 100,
+      worstScore: 80,
+      maxDrop: 15,
+      dropRate: 67,
+      gateRuns: 3,
+      gatePassRate: 67,
+      ageDays: 56,
+      stale: true,
+    });
+    expect(summarizeHistoryTrend([], new Date('2026-03-01T00:00:00Z'))).toEqual({ runs: 0 });
+    const html = renderDashboardHtml(entries);
+    expect(html).toContain('макс. просадка: 15');
+    expect(html).toContain('gate пройден: 67%');
+  });
+});
 
 describe('F-37.2: dashboard', () => {
   it('parseHistory пропускает битые строки и считает пропущенные', () => {

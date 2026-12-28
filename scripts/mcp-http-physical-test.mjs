@@ -65,6 +65,34 @@ const adoStub = createServer((req, res) => {
 });
 await new Promise((r) => adoStub.listen(3728, '127.0.0.1', r));
 
+// F-35.1: Confluence стаб (pages по spaceKey).
+let cfHits = 0;
+const cfStub = createServer((req, res) => {
+  cfHits++;
+  let body = '';
+  req.on('data', (c) => (body += c.toString('utf8')));
+  req.on('end', () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.method === 'GET') {
+      res.end(
+        JSON.stringify({
+          results: [
+            {
+              id: '777',
+              title: 'История',
+              version: { number: 3 },
+              body: { storage: { value: '<p>Описание из Confluence</p>' } },
+            },
+          ],
+        }),
+      );
+    } else {
+      res.end(JSON.stringify({ id: '778' }));
+    }
+  });
+});
+await new Promise((r) => cfStub.listen(3729, '127.0.0.1', r));
+
 const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'), '--http'], {
   cwd: repoRoot,
   env: {
@@ -75,6 +103,8 @@ const child = spawn(process.execPath, [join(repoRoot, 'dist', 'mcp', 'server.js'
     GITLAB_TOKEN: 'gl-token',
     AZURE_DEVOPS_BASE_URL: 'http://127.0.0.1:3728/my-org',
     AZURE_DEVOPS_TOKEN: 'ado-pat',
+    CONFLUENCE_BASE_URL: 'http://127.0.0.1:3729',
+    CONFLUENCE_TOKEN: 'cf-pat',
   },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
@@ -211,6 +241,19 @@ try {
     `hits=${adoHits} pulled=${adoSynced.structuredContent?.pulled}`,
   );
   adoStub.close();
+  const cfSynced = await client.callTool({
+    name: 'sa_sync_jira',
+    arguments: { tracker: 'confluence', projectKey: 'DEV', syncMode: 'pull' },
+  });
+  check(
+    'F-35.1: MCP по HTTP sync tracker=confluence pull работает',
+    cfSynced.isError !== true &&
+      cfSynced.structuredContent?.pulled === 1 &&
+      String(cfSynced.structuredContent?.documents?.[0]?.path ?? '').includes('CF-DEV-777') &&
+      cfHits >= 1,
+    `hits=${cfHits} pulled=${cfSynced.structuredContent?.pulled}`,
+  );
+  cfStub.close();
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

@@ -10,6 +10,85 @@ export interface HistoryEntry {
   /** F-37.2: метки прогона для трендов (`lint --history-version/--history-team`). */
   version?: string;
   team?: string;
+  /** F-37.1: exit-код прогона lint (для gate pass rate). */
+  exitCode?: number;
+  /** F-37.1: метки этапа/роли/домена прогона (`lint --gate/--role/--domain`). */
+  gate?: string;
+  role?: string;
+  domain?: string;
+}
+
+export interface HistoryTrendSummary {
+  runs: number;
+  firstScore?: number;
+  lastScore?: number;
+  delta?: number;
+  bestScore?: number;
+  worstScore?: number;
+  /** Наибольшее снижение score между соседними прогонами (0, если снижений не было). */
+  maxDrop?: number;
+  /** Доля переходов между прогонами со снижением score, %. */
+  dropRate?: number;
+  /** Прогонов с известным exitCode и доля успешных (exitCode===0), %. */
+  gateRuns?: number;
+  gatePassRate?: number;
+  lastTs?: string;
+  /** Полных дней с последнего прогона до `now`. */
+  ageDays?: number;
+  /** Последний прогон старше 30 дней. */
+  stale?: boolean;
+}
+
+/**
+ * F-37.1: трендовые метрики истории — крайние/лучшее score, максимальная просадка
+ * и доля снижений между соседними прогонами, gate pass rate по exitCode записей,
+ * возраст последнего прогона (stale > 30 дней). Время до утверждения (time-to-approve)
+ * из JSONL не вычисляется: в истории нет событий утверждения.
+ */
+export function summarizeHistoryTrend(
+  entries: HistoryEntry[],
+  now: Date = new Date(),
+): HistoryTrendSummary {
+  const runs = entries.length;
+  if (runs === 0) return { runs: 0 };
+  const scores = entries.map((e) => e.score);
+  const first = entries[0];
+  const last = entries[runs - 1];
+  let maxDrop = 0;
+  let drops = 0;
+  for (let i = 1; i < runs; i++) {
+    const d = (entries[i - 1]?.score ?? 0) - (entries[i]?.score ?? 0);
+    if (d > 0) drops++;
+    if (d > maxDrop) maxDrop = d;
+  }
+  const gateEntries = entries.filter((e) => e.exitCode !== undefined);
+  const gatePass = gateEntries.filter((e) => e.exitCode === 0).length;
+  const lastTime = last?.ts ? Date.parse(last.ts) : Number.NaN;
+  const ageDays = Number.isFinite(lastTime)
+    ? Math.max(0, Math.floor((now.getTime() - lastTime) / 86_400_000))
+    : undefined;
+  return {
+    runs,
+    firstScore: first?.score,
+    lastScore: last?.score,
+    ...(runs > 1 ? { delta: (last?.score ?? 0) - (first?.score ?? 0) } : {}),
+    bestScore: Math.max(...scores),
+    worstScore: Math.min(...scores),
+    ...(runs > 1
+      ? {
+          maxDrop,
+          dropRate: Math.round((drops / (runs - 1)) * 100),
+        }
+      : {}),
+    ...(gateEntries.length > 0
+      ? {
+          gateRuns: gateEntries.length,
+          gatePassRate: Math.round((gatePass / gateEntries.length) * 100),
+        }
+      : {}),
+    ...(last?.ts ? { lastTs: last.ts } : {}),
+    ...(ageDays !== undefined ? { ageDays, stale: ageDays > 30 } : {}),
+  };
 }
 
 export interface HistoryGroupSummary {
@@ -264,6 +343,18 @@ export function renderDashboardHtml(
       .join('\n')}</tbody></table>`;
   const byVersion = summarizeHistoryBy(entries, 'version');
   const byTeam = summarizeHistoryBy(entries, 'team');
+  const trend = summarizeHistoryTrend(entries);
+  const trendParts = [
+    trend.maxDrop !== undefined ? `макс. просадка: ${trend.maxDrop}` : '',
+    trend.dropRate !== undefined ? `снижений: ${trend.dropRate}%` : '',
+    trend.gatePassRate !== undefined
+      ? `gate пройден: ${trend.gatePassRate}% (${trend.gateRuns} прогонов с exitCode)`
+      : '',
+    trend.ageDays !== undefined
+      ? `последний прогон: ${trend.ageDays} дн. назад${trend.stale ? ' (stale >30 дн.)' : ''}`
+      : '',
+  ].filter(Boolean);
+  const trendLine = trendParts.length > 0 ? `<p>${escapeHtml(trendParts.join(', '))}</p>` : '';
   const trendsBlock = [
     byVersion.length > 0 ? trendTable('Тренды по версиям', byVersion) : '',
     byTeam.length > 0 ? trendTable('Тренды по командам', byTeam) : '',
@@ -289,6 +380,7 @@ export function renderDashboardHtml(
 <body>
 <h1>${escapeHtml(title)}</h1>
 <p>Прогонов: ${entries.length}${delta !== undefined ? `, тренд score: ${delta >= 0 ? '+' : ''}${delta}` : ''}</p>
+${trendLine}
 ${last ? `<p class="big">${last.score}</p>` : '<p>Нет данных истории</p>'}
 ${sparkline}
 <h2>История прогонов</h2>

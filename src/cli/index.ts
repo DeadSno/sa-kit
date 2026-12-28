@@ -95,6 +95,7 @@ import {
   saveBaseline,
   suggestFrontmatterRelations,
   summarizeHistoryBy,
+  summarizeHistoryTrend,
   TARGET_TEMPLATES,
   TEMPLATES,
   type TestFramework,
@@ -967,6 +968,10 @@ program
           ...(typeof opts.historyTeam === 'string' && opts.historyTeam
             ? { team: opts.historyTeam }
             : {}),
+          exitCode: report.exitCode,
+          ...(typeof opts.gate === 'string' && opts.gate ? { gate: opts.gate } : {}),
+          ...(typeof opts.role === 'string' && opts.role ? { role: opts.role } : {}),
+          ...(config.domain ? { domain: config.domain } : {}),
         };
         try {
           writeFileSync(historyPath, `${JSON.stringify(entry)}\n`, { flag: 'a', encoding: 'utf8' });
@@ -1481,6 +1486,7 @@ program
               entries,
               skipped,
               ...(first && last && entries.length > 1 ? { delta: last.score - first.score } : {}),
+              trend: summarizeHistoryTrend(entries),
               ...(byVersion.length > 0 ? { byVersion } : {}),
               ...(byTeam.length > 0 ? { byTeam } : {}),
               ...(blockers ? { blockers } : {}),

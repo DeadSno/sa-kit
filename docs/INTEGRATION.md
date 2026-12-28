@@ -112,6 +112,16 @@ CLI-режим (F-36.3): `sa-kit interview [paths...] --format text|json [--fail
 реестры) без текста источника/секретов; `--fail-on-questions` возвращает exit 1, если вопросы
 есть (гейт готовности к интервью). Ответы по-прежнему фиксируются только человеком.
 
+## Трендовые метрики истории (F-37.1)
+
+`summarizeHistoryTrend(entries)` (и поле `trend` в `dashboard --format json`) считает по JSONL-истории:
+`best/worst/first/last` score и `delta`, `maxDrop` — наибольшее снижение между соседними прогонами,
+`dropRate` — долю переходов со снижением, `gateRuns`/`gatePassRate` — долю прогонов с `exitCode === 0`
+среди записей с известным exitCode, `ageDays`/`stale` — возраст последнего прогона (>30 дней — stale).
+`lint --history` пишет в запись `exitCode`, а при флагах — `gate`, `role`, `domain`
+(наряду с прежними `version`/`team`). Время до утверждения (time-to-approve) из истории не вычисляется:
+в JSONL нет событий утверждения.
+
 ## Политики гейтов (F-37.2)
 
 Декларативный CI-гейт по JSON-отчёту: `sa-kit gate --report report.json --policy gate.json
@@ -383,6 +393,13 @@ NFR-документы без схемы и с неполной схемой. Я
 задаются frontmatter-полем `invariants` или `dataModel.invariants` (массив строк); пустой
 список или пустая строка дают warn.
 
+## Аспекты сценариев (SA-STR-051, opt-in)
+
+При `requirements.requireScenarioAspects: true` SA-STR-051 проверяет разделы «Сценарий…/Scenario…»
+в US/UC-документах на группы аспектов: границы, авторизация, конкурентность, предусловия
+(`Given`/`Предусловие`) и постусловия (`Then`/`постусловие`). Отсутствующие группы перечисляются
+в одном warn по сценарию; без opt-in правило выключено.
+
 ## Таблицы истинности/решений (SA-STR-050)
 
 Под заголовками «Таблица истинности/решений», «decision table» или «бизнес-правил» markdown-таблица
@@ -521,6 +538,7 @@ JUnit-ссылки сохраняется в `refs[].status` и виден в т
 | YouTrack sync | `YOUTRACK_BASE_URL`, `YOUTRACK_TOKEN` | MCP `sa_sync_jira` (`tracker: "youtrack"`) |
 | GitLab sync | `GITLAB_BASE_URL`, `GITLAB_TOKEN` | MCP `sa_sync_jira` (`tracker: "gitlab"`) |
 | Azure DevOps sync | `AZURE_DEVOPS_BASE_URL`, `AZURE_DEVOPS_TOKEN` | MCP `sa_sync_jira` (`tracker: "ado"` / `"azure-devops"`, PAT Basic) |
+| Confluence sync | `CONFLUENCE_BASE_URL`, `CONFLUENCE_TOKEN` (+ опц. `CONFLUENCE_EMAIL`) | MCP `sa_sync_jira` (`tracker: "confluence"`, spaceKey; Basic email:token или Bearer PAT) |
 | Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
 | MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
 | Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |
@@ -533,7 +551,7 @@ CI-шаблоны `ci/*.example.yml` и composite-action не содержат �
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
-`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "confluence"`, `syncMode: "push" | "pull" | "bidirectional"`,
 `dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
 egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`
 или loopback. При `privacy: "local-only"` внешний трекер отклоняется (допускается только
@@ -543,7 +561,8 @@ Rate-limit политика (F-35.1): только GET/HEAD повторяютс
 мутирующие запросы не повторяются, чтобы не дублировать записи.
 (`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN`, `YOUTRACK_BASE_URL`/`YOUTRACK_TOKEN`,
 `GITLAB_BASE_URL`/`GITLAB_TOKEN` или `AZURE_DEVOPS_BASE_URL`/`AZURE_DEVOPS_TOKEN`
-(база с организацией, напр. `https://dev.azure.com/my-org`; projectKey — имя проекта),
+(база с организацией, напр. `https://dev.azure.com/my-org`; projectKey — имя проекта)
+или `CONFLUENCE_BASE_URL`/`CONFLUENCE_TOKEN` (+ `CONFLUENCE_EMAIL` для Basic; projectKey — spaceKey),
 для GitLab projectKey — путь проекта `group/proj`). Push идемпотентен:
 существующие issue обновляются по заголовку, новые создаются; результат содержит `audit`
 (список планируемых/выполненных операций) и `dryRun`.

@@ -3654,6 +3654,66 @@ export const RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-33.3: полнота сценариев по аспектам (opt-in: requirements.requireScenarioAspects).
+    // Сценарий = раздел «Сценарий/Scenario» в US/UC-документе; проверяются группы
+    // границ, авторизации, конкурентности, предусловий (Given) и постусловий (Then).
+    id: 'SA-STR-051',
+    title: 'Сценарий без аспектов: границы/авторизация/конкурентность/пред- и постусловия',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.requirements?.requireScenarioAspects) return [];
+      const type = doc.frontmatter?.type;
+      const id = doc.frontmatter?.id;
+      const isScenarioDoc =
+        type === 'user-story' || type === 'use-case' || /^(?:US|UC)-/.test(id ?? '');
+      if (!isScenarioDoc) return [];
+      const aspects: { label: string; re: RegExp }[] = [
+        {
+          label: 'границы',
+          re: /границ|граничн|boundary|edge case|минимум|максимум|пуст\w*\s+значени|null|0\s+элемент/i,
+        },
+        {
+          label: 'авторизация',
+          re: /авториз|аутентиф|прав\w*\s+доступ|роль польз|permission|unauthor|forbidden|401|403/i,
+        },
+        {
+          label: 'конкурентность',
+          re: /конкурент|параллельн|одновременн|race condition|concurren|блокировк\w*\s+запис/i,
+        },
+        {
+          label: 'предусловия',
+          re: /предуслови|precondition|\bGiven\b|допустим,\s|исходн\w+\s+состояни/i,
+        },
+        {
+          label: 'постусловия',
+          re: /постуслови|postcondition|\bThen\b|тогда\s|результат\w*\s+должен/i,
+        },
+      ];
+      const out: Diagnostic[] = [];
+      const cap = diagCap(config);
+      const lines = doc.source.split('\n');
+      const docEnd = doc.collectionEndLine ?? lines.length;
+      for (const h of doc.headings) {
+        if (!/^(?:сценари|scenario)/i.test(h.text.trim())) continue;
+        const next = doc.headings.find((x) => x.line > h.line && x.depth <= h.depth);
+        const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
+        const text = lines.slice(h.line, endLine).join('\n');
+        const missing = aspects.filter((a) => !a.re.test(text)).map((a) => a.label);
+        if (missing.length === 0) continue;
+        const title = h.text.trim();
+        countCapped(cap, out, () =>
+          diag(
+            'SA-STR-051',
+            `Сценарий «${title}» не покрывает аспекты: ${missing.join(', ')}`,
+            lineRange(h.line),
+          ),
+        );
+      }
+      finishDiagCap(cap, out, 'SA-STR-051', topRange());
+      return out;
+    },
+  },
 ];
 
 export {

@@ -602,7 +602,9 @@ export async function callTool(
             ? 'gitlab'
             : args.tracker === 'ado' || args.tracker === 'azure-devops'
               ? 'ado'
-              : 'jira';
+              : args.tracker === 'confluence'
+                ? 'confluence'
+                : 'jira';
       const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
       // F-35.1: dry-run — читаем, но не пишем в трекер.
       const dryRun = args.dryRun === true;
@@ -616,7 +618,9 @@ export async function callTool(
             ? /^[A-Za-z0-9][A-Za-z0-9_./-]*$/
             : tracker === 'ado'
               ? /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/
-              : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+              : tracker === 'confluence'
+                ? /^[A-Za-z][A-Za-z0-9_-]*$/
+                : /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
       if (!keyRe.test(syncProjectKey)) {
         throw new Error(`sa_sync_jira: некорректный projectKey "${syncProjectKey}"`);
       }
@@ -763,6 +767,117 @@ export async function callTool(
         }
         adoResult.audit = audit;
         return adoResult;
+      }
+      if (tracker === 'confluence') {
+        // F-35.1: Confluence pages по spaceKey; auth — Basic email:token или Bearer PAT.
+        const cfBase = process.env.CONFLUENCE_BASE_URL?.replace(/\/$/, '');
+        const cfToken = process.env.CONFLUENCE_TOKEN;
+        const cfEmail = process.env.CONFLUENCE_EMAIL;
+        if (!cfBase || !cfToken) {
+          throw new Error(
+            'sa_sync_jira (confluence) требует env CONFLUENCE_BASE_URL, CONFLUENCE_TOKEN',
+          );
+        }
+        const cfAuth = cfEmail
+          ? `Basic ${Buffer.from(`${cfEmail}:${cfToken}`).toString('base64')}`
+          : `Bearer ${cfToken}`;
+        const cfFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+          fetchJsonGuarded(
+            cfBase,
+            path,
+            {
+              ...init,
+              headers: {
+                authorization: cfAuth,
+                accept: 'application/json',
+                'content-type': 'application/json',
+                ...(init.headers ?? {}),
+              },
+            },
+            privacy,
+          );
+        const cfResult: Record<string, unknown> = {
+          syncMode,
+          projectKey: syncProjectKey,
+          tracker,
+          dryRun,
+        };
+        interface ConfluencePage {
+          id?: string;
+          title?: string;
+          version?: { number?: number };
+          body?: { storage?: { value?: string } };
+        }
+        const pages: ConfluencePage[] = [];
+        for (let start = 0; start < 10_000; start += 100) {
+          const data = (await cfFetch(
+            `/wiki/rest/api/content?type=page&spaceKey=${encodeURIComponent(syncProjectKey)}&expand=body.storage,version&limit=100&start=${start}`,
+          )) as { results?: ConfluencePage[] };
+          const rows = data.results ?? [];
+          pages.push(...rows);
+          if (rows.length < 100) break;
+        }
+        const plainHtml = (html: string): string =>
+          html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ');
+        if (syncMode === 'pull' || syncMode === 'bidirectional') {
+          cfResult.documents = pages.map((page) => {
+            const key = safePullKey(`CF-${syncProjectKey}-${page.id ?? '0'}`);
+            const summary = oneLine(page.title ?? key);
+            return {
+              path: `${key}.md`,
+              content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(plainHtml(page.body?.storage?.value ?? ''))}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+              status: 'current',
+            };
+          });
+          cfResult.pulled = pages.length;
+        }
+        if (syncMode === 'push' || syncMode === 'bidirectional') {
+          const byTitle = new Map<string, ConfluencePage>();
+          for (const page of pages) {
+            if (page.title && page.id) byTitle.set(page.title, page);
+          }
+          let created = 0;
+          let updated = 0;
+          for (const issue of exportedIssues()) {
+            const summary = oneLine(String(issue.fields.summary ?? issue.key));
+            const description = safeBody(String(issue.fields.description ?? ''));
+            const existing = byTitle.get(summary);
+            const body = {
+              type: 'page',
+              title: summary,
+              space: { key: syncProjectKey },
+              body: { storage: { value: description, representation: 'storage' } },
+            };
+            if (existing?.id) {
+              audit.push(`PUT page ${existing.id}`);
+              if (!dryRun) {
+                await cfFetch(`/wiki/rest/api/content/${existing.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    ...body,
+                    id: existing.id,
+                    version: { number: (existing.version?.number ?? 1) + 1 },
+                  }),
+                });
+              }
+              updated++;
+            } else {
+              audit.push(`POST page ${summary}`);
+              if (!dryRun) {
+                await cfFetch('/wiki/rest/api/content', {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                });
+              }
+              created++;
+            }
+          }
+          cfResult.pushed = created + updated;
+          cfResult.created = created;
+          cfResult.updated = updated;
+        }
+        cfResult.audit = audit;
+        return cfResult;
       }
       if (tracker === 'gitlab') {
         const glBase = process.env.GITLAB_BASE_URL?.replace(/\/$/, '');

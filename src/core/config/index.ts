@@ -434,12 +434,13 @@ export const SaKitConfigSchema = z.strictObject({
       requireDefinitions: z.boolean().default(false),
     })
     .default(() => ({ terms: [], requireDefinitions: false })),
-  // F-30.2: требовать бизнес-цель/источник у требований (SA-STR-047, opt-in).
+  // F-30.2/F-33.3: opt-in требования к полноте (SA-STR-047 бизнес-цель, SA-STR-051 аспекты сценариев).
   requirements: z
     .strictObject({
       requireBusinessGoal: z.boolean().default(false),
+      requireScenarioAspects: z.boolean().default(false),
     })
-    .default(() => ({ requireBusinessGoal: false })),
+    .default(() => ({ requireBusinessGoal: false, requireScenarioAspects: false })),
   ids: z
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),

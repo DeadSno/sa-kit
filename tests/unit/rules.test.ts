@@ -1963,6 +1963,41 @@ describe('F-33.3: SA-STR-050 таблицы истинности/решений'
   });
 });
 
+describe('F-33.3: SA-STR-051 аспекты сценариев (opt-in)', () => {
+  const doc = (body: string): string =>
+    `---\nid: US-907\ntype: user-story\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nКак пользователь, я хочу оплачивать, чтобы был результат.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run051 = (src: string, enabled = true) => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.requirements.requireScenarioAspects = enabled;
+    return (
+      runStructural([{ path: 'us.md', source: src }], config).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-051');
+  };
+  it('off по умолчанию; неполный сценарий перечисляет отсутствующие аспекты; полный — чисто', () => {
+    const thin = doc(
+      '## Сценарий оплаты\n\nGiven заказ создан. When покупатель оплачивает. Then заказ оплачен.',
+    );
+    expect(run051(thin, false)).toHaveLength(0);
+    const flagged = run051(thin);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.message).toContain('границы');
+    expect(flagged[0]?.message).toContain('авторизация');
+    expect(flagged[0]?.message).toContain('конкурентность');
+    const full = doc(
+      [
+        '## Сценарий оплаты',
+        '',
+        'Предусловие: заказ создан, пользователь авторизован с правом оплаты.',
+        'Граница: сумма на границе минимума, пустое значение обрабатывается.',
+        'When покупатель оплачивает параллельно из двух вкладок (конкурентность, блокировка записи).',
+        'Then заказ оплачен, постусловие: статус Paid.',
+      ].join('\n'),
+    );
+    expect(run051(full)).toHaveLength(0);
+    expect(run051(doc('Обычный текст без сценария.'))).toHaveLength(0);
+  });
+});
+
 describe('F-34.2: SA-STR-049 DFD-диаграммы', () => {
   const doc = (body = ''): string =>
     `---\nid: FR-905\ntype: prd\ntitle: Потоки данных\nstatus: draft\n---\n\n# Потоки данных\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
