@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (109): закрытие P2-36.1–P2-36.3 (внешние корпуса, hold-out, provenance)
+
+- **P2-36.1**: независимая внешняя оценка подключена через PROMISE_exp, ReqEval и INCOSE GtWR (`scripts/corpus-eval.mjs`). Задача закрыта с принятыми ограничениями: собственный корпус остаётся преимущественно синтетическим (434/487), external-позитивы в нём есть только у SA-STR-006/017/018/019/020, 35 clone-групп/106 записей не являются независимыми наблюдениями, а номиналы без числа в SA-STR-030 сознательно не флагаются. Расширение external-разметки на остальные правила зафиксировано в `docs/BENCHMARK.md` как направление будущих исследований, а не как выполненное покрытие.
+- **P2-36.2**: `holdoutSplit` (sha256(text), dev 70% / test 30%) и `cloneGroupsOf` реализованы и покрыты unit- и physical-тестами. Исторические донастройки не переизмеряются, поскольку кода соответствующих проходов в репозитории нет; протокол применяется к будущим изменениям.
+- **P2-36.3**: `rules --provenance --external-metrics` публикует per-rule `synthetic/external/none` и отдельные external precision / recall lower bound. Вывод не является сертификацией и не приравнивает synthetic gate к точности на независимых требованиях.
+- Проверено на собранном `dist`: `tests/unit/provenance.test.ts` — 5/5; `rules --provenance --external-metrics` — exit 0 (SA-STR-006/017/019/020: 100%/100% на external, SA-STR-018: 100%/25%); `corpus-eval --clone-groups --fail-under-precision 90 --fail-under-recall 90` — exit 0 (35 групп, 106 записей, production micro 100%/100%); `scripts/holdout-physical-test.mjs` — PASS.
+
 ### Проход 2026-12-28 (108): P0-20, P0-21, P1-57, P2-80…P2-88, F-38 (кастомные правила, коллекции, реестры, локализация, CI)
 
 - **P0-20.1–P0-20.3**: `kind=pattern` переведён на однократную компиляцию регулярки на исполнение правила (`new RegExp(rule.pattern, 'giu')`) + `segment.text.matchAll(re)` с пропуском пустых матчей (`m[0] === ''`) — паттерны `x*`, `(?:)`, `^`, `a?` больше не зависают (раньше `while (m !== null)` крутился на месте); регрессия в `tests/unit/custom-rules.test.ts` + CLI-фикстура с таймаутом.
