@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (118): закрытие P2-106/P2-107 (EN-справка, .adoc в VS Code)
+
+- **P2-106.1–P2-106.2**: `CLI_EN_PHRASES` дополнен дефолтами `--pack-init` (`"Новое правило"`, `"Нарушение правила: {match}"`) и описанием `--preset` в `review --help`; сэмплы добавлены в `tests/unit/cli-i18n.test.ts`, а список EN-проверки `--help` в `cli-physical-test.mjs` расширен командами `rules`, `review`, `baseline`, `history`, `migrate` (ранее пропущенными — из-за этого дефект не ловился). Физический прогон всех 17 `--help` при `locale=en` на `dist` — без кириллицы.
+- **P2-107.1–P2-107.3**: расширение VS Code после P2-99 обслуживает не только Markdown, но и AsciiDoc: `LANGUAGE_IDS = ['markdown','asciidoc']`, провайдеры (CodeLens/CodeAction/Definition/Reference/Hover/Rename) регистрируются для обоих языков, `isLintable` и предупреждения обновлены, `vscode-extension/package.json` добавляет `onLanguage:asciidoc` и условие меню `editorLangId == markdown || editorLangId == asciidoc`. Физически: `pnpm typecheck && pnpm build` расширения (бандл содержит `asciidoc`), LSP на `.adoc` выдаёт те же 5 диагностик, что и CLI.
+
+Проверено: root `npm run typecheck`, `npm run lint`, `npm test` 505/505 (41 файл), `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%; `vscode-extension` typecheck/build PASS.
+
 ### Проход 2026-12-29 (117): закрытие P2-105 (экранирование графа Mermaid/DOT)
 
 - **P2-105.1–P2-105.3**: `formatGraph` (`src/core/graph/index.ts:732`) экранирует ID в подписях Mermaid entity-кодами `#NNN;` (переводы строк → `<br/>`) и в DOT (`\\`, `\"`, `\\r`, `\\n`); генератор ID узлов Mermaid теперь уникален для разных исходных ID с одинаковым санитизированным именем (`FR-01` → `n_FR01`, `FR_01` → `n_FR01_2`), обычные ID не меняются. При кастомном `ids.patterns` вида `^FR-[^\n]+$` враждебный frontmatter `id` больше не инъецирует `click A "javascript:alert(1)"` в `sa-kit graph --format mermaid|dot`. Регрессии в `tests/unit/graph.test.ts` + физический сценарий в `cli-physical-test.mjs`.

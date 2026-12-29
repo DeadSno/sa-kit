@@ -34,6 +34,10 @@ describe('F-19.2: EN-каталог CLI-строк', () => {
     'sa-kit: Doorstop: в C:\\tmp\\docs не найдено YAML-файлов документов',
     'sa-kit: Неизвестный домен "x": ожидается bank, insurance',
     'sa-kit: ZIP: запись word/document.xml превысила лимит распакованных данных ZIP (max 33554432)',
+    // P2-106
+    '(default: "Новое правило")',
+    '(default: "Нарушение правила: {match}")',
+    '--preset <name>      пресет конвенций (zooticket|speckit|openspec|gost)',
   ];
   it('переводит команды/опции/ошибки без кириллицы, в том числе после переноса строки', () => {
     for (const s of samples) {

@@ -26,7 +26,9 @@ import {
   type SaKitConfig,
 } from '../../src/core/index.js';
 
-const LANGUAGE_ID = 'markdown';
+// P2-107: AsciiDoc поддерживается ядром (P2-99), поэтому расширение обслуживает
+// оба language id — те же диагностики/CodeLens/hover/quick-fix, что и для Markdown.
+const LANGUAGE_IDS = ['markdown', 'asciidoc'] as const;
 
 let collection: vscode.DiagnosticCollection;
 let output: vscode.OutputChannel;
@@ -95,7 +97,8 @@ function toVsDiagnostic(d: Diagnostic): vscode.Diagnostic {
 
 /** Расширение активно только в проектах с sa-kit.config.json или при явном saKit.enabled=true. */
 function isLintable(doc: vscode.TextDocument): boolean {
-  if (doc.languageId !== LANGUAGE_ID || doc.uri.scheme !== 'file') return false;
+  if (!(LANGUAGE_IDS as readonly string[]).includes(doc.languageId) || doc.uri.scheme !== 'file')
+    return false;
   const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
   const folderPath = folder?.uri.fsPath ?? '';
   // Живая проверка (P2-45): объявленный boolean без default VS Code отдаёт из get()
@@ -636,7 +639,7 @@ const diagnosticsExplorer = new DiagnosticsExplorerProvider();
 async function extractSelectedToRequirement(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor || !isLintable(editor.document)) {
-    void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+    void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown/AsciiDoc');
     return;
   }
   const doc = editor.document;
@@ -771,29 +774,23 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     statusBar,
     codeLensEmitter,
-    vscode.languages.registerCodeLensProvider({ language: LANGUAGE_ID, scheme: 'file' }, lensProvider),
-    vscode.languages.registerCodeActionsProvider(
-      { language: LANGUAGE_ID, scheme: 'file' },
-      { provideCodeActions: provideQuickFixes },
-      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
-    ),
-    vscode.languages.registerDefinitionProvider(
-      { language: LANGUAGE_ID, scheme: 'file' },
-      { provideDefinition },
-    ),
-    vscode.languages.registerReferenceProvider(
-      { language: LANGUAGE_ID, scheme: 'file' },
-      { provideReferences },
-    ),
-    vscode.languages.registerHoverProvider({ language: LANGUAGE_ID, scheme: 'file' }, { provideHover }),
-    vscode.languages.registerRenameProvider(
-      { language: LANGUAGE_ID, scheme: 'file' },
-      { provideRenameEdits, prepareRename },
-    ),
+    ...LANGUAGE_IDS.flatMap((language) => {
+      const selector: vscode.DocumentSelector = { language, scheme: 'file' };
+      return [
+        vscode.languages.registerCodeLensProvider(selector, lensProvider),
+        vscode.languages.registerCodeActionsProvider(selector, { provideCodeActions: provideQuickFixes }, {
+          providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+        }),
+        vscode.languages.registerDefinitionProvider(selector, { provideDefinition }),
+        vscode.languages.registerReferenceProvider(selector, { provideReferences }),
+        vscode.languages.registerHoverProvider(selector, { provideHover }),
+        vscode.languages.registerRenameProvider(selector, { provideRenameEdits, prepareRename }),
+      ];
+    }),
     vscode.commands.registerCommand('saKit.lintFile', () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {
-        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown/AsciiDoc');
         return;
       }
       lintDocument(doc, true);
@@ -804,7 +801,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('saKit.reviewWithHostModel', async () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || !isLintable(doc)) {
-        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown');
+        void vscode.window.showWarningMessage('SA-Kit: активный файл не является Markdown/AsciiDoc');
         return;
       }
       let models: readonly vscode.LanguageModelChat[] = [];

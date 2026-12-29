@@ -535,6 +535,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['не найдено YAML-файлов документов', 'no YAML document files found'],
   ['документы не найдены в', 'no documents found in'],
   ['(YAML есть, но ни один не разобран как документ)', '(YAML exists, but no document was parsed)'],
+  // P2-106: дефолты rules --pack-init и описание --preset в review --help.
+  ['Новое правило', 'New rule'],
+  ['Нарушение правила: {match}', 'Rule violation: {match}'],
+  ['пресет конвенций', 'convention preset'],
   ['Неизвестный домен', 'Unknown domain'],
   ['ZIP: запись ', 'ZIP: entry '],
   ['превысила лимит распакованных данных ZIP', 'exceeded ZIP unpacked data limit'],

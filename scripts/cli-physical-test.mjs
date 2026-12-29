@@ -1005,6 +1005,12 @@ try {
     await runCli(['interview', '--help'], cliEnProj),
     await runCli(['generate-tests', '--help'], cliEnProj),
     await runCli(['init', '--help'], cliEnProj),
+    // P2-106: ранее не проверялись — в rules/review --help оставались русские дефолты
+    await runCli(['rules', '--help'], cliEnProj),
+    await runCli(['review', '--help'], cliEnProj),
+    await runCli(['baseline', '--help'], cliEnProj),
+    await runCli(['history', '--help'], cliEnProj),
+    await runCli(['migrate', '--help'], cliEnProj),
     await runCli(['doctor'], cliEnProj),
     await runCli(['rules'], cliEnProj),
     await runCli(['lint', '--format', 'bad'], cliEnProj),

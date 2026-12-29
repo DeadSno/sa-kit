@@ -18,7 +18,8 @@
   ],
   "activationEvents": [
     "workspaceContains:sa-kit.config.json",
-    "onLanguage:markdown"
+    "onLanguage:markdown",
+    "onLanguage:asciidoc"
   ],
   "main": "./dist/extension.js",
   "scripts": {
@@ -40,7 +41,7 @@
       "editor/context": [
         {
           "command": "saKit.extractRequirement",
-          "when": "editorHasSelection && editorLangId == markdown",
+          "when": "editorHasSelection && (editorLangId == markdown || editorLangId == asciidoc)",
           "group": "1_modification"
         }
       ]
