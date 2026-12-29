@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (114): P2-94 — кастомные префиксы ID (закрытие задачи)
+
+- **P2-94.2–P2-94.3**: конфиг `ids.prefixes` (`{"REQ":"prd","STORY":"user-story"}`, 2–6 заглавных букв, без переопределения встроенных `US/UC/FR/NFR/TC`) и конфиг-зависимый слой распознавания ID без глобального состояния. Новые функции `idTokenRegex/headingIdRegex/baseIdRegex/prefixesForType/typeForIdPrefix` в `src/core/ids/index.ts`; `ParsedDocument.idPrefixes` несёт префиксы воркспейса, `parseDocument`/`docsOfInputs`/`splitCollection`/`--fix` и кэш парсинга учитывают их. Проброс в правила (SA-STR-002/010/035/037), `patternForType`, граф, трассировку (включая `TraceOptions.prefixes`), навигацию (`findDeclarationLocations`/`tokenAtLine`/`planRename`/`computeDocumentLinks`), LSP и MCP; `assertBuiltinIdPattern` разрешает кастомный префикс только при объявлении в `ids.prefixes`, ReDoS-гард сохранён.
+- Регрессии: `tests/unit/custom-prefixes.test.ts` (6/6 — валидация конфига, формат/тип, индекс/граф/ссылки, коллекции `### REQ-201`, изоляция двух воркспейсов, MCP `sa_lint_structural` + LSP-индекс), физический сценарий в `scripts/cli-physical-test.mjs` (`lint` без SA-STR-002/010, `graph` с узлами REQ-101/STORY-001, `trace` с упоминанием в `src/app.ts`). Схема конфига, `sa-kit.config.example.json`, `docs/INTEGRATION.md` и ADR-5 в `docs/ARCHITECTURE.md` обновлены. Задача P2-94 закрыта.
+
 ### Проход 2026-12-29 (113): P1-61.4/61.5 (POS-слой, внешний сет 100%), P2-94.2 (frontmatterFieldMap)
 
 - **P1-61.4**: добавлен лёгкий POS/лемматический слой `src/core/rules/lexicon.ts` (`tokenize`, `lemmaOf`, `isVerbLike`, `isSentenceStart`, без новых зависимостей). SA-STR-018 ловит местоимение-подлежащее в середине предложения перед глаголом (`... and it is stored ...`), с guard'ами на expletive-конструкции («it is possible») и объектные местоимения («validate it»); SA-STR-031 расширен копулярными/посессивными вариантами («is able to», «has the ability to»); SA-STR-032 — «shall never», «is not allowed/permitted to», «нельзя/не следует»; SA-STR-033 — «right away», «at once», «without delay», «in a timely manner», «без промедления/в кратчайшие сроки». EN-перевод нового сообщения SA-STR-018 в reporter. Регрессии в `tests/unit/linguistic.test.ts` (7/7) + физический core/CLI-прогон на `dist`.

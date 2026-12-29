@@ -1,4 +1,4 @@
-import type { WorkspaceIndex } from '../ids/index.js';
+import { idTokenRegex, type WorkspaceIndex } from '../ids/index.js';
 import type { HeadingRef, ParsedDocument, SourceRange } from '../types/index.js';
 
 export function joinedText(doc: ParsedDocument): string {
@@ -291,11 +291,12 @@ export function registryStatusIssue(
   return undefined;
 }
 
-/** F-34.1: в строке/тексте записи есть ссылка на требование или URL. */
-export function hasRegistryLink(text: string): boolean {
+/** F-34.1/P2-94: в строке/тексте записи есть ссылка на требование (вкл. кастомные префиксы) или URL. */
+export function hasRegistryLink(text: string, prefixes?: Record<string, string>): boolean {
   return (
+    /https?:\/\/|\[[^\]]+\]\([^)]+\)/.test(text) ||
     /\b(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?\b/.test(text) ||
-    /https?:\/\/|\[[^\]]+\]\([^)]+\)/.test(text)
+    (prefixes ? idTokenRegex(prefixes).test(text) : false)
   );
 }
 

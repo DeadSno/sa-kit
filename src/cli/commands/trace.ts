@@ -117,7 +117,12 @@ export function registerTraceCommand(
         for (const preset of (opts.preset as string[]) ?? [])
           config = applySaKitPreset(config, preset);
         const reqFiles = collectFiles([], config, cwd);
-        const parsedDocs = readInputs(reqFiles, cwd).map((f) => parseDocument(f.path, f.source));
+        const parsedDocs = readInputs(reqFiles, cwd).map((f) =>
+          parseDocument(f.path, f.source, {
+            fieldMap: config.frontmatterFieldMap,
+            prefixes: config.ids.prefixes,
+          }),
+        );
         // P1-52: аналогично lint — пустой корпус из-за капа это ошибка, а не покрытие 0/0.
         if (reqFiles.length > 0 && parsedDocs.length === 0) {
           io.fail(
@@ -135,6 +140,7 @@ export function registerTraceCommand(
           includeDocs,
           excludeDocs: includeDocs ? config.include : undefined,
           junitFiles: ((opts.junit as string[]) ?? []).map((p) => resolve(cwd, p)),
+          prefixes: config.ids.prefixes,
         });
         const coverageThreshold = opts.failUnderCoverage as number | undefined;
         // F-30.3: gaps/impact/matrix поверх типизированного графа и trace-отчёта.

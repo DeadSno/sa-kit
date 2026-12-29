@@ -68,6 +68,7 @@ export function registerInterviewCommand(
             rootDir: cwd,
             requirementIds: reqIds,
             exclude: config.exclude,
+            prefixes: config.ids.prefixes,
           });
           for (const r of traceReport.requirements) {
             coveredAcByReq.set(

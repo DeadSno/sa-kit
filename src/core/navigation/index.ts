@@ -1,9 +1,10 @@
 import type { SaKitConfig } from '../config/index.js';
 import {
-  BASE_ID_RE,
   baseId,
+  baseIdRegex,
   collectDeclaredIds,
-  ID_TOKEN_REGEX,
+  type IdPrefixMap,
+  idTokenRegex,
   patternForType,
   TC_ID_RE,
 } from '../ids/index.js';
@@ -37,7 +38,10 @@ export function buildRequirementIndex(
 ): Map<string, RequirementInfo> {
   const index = new Map<string, RequirementInfo>();
   for (const input of inputs) {
-    const doc = parseDocument(input.path, input.source);
+    const doc = parseDocument(input.path, input.source, {
+      fieldMap: config.frontmatterFieldMap,
+      prefixes: config.ids.prefixes,
+    });
     const docs = expandCollection(doc, config);
     for (const d of docs) {
       const declared = collectDeclaredIds(d);
@@ -56,7 +60,7 @@ export function buildRequirementIndex(
       }
     }
   }
-  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+  const re = idTokenRegex(config.ids.prefixes);
   for (const input of inputs) {
     for (const line of input.source.split('\n')) {
       re.lastIndex = 0;
@@ -70,19 +74,22 @@ export function buildRequirementIndex(
 }
 
 /** Значение поля id во frontmatter (включая кавычки) и ID в заголовке до пунктуации (P2-7: из BASE_ID_RE). */
-const BASE_ID_BODY = BASE_ID_RE.source.replace(/^\^/, '').replace(/\$$/, '');
-const FM_ID_RE = new RegExp(`^\\s*id:\\s*["']?(${BASE_ID_BODY}(?:\\.AC\\d+)?)["']?`);
-const HEADING_DECL_RE = new RegExp(`^#{1,6}\\s+(?:${BASE_ID_BODY})`);
-
-export function findDeclarationLocations(inputs: NavInput[], token: string): DeclarationLocation[] {
+export function findDeclarationLocations(
+  inputs: NavInput[],
+  token: string,
+  prefixes?: IdPrefixMap,
+): DeclarationLocation[] {
   const targetBase = baseId(token);
+  const baseBody = baseIdRegex(prefixes).source.replace(/^\^/, '').replace(/\$$/, '');
+  const fmIdRe = new RegExp(`^\\s*id:\\s*["']?(${baseBody}(?:\\.AC\\d+)?)["']?`);
+  const headingDeclRe = new RegExp(`^#{1,6}\\s+${baseBody}`);
+  const tokenReOne = idTokenRegex(prefixes);
   const locations: DeclarationLocation[] = [];
   for (const input of inputs) {
     input.source.split('\n').forEach((line, lineIdx) => {
-      const fm = FM_ID_RE.exec(line);
-      const heading = HEADING_DECL_RE.test(line)
-        ? new RegExp(ID_TOKEN_REGEX.source).exec(line)
-        : null;
+      const fm = fmIdRe.exec(line);
+      tokenReOne.lastIndex = 0;
+      const heading = headingDeclRe.test(line) ? tokenReOne.exec(line) : null;
       const candidate = fm?.[1] ?? heading?.[0];
       if (!candidate || baseId(candidate) !== targetBase) return;
       const ch = line.indexOf(candidate);
@@ -101,8 +108,9 @@ export function findDeclarationLocations(inputs: NavInput[], token: string): Dec
 export function tokenAtLine(
   lineText: string,
   character: number,
+  prefixes?: IdPrefixMap,
 ): { token: string; index: number } | undefined {
-  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+  const re = idTokenRegex(prefixes);
   for (const m of lineText.matchAll(re)) {
     if (m.index !== undefined && character >= m.index && character < m.index + m[0].length) {
       return { token: m[0], index: m.index };
@@ -142,10 +150,10 @@ export function planRename(
       throw new Error(`Новый TC-ID «${newId}» не соответствует формату TC-NN или TC-DOMAIN-NN`);
     }
     if (newId === oldBase) throw new Error(`Новый ID совпадает со старым: ${newId}`);
-    if (findDeclarationLocations(inputs, oldBase).length === 0) {
+    if (findDeclarationLocations(inputs, oldBase, config.ids.prefixes).length === 0) {
       throw new Error(`Тест-кейс ${oldBase} не объявлен заголовком ни в одном документе`);
     }
-    const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+    const re = idTokenRegex(config.ids.prefixes);
     for (const input of inputs) {
       re.lastIndex = 0;
       for (const m of input.source.matchAll(re)) {
@@ -158,17 +166,17 @@ export function planRename(
     const index = buildRequirementIndex(inputs, config);
     const info = index.get(oldBase);
     if (!info) throw new Error(`Требование ${oldBase} не найдено в воркспейсе`);
-    if (!BASE_ID_RE.test(newId)) {
+    if (!baseIdRegex(config.ids.prefixes).test(newId)) {
       throw new Error(`Новый ID «${newId}» не соответствует формату (префикс + номер, без .AC)`);
     }
-    const oldPrefix = oldBase.match(/^(US|UC|FR|NFR)/)?.[1];
-    const newPrefix = newId.match(/^(US|UC|FR|NFR)/)?.[1];
+    const oldPrefix = oldBase.match(/^([A-Z]{2,6})-/)?.[1];
+    const newPrefix = newId.match(/^([A-Z]{2,6})-/)?.[1];
     if (!oldPrefix || oldPrefix !== newPrefix) {
       throw new Error(
         `Префикс ID менять нельзя: ${oldBase} → ${newId} (это другой тип требования)`,
       );
     }
-    const pattern = patternForType(info.type, config.ids.patterns);
+    const pattern = patternForType(info.type, config.ids.patterns, config.ids.prefixes);
     if (!pattern.test(newId)) {
       throw new Error(
         `Новый ID «${newId}» не проходит паттерн типа ${info.type ?? '?'}: ${pattern.source}`,
@@ -179,7 +187,7 @@ export function planRename(
   }
 
   const files: RenamePlan['files'] = [];
-  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+  const re = idTokenRegex(config.ids.prefixes);
   for (const input of inputs) {
     const edits: RenameEdit[] = [];
     input.source.split('\n').forEach((line, lineIdx) => {
@@ -210,6 +218,7 @@ export interface DocumentLinkTarget {
 export function computeDocumentLinks(
   inputs: NavInput[],
   currentPath: string,
+  prefixes?: IdPrefixMap,
 ): DocumentLinkTarget[] {
   const current = inputs.find((i) => i.path === currentPath);
   if (!current) return [];
@@ -218,7 +227,7 @@ export function computeDocumentLinks(
     const base = baseId(token);
     const cached = declCache.get(base);
     if (cached) return cached;
-    const decls = findDeclarationLocations(inputs, base);
+    const decls = findDeclarationLocations(inputs, base, prefixes);
     declCache.set(base, decls);
     return decls;
   };
@@ -232,7 +241,7 @@ export function computeDocumentLinks(
     links.push(link);
   };
 
-  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+  const re = idTokenRegex(prefixes);
   current.source.split('\n').forEach((lineText, lineIdx) => {
     re.lastIndex = 0;
     for (const m of lineText.matchAll(re)) {
@@ -254,9 +263,11 @@ export function computeDocumentLinks(
     }
   });
 
-  const doc = parseDocument(currentPath, current.source);
+  const doc = parseDocument(currentPath, current.source, { prefixes });
+  const tokenReUrl = idTokenRegex(prefixes);
   for (const link of doc.links) {
-    const tokenInUrl = link.url.match(ID_TOKEN_REGEX)?.[0];
+    tokenReUrl.lastIndex = 0;
+    const tokenInUrl = tokenReUrl.exec(link.url)?.[0];
     if (!tokenInUrl) continue;
     const target = declarationsOf(tokenInUrl)[0];
     if (!target) continue;
@@ -299,7 +310,7 @@ export function hoverForPosition(
   if (!current) return null;
   const lineText = current.source.split('\n')[position.line] ?? '';
 
-  const found = tokenAtLine(lineText, position.character);
+  const found = tokenAtLine(lineText, position.character, config.ids.prefixes);
   if (found) {
     const info = (prebuiltIndex ?? buildRequirementIndex(ordered, config)).get(baseId(found.token));
     if (info) {

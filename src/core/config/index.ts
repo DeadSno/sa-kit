@@ -571,8 +571,10 @@ export const SaKitConfigSchema = z.strictObject({
     .strictObject({
       patterns: z.record(z.string(), z.string()).default({}),
       pathConvention: z.boolean().default(false),
+      /** P2-94: кастомные префиксы ID → тип документа (например, {"REQ":"prd"}). */
+      prefixes: z.record(z.string(), z.enum(['user-story', 'use-case', 'prd', 'nfr'])).default({}),
     })
-    .default(() => ({ patterns: {}, pathConvention: false })),
+    .default(() => ({ patterns: {}, pathConvention: false, prefixes: {} })),
   rules: z.record(z.string(), RuleSeverityOverride).default({}),
   thresholds: z
     .strictObject({
@@ -1451,9 +1453,9 @@ function matchingParen(s: string): number {
  * рекурсивно гарантирует префикс; опциональный/повторяемый префикс-квантификатор
  * (`?`, `*`, `{0,...}`) гарантии не даёт.
  */
-function guaranteesBuiltinPrefix(alt: string): boolean {
+function guaranteesBuiltinPrefix(alt: string, allowedPrefixes: readonly string[]): boolean {
   if (!alt) return false;
-  for (const prefix of BUILTIN_ID_PREFIXES) {
+  for (const prefix of allowedPrefixes) {
     if (alt.startsWith(prefix)) {
       const next = alt[prefix.length];
       return next === undefined || !/[A-Za-z]/.test(next);
@@ -1468,21 +1470,28 @@ function guaranteesBuiltinPrefix(alt: string): boolean {
     const quant = /^\{(\d+)(?:,(\d*))?\}/.exec(after);
     if (quant && Number(quant[1]) === 0) return false;
     const inner = alt.slice(openLen, close);
-    return splitTopLevel(inner, '|').every((branch) => guaranteesBuiltinPrefix(branch));
+    return splitTopLevel(inner, '|').every((branch) =>
+      guaranteesBuiltinPrefix(branch, allowedPrefixes),
+    );
   }
   return false;
 }
 
-export function assertBuiltinIdPattern(type: string, raw: string, sourcePath: string): void {
+export function assertBuiltinIdPattern(
+  type: string,
+  raw: string,
+  sourcePath: string,
+  extraPrefixes: readonly string[] = [],
+): void {
   let body = raw;
   if (body.startsWith('^')) body = body.slice(1);
   if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
-  // Структурная проверка (P1-51): каждая верхнеуровневая альтернация обязана
-  // гарантировать встроенный префикс в начале — конечный список проб обходился
-  // префиксом вне списка (например, QQ).
-  if (!splitTopLevel(body, '|').every((alt) => guaranteesBuiltinPrefix(alt))) {
+  const allowed = [...BUILTIN_ID_PREFIXES, ...extraPrefixes];
+  // Структурная проверка (P1-51/P2-94): каждая верхнеуровневая альтернация обязана
+  // гарантировать встроенный или объявленный в ids.prefixes префикс в начале.
+  if (!splitTopLevel(body, '|').every((alt) => guaranteesBuiltinPrefix(alt, allowed))) {
     throw new Error(
-      `Invalid config ${sourcePath}: ids.patterns["${type}"] не гарантирует встроенный префикс в начале; кастомный префикс недопустим — поддерживаются только встроенные префиксы US|UC|FR|NFR|TC (иначе ссылки, граф, трейсер и навигация не увидят такие ID)`,
+      `Invalid config ${sourcePath}: ids.patterns["${type}"] не гарантирует префикс ID в начале; кастомный префикс должен быть объявлен в ids.prefixes, поддерживаются встроенные префиксы US|UC|FR|NFR|TC`,
     );
   }
 }
@@ -1499,6 +1508,19 @@ export function parseConfig(
       .join('\n');
     throw new Error(`Invalid config ${sourcePath}:\n${issues}`);
   }
+  for (const [prefix, docType] of Object.entries(result.data.ids.prefixes)) {
+    if (!/^[A-Z]{2,6}$/.test(prefix)) {
+      throw new Error(
+        `Invalid config ${sourcePath}: ids.prefixes["${prefix}"] — префикс должен состоять из 2–6 заглавных латинских букв (тип ${docType})`,
+      );
+    }
+    if ((BUILTIN_ID_PREFIXES as readonly string[]).includes(prefix)) {
+      throw new Error(
+        `Invalid config ${sourcePath}: ids.prefixes["${prefix}"] — встроенный префикс нельзя переопределять`,
+      );
+    }
+  }
+  const customPrefixes = Object.keys(result.data.ids.prefixes);
   for (const [type, pattern] of Object.entries(result.data.ids.patterns)) {
     // P2-19.3: тот же ReDoS-гард, что и для кастомных правил, а не только компиляция.
     assertSafePattern(pattern, `ids.patterns["${type}"]`, sourcePath);
@@ -1509,7 +1531,7 @@ export function parseConfig(
         `Invalid config ${sourcePath}: ids.patterns["${type}"] — некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
       );
     }
-    assertBuiltinIdPattern(type, pattern, sourcePath);
+    assertBuiltinIdPattern(type, pattern, sourcePath, customPrefixes);
   }
   // Неизвестные ID правил в rules-override — ошибка конфига (P2-19.2).
   // P1-41: loadConfig пропускает эту проверку здесь (skipRulesCheck) и выполняет её

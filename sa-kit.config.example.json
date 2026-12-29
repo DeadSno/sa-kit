@@ -9,7 +9,7 @@
     "requireScenarioBranches": false
   },
   "ears": { "enabled": false },
-  "ids": { "patterns": {}, "pathConvention": false },
+  "ids": { "patterns": {}, "pathConvention": false, "prefixes": {} },
   "rules": { "SA-STR-006": "warn" },
   "thresholds": { "failUnder": 70, "dedupMaxDocs": 500, "maxDiagnosticsPerRule": 20 },
   "statuses": ["draft", "in-review", "approved", "deprecated", "superseded"],

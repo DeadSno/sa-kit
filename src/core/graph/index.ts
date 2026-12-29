@@ -1,7 +1,7 @@
 import {
   baseId,
   collectDeclaredIds,
-  ID_TOKEN_REGEX,
+  idTokenRegex,
   type RelationType,
   resolveRelation,
 } from '../ids/index.js';
@@ -328,7 +328,7 @@ export function buildRequirementGraph(
 
     // Сегментные ссылки: тип связи из прозы/явного маркера в предложении (как SA-STR-010).
     for (const segment of doc.segments) {
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      const re = idTokenRegex(doc.idPrefixes);
       for (const m of segment.text.matchAll(re)) {
         if (m.index === undefined) continue;
         const target = baseId(m[0]);

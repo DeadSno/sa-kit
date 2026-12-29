@@ -2585,6 +2585,52 @@ try {
     packDryOk && packWrite.status === 0 && existsSync(join(packProj, 'packs', 'gen.json')) && packLintOk,
     `dry=${packDry.status} write=${packWrite.status} lint=${packLint.status}`,
   );
+
+  // P2-94: кастомные префиксы ID из конфига (REQ/STORY) видны линтеру, графу и трассировке
+  const prefixProj = join(tmp, 'prefix-proj');
+  mkdirSync(join(prefixProj, 'src'), { recursive: true });
+  writeFileSync(
+    join(prefixProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['*.md'], ids: { prefixes: { REQ: 'prd', STORY: 'user-story' } } }),
+    'utf8',
+  );
+  writeFileSync(
+    join(prefixProj, 'req.md'),
+    '---\nid: REQ-101\ntype: prd\ntitle: Заказ\nstatus: draft\n---\n\n# REQ-101 — Заказ\n\nСвязано со STORY-001.\n\n## Критерии приёмки\n\n- AC1: Обработка занимает не более 2 секунд.\n\n## Негативный сценарий\n\nПри ошибке система возвращает код 400.\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(prefixProj, 'story.md'),
+    '---\nid: STORY-001\ntype: user-story\ntitle: История\nstatus: draft\n---\n\n# STORY-001 — История\n\nКак пользователь, я хочу оформить заказ, чтобы была польза.\n\nРеализует REQ-101.\n\n## Критерии приёмки\n\n- AC1: Оформление занимает не более 2 секунд.\n\n## Негативный сценарий\n\nПри ошибке система возвращает код 400.\n',
+    'utf8',
+  );
+  writeFileSync(join(prefixProj, 'src', 'app.ts'), '// STORY-001 test coverage\nexport const x = 1;\n', 'utf8');
+  const prefixLint = await runCli(['lint', '--format', 'json'], prefixProj);
+  const prefixGraph = await runCli(['graph', '--format', 'json'], prefixProj);
+  const prefixTrace = await runCli(['trace', '.', '--format', 'json'], prefixProj);
+  let prefixOk = false;
+  try {
+    const lj = JSON.parse(prefixLint.stdout);
+    const gj = JSON.parse(prefixGraph.stdout);
+    const tj = JSON.parse(prefixTrace.stdout);
+    const ruleIds = lj.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId));
+    const nodes = gj.nodes.map((n) => n.id);
+    const story = tj.requirements.find((r) => r.id === 'STORY-001');
+    prefixOk =
+      prefixLint.status === 0 &&
+      !ruleIds.includes('SA-STR-002') &&
+      !ruleIds.includes('SA-STR-010') &&
+      nodes.includes('REQ-101') &&
+      nodes.includes('STORY-001') &&
+      (story?.mentions ?? []).some((m) => m.file === 'src/app.ts');
+  } catch {
+    prefixOk = false;
+  }
+  check(
+    'P2-94: кастомные префиксы ID (REQ/STORY) работают в lint, graph и trace',
+    prefixOk,
+    `lint=${prefixLint.status} graph=${prefixGraph.status} trace=${prefixTrace.status}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

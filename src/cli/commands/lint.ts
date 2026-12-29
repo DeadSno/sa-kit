@@ -314,12 +314,18 @@ export function registerLintCommand(
         let traceRequirementIds: string[] | undefined;
         let traceCoveredAcIds: string[] | undefined;
         if (opts.withTrace) {
-          const parsedInputs = inputs.map((i) => parseDocument(i.path, i.source));
+          const parsedInputs = inputs.map((i) =>
+            parseDocument(i.path, i.source, {
+              fieldMap: config.frontmatterFieldMap,
+              prefixes: config.ids.prefixes,
+            }),
+          );
           const traceIds = [...buildWorkspaceIndex(parsedInputs).keys()];
           const traceReport = await traceRequirements({
             rootDir: cwd,
             requirementIds: traceIds,
             exclude: config.exclude,
+            prefixes: config.ids.prefixes,
           });
           traceRequirementIds = traceReport.requirements
             .filter((r) => r.refs.length > 0)
@@ -531,7 +537,13 @@ export function registerLintCommand(
               report = mergeDiagnostics(report, realPath, allDiags, config);
               continue;
             }
-            const parts = expandCollection(parseDocument(input.path, input.source), config);
+            const parts = expandCollection(
+              parseDocument(input.path, input.source, {
+                fieldMap: config.frontmatterFieldMap,
+                prefixes: config.ids.prefixes,
+              }),
+              config,
+            );
             for (const fileReport of fileReports) {
               const part = parts.find((p) => p.path === fileReport.path);
               const from = part?.headings[0]?.line ?? 1;
@@ -580,7 +592,13 @@ export function registerLintCommand(
                 continue;
               }
               const parts = currentSource
-                ? expandCollection(parseDocument(realPath, currentSource), config)
+                ? expandCollection(
+                    parseDocument(realPath, currentSource, {
+                      fieldMap: config.frontmatterFieldMap,
+                      prefixes: config.ids.prefixes,
+                    }),
+                    config,
+                  )
                 : [];
               for (const fileReport of report.files.filter(
                 (f) => (f.path.split('#')[0] ?? f.path) === realPath,

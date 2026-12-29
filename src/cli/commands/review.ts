@@ -60,6 +60,7 @@ export function registerReviewCommand(program: Command, io: CliIo, collector: Do
             ...new Set(docs.map((d) => d.frontmatter?.id).filter((x): x is string => Boolean(x))),
           ],
           exclude: config.exclude,
+          prefixes: config.ids.prefixes,
         });
         const coveredIds = new Set(
           traceReport.requirements.filter((r) => r.refs.length > 0).map((r) => baseId(r.id)),

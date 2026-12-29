@@ -274,7 +274,10 @@ export async function callTool(
     }
     case 'sa_semantic_start': {
       const doc = resolveDoc(root, args);
-      const parsed = parseDocument(doc.path, doc.source);
+      const parsed = parseDocument(doc.path, doc.source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      });
       return {
         docHash: createHash('sha256').update(doc.source).digest('hex'),
         prompt: buildSemanticPrompt({
@@ -290,7 +293,10 @@ export async function callTool(
     case 'sa_semantic_submit': {
       const doc = resolveDoc(root, args);
       assertDocHash(doc.source, args.docHash, doc.path);
-      const parsed = parseDocument(doc.path, doc.source);
+      const parsed = parseDocument(doc.path, doc.source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      });
       const validated = validateFindings(args.findings, doc.source, {
         allowErrorSeverity: args.allowErrorSeverity === true,
       });
@@ -312,7 +318,10 @@ export async function callTool(
         );
       }
       const doc = resolveDoc(root, args);
-      const parsed = parseDocument(doc.path, doc.source);
+      const parsed = parseDocument(doc.path, doc.source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      });
       return {
         kind,
         docHash: createHash('sha256').update(doc.source).digest('hex'),
@@ -369,7 +378,11 @@ export async function callTool(
         })),
         prompt: buildSemanticBatchPrompt(
           docs.map((d) => ({
-            id: parseDocument(d.path, d.source).frontmatter?.id ?? null,
+            id:
+              parseDocument(d.path, d.source, {
+                fieldMap: config.frontmatterFieldMap,
+                prefixes: config.ids.prefixes,
+              }).frontmatter?.id ?? null,
             path: d.path,
             source: d.source,
           })),
@@ -463,7 +476,11 @@ export async function callTool(
         report = mergeDiagnostics(report, group.doc.path, group.diags, config);
         perDocument.push({
           path: group.doc.path,
-          requirementId: parseDocument(group.doc.path, group.doc.source).frontmatter?.id ?? null,
+          requirementId:
+            parseDocument(group.doc.path, group.doc.source, {
+              fieldMap: config.frontmatterFieldMap,
+              prefixes: config.ids.prefixes,
+            }).frontmatter?.id ?? null,
           accepted: group.accepted,
           dropped: group.dropped,
         });
@@ -486,7 +503,14 @@ export async function callTool(
       const ctx = workspaceFor(root);
       const mdInputs = ctx.listInputs();
       const ids = [
-        ...buildWorkspaceIndex(mdInputs.map((i) => parseDocument(i.path, i.source))).keys(),
+        ...buildWorkspaceIndex(
+          mdInputs.map((i) =>
+            parseDocument(i.path, i.source, {
+              fieldMap: config.frontmatterFieldMap,
+              prefixes: config.ids.prefixes,
+            }),
+          ),
+        ).keys(),
       ];
       const includeDocs = args.includeDocs === true;
       const junitFiles = Array.isArray(args.junitFiles)
@@ -501,6 +525,7 @@ export async function callTool(
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
+        prefixes: config.ids.prefixes,
       });
       // P2-58: пропущенные по размеру — и документы требований (512 КБ), и код/тесты (1 МБ).
       const skippedLarge = [...(trace.skippedLarge ?? []), ...ctx.lastSkippedLarge];
@@ -535,6 +560,7 @@ export async function callTool(
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
+        prefixes: config.ids.prefixes,
       });
       return {
         coverage: trace.coverage,
@@ -569,6 +595,7 @@ export async function callTool(
         includeDocs,
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
+        prefixes: config.ids.prefixes,
       });
       const graph = buildRequirementGraph(docs);
       return { gaps: computeTraceGaps(trace, docs, graph), coverage: trace.coverage };
@@ -1500,7 +1527,10 @@ export async function getInterviewMessages(args: Record<string, unknown>, root: 
   const fileReport = structural.files.find(
     (f) => f.path === normalizeWorkspacePath(doc.path) || f.path === doc.path,
   );
-  const parsed = parseDocument(doc.path, doc.source);
+  const parsed = parseDocument(doc.path, doc.source, {
+    fieldMap: config.frontmatterFieldMap,
+    prefixes: config.ids.prefixes,
+  });
   const fm = parsed.frontmatter;
   // Вопросы по покрытию AC: непокрытые тестами пункты (по trace-контуру root).
   const reqId = fm?.id ? baseId(String(fm.id)) : undefined;
@@ -1510,6 +1540,7 @@ export async function getInterviewMessages(args: Record<string, unknown>, root: 
       rootDir: root,
       requirementIds: [reqId],
       exclude: config.exclude,
+      prefixes: config.ids.prefixes,
     });
     coveredAc = new Set(
       (trace.requirements[0]?.refs ?? [])
@@ -1543,7 +1574,11 @@ export async function getInterviewMessages(args: Record<string, unknown>, root: 
 
 export function getPromptMessages(args: Record<string, unknown>, root: string) {
   const doc = resolveDoc(root, args);
-  const parsed = parseDocument(doc.path, doc.source);
+  const config = loadConfigCached(root);
+  const parsed = parseDocument(doc.path, doc.source, {
+    fieldMap: config.frontmatterFieldMap,
+    prefixes: config.ids.prefixes,
+  });
   return {
     messages: [
       {

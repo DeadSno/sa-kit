@@ -3,7 +3,7 @@ import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { parseReqif, parseReqifRelations } from '../exporter/index.js';
 import { findGraphCycles, type RequirementGraph } from '../graph/index.js';
-import { baseId, ID_TOKEN_REGEX, TC_HEADING_RE } from '../ids/index.js';
+import { baseId, type IdPrefixMap, idTokenRegex, TC_HEADING_RE } from '../ids/index.js';
 import { buildXlsxWorkbook, extractXlsxRows } from '../importer/office.js';
 import { acSectionRanges } from '../parser/index.js';
 import type { ParsedDocument, TraceRef, TraceRefStatus, TraceReport } from '../types/index.js';
@@ -77,6 +77,8 @@ export interface TraceOptions {
   excludeDocs?: string[];
   /** JUnit XML отчёты реальных прогонов тестов (pytest/JUnit/Go). */
   junitFiles?: string[];
+  /** P2-94: кастомные префиксы ID воркспейса (prefix → тип). */
+  prefixes?: IdPrefixMap;
 }
 
 export interface JUnitCase {
@@ -263,13 +265,14 @@ function scanMdTestDoc(
   rel: string,
   text: string,
   addRef: (id: string, ref: TraceRef, kind?: 'covers' | 'mention') => void,
+  prefixes?: IdPrefixMap,
 ): void {
   const lines = text.split('\n');
   const tcHeadings: string[] = [];
   const docLevel = new Map<string, number>();
   const pending: { id: string; ref: TraceRef }[] = [];
   let currentTc: string | undefined;
-  const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+  const re = idTokenRegex(prefixes);
   lines.forEach((line, i) => {
     // P2-55: TC с доменным суффиксом (TC-API-01) — секция тест-кейсов, как и TC-01.
     const hm = line.match(TC_HEADING_RE);
@@ -313,8 +316,9 @@ export async function findCodeReferences(
   rootDir: string,
   token: string,
   exclude: string[] = [],
+  prefixes?: IdPrefixMap,
 ): Promise<CodeRefLocation[]> {
-  return (await findCodeReferencesDetailed(rootDir, token, exclude)).refs;
+  return (await findCodeReferencesDetailed(rootDir, token, exclude, prefixes)).refs;
 }
 
 /** P2-58: как findCodeReferences, но с озвучиванием файлов, пропущенных по лимиту размера. */
@@ -322,6 +326,7 @@ export async function findCodeReferencesDetailed(
   rootDir: string,
   token: string,
   exclude: string[] = [],
+  prefixes?: IdPrefixMap,
 ): Promise<{ refs: CodeRefLocation[]; skippedLarge: SkippedLargeFile[] }> {
   const targetBase = baseId(token);
   if (targetBase.startsWith('TC-')) return { refs: [], skippedLarge: [] };
@@ -345,7 +350,7 @@ export async function findCodeReferencesDetailed(
         continue;
       }
       const text = await readTextCached(abs, st);
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      const re = idTokenRegex(prefixes);
       text.split('\n').forEach((line, lineIdx) => {
         re.lastIndex = 0;
         for (const m of line.matchAll(re)) {
@@ -411,12 +416,12 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
       }
       const text = await readTextCached(abs, st);
       if (isMd) {
-        scanMdTestDoc(rel, text, addRef);
+        scanMdTestDoc(rel, text, addRef, opts.prefixes);
         continue;
       }
       const state: ScanState = { pendingAnnotation: false };
       const lines = text.split('\n');
-      const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      const re = idTokenRegex(opts.prefixes);
       const testFile = isTestFilePath(rel);
       lines.forEach((line, i) => {
         const testName = detectTestName(line, ext, state);
@@ -462,7 +467,7 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
     }
     const rel = relative(opts.rootDir, abs);
     const refFile = rel && !rel.startsWith('..') ? rel : abs;
-    const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+    const tokenRe = idTokenRegex(opts.prefixes);
     for (const tc of parseJUnitXml(xml)) {
       tokenRe.lastIndex = 0;
       for (const m of tc.text.matchAll(tokenRe)) {

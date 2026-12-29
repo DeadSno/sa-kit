@@ -73,6 +73,8 @@ export interface ParsedDocument {
   collectionSection?: boolean;
   /** Последняя строка виртуального документа коллекции (1-based, inclusive). */
   collectionEndLine?: number;
+  /** P2-94: кастомные префиксы ID воркспейса (prefix → тип) для разбора ссылок/заголовков. */
+  idPrefixes?: Record<string, string>;
 }
 
 export interface FileReport {

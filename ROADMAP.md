@@ -20,15 +20,6 @@
 
 ---
 
-# Улучшения универсальности и точности (анализ 2026-12-29, HEAD `77a274a`)
-
-## Деталь: Конфиг и конвенции документов
-
-### Задача P2-94 (остаток): Кастомные префиксы ID не поддерживаются (frontmatterFieldMap готов)
-Проверено: `src/core/config/index.ts:1381-1465` отклоняет `ids.patterns` без встроенного префикса `US|UC|FR|NFR|TC`, `ID_TOKEN_REGEX`/`HEADING_ID_RE` зафиксированы в `src/core/ids/index.ts:5,22`; 11 файлов содержат хардкод `(?:US|UC|FR|NFR|TC)` (ids, parser, graph, tracer, navigation, fixer, templates, rules, config, cli/init, importer). Утверждение «AsciiDoc не поддерживается» не подтвердилось: `adocToMarkdown` есть (`src/core/parser/index.ts:320,353`). Закрыто в проходе 113: `frontmatterFieldMap` (`config.frontmatterFieldMap` → `metaToFrontmatter`/`synthesizeFrontmatter`/`splitCollection`/`--fix`, кэш парсинга учитывает карту; тест + физический CLI: кастомные ключи «Код/Состояние/Наименование/Вид» дают id US-001 без SA-STR-001/013). Остаток — кастомные префиксы ID.
-- Подзадача P2-94.2: спроектировать конфиг `ids.prefixes` (например, `{"REQ":"prd","SRS":"nfr"}`) и конфиг-зависимый слой распознавания ID без глобального состояния (multi-workspace безопасность): функции `idTokenRegex(prefixes)`/`headingIdRegex(prefixes)` в `src/core/ids/index.ts` + проброс через parser/docsOfInputs/rules/graph/tracer/navigation/fixer; дефолтная политика и ReDoS-гард сохраняются, JSON-схема перегенерируется.
-- Подзадача P2-94.3: регрессии unit + физический CLI/LSP/MCP прогон на фикстуре с префиксом `REQ-101` (линт, граф, trace, references/rename, --fix) и проверка, что два воркспейса с разными prefix-наборами в одном процессе не протекают.
-
 ---
 
 # Новые функции (открытые)

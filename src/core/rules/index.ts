@@ -1,5 +1,5 @@
 import type { CustomRuleConfig } from '../config/index.js';
-import { ID_TOKEN_REGEX } from '../ids/index.js';
+import { idTokenRegex } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type { Diagnostic, Severity } from '../types/index.js';
@@ -309,7 +309,9 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
         }
       }
     }
-    const textTargets = [...doc.source.matchAll(ID_TOKEN_REGEX)].map((x) => x[0]);
+    const textTargets = [...doc.source.matchAll(idTokenRegex(ctx.config.ids.prefixes))].map(
+      (x) => x[0],
+    );
     return [...targets, ...textTargets].some((t) => re.test(t))
       ? []
       : [

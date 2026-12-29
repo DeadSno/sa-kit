@@ -176,7 +176,8 @@
     "ids": {
       "default": {
         "patterns": {},
-        "pathConvention": false
+        "pathConvention": false,
+        "prefixes": {}
       },
       "type": "object",
       "properties": {
@@ -193,11 +194,28 @@
         "pathConvention": {
           "default": false,
           "type": "boolean"
+        },
+        "prefixes": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "user-story",
+              "use-case",
+              "prd",
+              "nfr"
+            ]
+          }
         }
       },
       "required": [
         "patterns",
-        "pathConvention"
+        "pathConvention",
+        "prefixes"
       ],
       "additionalProperties": false
     },

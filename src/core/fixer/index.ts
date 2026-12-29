@@ -3,7 +3,13 @@ import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { SaKitConfig } from '../config/index.js';
-import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
+import {
+  headingIdRegex,
+  type IdPrefixMap,
+  patternForType,
+  TYPE_PREFIX,
+  typeForIdPrefix,
+} from '../ids/index.js';
 import { AC_HEADING_RE, parseDocument, splitCollection } from '../parser/index.js';
 import { BENEFIT_RE, hasNegativeScenario, ROLE_GOAL_RE, triadScopeText } from '../rules/helpers.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
@@ -63,10 +69,11 @@ function yamlScalar(value: string): string {
   return needsQuote ? JSON.stringify(value) : value;
 }
 
-function domainFromUsed(used: Set<string>): string | undefined {
+function domainFromUsed(used: Set<string>, prefixes?: IdPrefixMap): string | undefined {
   const counts = new Map<string, number>();
   for (const id of used) {
-    const m = id.match(/^UC-([A-Z]{2,4})-\d+$/);
+    if (typeForIdPrefix(id, prefixes) !== 'use-case') continue;
+    const m = id.match(/^[A-Z]{2,6}-([A-Z]{2,4})-\d+$/);
     if (m?.[1]) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
@@ -86,8 +93,9 @@ function idFromPattern(
   raw: string,
   used: Set<string>,
   domain: string | undefined,
+  prefixes?: IdPrefixMap,
 ): string | null {
-  const pattern = patternForType(type, { [type]: raw });
+  const pattern = patternForType(type, { [type]: raw }, prefixes);
   let max = 0;
   for (const id of used) {
     if (!pattern.test(id)) continue;
@@ -136,16 +144,17 @@ function nextIdForType(
   type: string,
   used: Set<string>,
   customPatterns: Record<string, string> = {},
+  prefixes?: IdPrefixMap,
 ): string {
   const prefix = TYPE_PREFIX[type] ?? 'US';
-  const domain = type === 'use-case' ? domainFromUsed(used) : undefined;
+  const domain = type === 'use-case' ? domainFromUsed(used, prefixes) : undefined;
   const raw = customPatterns[type];
   let id: string | null = null;
   if (raw) {
-    id = idFromPattern(type, raw, used, domain);
+    id = idFromPattern(type, raw, used, domain, prefixes);
   }
   if (!id) {
-    const pattern = patternForType(type, customPatterns);
+    const pattern = patternForType(type, customPatterns, prefixes);
     let max = 0;
     for (const candidate of used) {
       const m = candidate.match(new RegExp(`^${prefix}-(?:[A-Z]{2,4}-)?(\\d+)$`));
@@ -160,10 +169,12 @@ function nextIdForType(
   return id;
 }
 
-function titleFromDoc(doc: ParsedDocument): string {
+function titleFromDoc(doc: ParsedDocument, prefixes?: IdPrefixMap): string {
   const h1 = doc.headings.find((h) => h.depth === 1);
   if (!h1) return 'Новое требование';
-  const stripped = h1.text.replace(new RegExp(`${HEADING_ID_RE.source}\\s*[—–-]?\\s*`), '').trim();
+  const stripped = h1.text
+    .replace(new RegExp(`${headingIdRegex(prefixes).source}\\s*[—–-]?\\s*`), '')
+    .trim();
   return stripped || h1.text;
 }
 
@@ -209,7 +220,10 @@ function fixFrontmatter(
   usedIds: Set<string>,
   config: SaKitConfig,
 ): { source: string; changed: boolean } {
-  const doc = parseDocument(file.path, file.source, { fieldMap: config.frontmatterFieldMap });
+  const doc = parseDocument(file.path, file.source, {
+    fieldMap: config.frontmatterFieldMap,
+    prefixes: config.ids.prefixes,
+  });
   const eol = detectEol(file.source);
   const lines = splitLines(file.source);
   const hasYamlBlock = lines[0]?.trim() === '---';
@@ -224,12 +238,12 @@ function fixFrontmatter(
     fm = recoverStringFields(lines);
   }
   const missing: [string, string][] = [];
-  if (!fm.title) missing.push(['title', titleFromDoc(doc)]);
+  if (!fm.title) missing.push(['title', titleFromDoc(doc, config.ids.prefixes)]);
   if (!fm.type) missing.push(['type', 'user-story']);
   if (!fm.status) missing.push(['status', 'draft']);
   if (!fm.id) {
     const type = fm.type ?? 'user-story';
-    missing.push(['id', nextIdForType(type, usedIds, config.ids.patterns)]);
+    missing.push(['id', nextIdForType(type, usedIds, config.ids.patterns, config.ids.prefixes)]);
   }
   if (missing.length === 0) return { source: file.source, changed: false };
 
@@ -304,10 +318,11 @@ export function planFixes(
   const off = (ruleId: string): boolean => config.rules[ruleId] === 'off';
   const usedIds = new Set<string>();
   const seedUsedIds = (f: InputFile): void => {
-    const doc = parseDocument(f.path, f.source);
+    const doc = parseDocument(f.path, f.source, { prefixes: config.ids.prefixes });
     if (doc.frontmatter?.id) usedIds.add(doc.frontmatter.id);
+    const hre = headingIdRegex(config.ids.prefixes);
     for (const h of doc.headings) {
-      const m = h.text.match(HEADING_ID_RE);
+      const m = h.text.match(hre);
       if (m?.[0]) usedIds.add(m[0]);
     }
   };
@@ -321,10 +336,14 @@ export function planFixes(
     // splitCollection в следующих прогонах. Безопаснее явно отказаться (P0-17).
     const parsed = parseDocument(file.path, file.source, {
       fieldMap: config.frontmatterFieldMap,
+      prefixes: config.ids.prefixes,
     });
     if (
       !parsed.frontmatter?.id &&
-      splitCollection(parsed, { fieldMap: config.frontmatterFieldMap }).length > 0
+      splitCollection(parsed, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      }).length > 0
     ) {
       return {
         path: file.path,
@@ -359,7 +378,10 @@ export function planFixes(
       applied.push('SA-STR-001', 'SA-STR-004');
     }
 
-    let doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
+    let doc = parseDocument(file.path, source, {
+      fieldMap: config.frontmatterFieldMap,
+      prefixes: config.ids.prefixes,
+    });
     // P1-58: детект — те же источники, что у правил SA-STR-005/009, иначе фиксер
     // «видит» исправляемость там, где правило её не видит (и наоборот).
     const triadText = triadScopeText(doc);
@@ -368,14 +390,20 @@ export function planFixes(
     if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');
-      doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
+      doc = parseDocument(file.path, source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      });
     }
 
     const hasAc = doc.headings.some((h) => AC_HEADING_RE.test(h.text));
     if (!hasAc && !off('SA-STR-007') && stepEnabled(['SA-STR-007', 'SA-STR-008'])) {
       source = appendSection(source, '## Критерии приёмки', '- AC1:');
       applied.push('SA-STR-007', 'SA-STR-008');
-      doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
+      doc = parseDocument(file.path, source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids.prefixes,
+      });
     }
 
     if (!hasNegativeScenario(doc) && !off('SA-STR-009') && stepEnabled(['SA-STR-009'])) {

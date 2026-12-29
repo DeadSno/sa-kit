@@ -3,7 +3,7 @@ import type { Heading, Link, Root, Text, Yaml } from 'mdast';
 import { remark } from 'remark';
 import remarkFrontmatter from 'remark-frontmatter';
 import { parse as parseYaml } from 'yaml';
-import { HEADING_ID_RE, ID_TOKEN_REGEX } from '../ids/index.js';
+import { headingIdRegex, type IdPrefixMap, idTokenRegex } from '../ids/index.js';
 import type {
   Frontmatter,
   HeadingRef,
@@ -76,14 +76,18 @@ const PREFIX_TYPE: Record<string, string> = {
   FR: 'prd',
   NFR: 'nfr',
 };
-function typeByIdPrefix(id: string): string | undefined {
+function typeByIdPrefix(id: string, prefixes?: IdPrefixMap): string | undefined {
+  if (prefixes) {
+    const m = id.match(/^([A-Z]{2,6})-/);
+    if (m?.[1] && prefixes[m[1]]) return prefixes[m[1]];
+  }
   const m = id.match(/^(US|UC|FR|NFR)/);
   return m?.[1] ? PREFIX_TYPE[m[1]] : undefined;
 }
 
-function stripHeadingId(text: string): string {
+function stripHeadingId(text: string, prefixes?: IdPrefixMap): string {
   return text
-    .replace(HEADING_ID_RE, '')
+    .replace(headingIdRegex(prefixes), '')
     .replace(/^\s*[—–-]\s*/, '')
     .trim();
 }
@@ -168,6 +172,7 @@ function synthesizeFrontmatter(
   source: string,
   headings: HeadingRef[],
   fieldMap?: Record<string, string>,
+  prefixes?: IdPrefixMap,
 ): Frontmatter | null {
   const lines = source.split('\n');
   const h1 = headings.find((h) => h.depth === 1);
@@ -178,7 +183,7 @@ function synthesizeFrontmatter(
     ? parseMetaTable(lines, h1.line + 1, nextHeading ? nextHeading.line - 1 : lines.length)
     : new Map<string, string>();
   const fm = metaToFrontmatter(meta, fieldMap);
-  const h1Id = h1?.text.match(HEADING_ID_RE)?.[0];
+  const h1Id = h1?.text.match(headingIdRegex(prefixes))?.[0];
   if (!fm.id && h1Id) fm.id = h1Id;
   const customStatusKey = fieldMap?.status?.trim().toLowerCase().replace(/\s+/g, ' ');
   if (
@@ -189,8 +194,8 @@ function synthesizeFrontmatter(
   ) {
     return null;
   }
-  if (!fm.type && fm.id) fm.type = typeByIdPrefix(fm.id);
-  if (!fm.title && h1) fm.title = stripHeadingId(h1.text) || h1.text;
+  if (!fm.type && fm.id) fm.type = typeByIdPrefix(fm.id, prefixes);
+  if (!fm.title && h1) fm.title = stripHeadingId(h1.text, prefixes) || h1.text;
   return fm;
 }
 
@@ -232,10 +237,17 @@ export function acSectionRanges(doc: ParsedDocument): AcSectionRange[] {
 /** P2-70.1: parse + splitCollection при collections.enabled — единый путь всех каналов. */
 export function expandCollection(
   doc: ParsedDocument,
-  config: { collections: { enabled: boolean }; frontmatterFieldMap?: Record<string, string> },
+  config: {
+    collections: { enabled: boolean };
+    frontmatterFieldMap?: Record<string, string>;
+    ids?: { prefixes?: IdPrefixMap };
+  },
 ): ParsedDocument[] {
   if (config.collections.enabled && !doc.frontmatter?.id) {
-    const parts = splitCollection(doc, { fieldMap: config.frontmatterFieldMap });
+    const parts = splitCollection(doc, {
+      fieldMap: config.frontmatterFieldMap,
+      prefixes: config.ids?.prefixes,
+    });
     if (parts.length > 0) return parts;
   }
   return [doc];
@@ -244,11 +256,18 @@ export function expandCollection(
 /** P2-70.1: входы → документы с разворотом коллекций (единый путь всех каналов). */
 export function docsOfInputs(
   inputs: { path: string; source: string }[],
-  config: { collections: { enabled: boolean }; frontmatterFieldMap?: Record<string, string> },
+  config: {
+    collections: { enabled: boolean };
+    frontmatterFieldMap?: Record<string, string>;
+    ids?: { prefixes?: IdPrefixMap };
+  },
 ): ParsedDocument[] {
   return inputs.flatMap((f) =>
     expandCollection(
-      parseDocument(f.path, f.source, { fieldMap: config.frontmatterFieldMap }),
+      parseDocument(f.path, f.source, {
+        fieldMap: config.frontmatterFieldMap,
+        prefixes: config.ids?.prefixes,
+      }),
       config,
     ),
   );
@@ -256,17 +275,18 @@ export function docsOfInputs(
 
 export function splitCollection(
   doc: ParsedDocument,
-  opts?: { fieldMap?: Record<string, string> },
+  opts?: { fieldMap?: Record<string, string>; prefixes?: IdPrefixMap },
 ): ParsedDocument[] {
   // P2-64.2 зафиксированная семантика: ID-секции — плоские сиблинги независимо от
   // глубины заголовка; вложенный `#### FR-02` внутри `### FR-01` начинает собственную
   // виртуальную секцию, а не остаётся частью родительской.
-  const sections = doc.headings.filter((h) => h.depth >= 2 && HEADING_ID_RE.test(h.text));
+  const headingRe = headingIdRegex(opts?.prefixes ?? doc.idPrefixes);
+  const sections = doc.headings.filter((h) => h.depth >= 2 && headingRe.test(h.text));
   if (sections.length === 0) return [];
   const lines = doc.source.split('\n');
   const out: ParsedDocument[] = [];
   sections.forEach((h, idx) => {
-    const id = h.text.match(HEADING_ID_RE)?.[0];
+    const id = h.text.match(headingRe)?.[0];
     if (!id) return;
     const next = sections[idx + 1];
     // Граница секции: следующий ID-заголовок либо чужой заголовок, уводящий
@@ -293,8 +313,8 @@ export function splitCollection(
     const endLine = boundary - 1;
     const fm = metaToFrontmatter(parseMetaTable(lines, h.line + 1, endLine), opts?.fieldMap);
     fm.id ??= id;
-    fm.type ??= typeByIdPrefix(id);
-    if (!fm.title) fm.title = stripHeadingId(h.text) || id;
+    fm.type ??= typeByIdPrefix(id, opts?.prefixes ?? doc.idPrefixes);
+    if (!fm.title) fm.title = stripHeadingId(h.text, opts?.prefixes ?? doc.idPrefixes) || id;
     out.push({
       ...doc,
       path: `${doc.path}#${id}`,
@@ -331,10 +351,11 @@ export function parseCacheSize(): number {
 export function parseDocument(
   path: string,
   source: string,
-  opts?: { fieldMap?: Record<string, string> },
+  opts?: { fieldMap?: Record<string, string>; prefixes?: IdPrefixMap },
 ): ParsedDocument {
   const fieldKey = opts?.fieldMap ? JSON.stringify(opts.fieldMap) : '';
-  const cacheKey = `${path}\0${fieldKey}\0${createHash('sha256').update(source).digest('hex')}`;
+  const prefixKey = opts?.prefixes ? JSON.stringify(opts.prefixes) : '';
+  const cacheKey = `${path}\0${fieldKey}\0${prefixKey}\0${createHash('sha256').update(source).digest('hex')}`;
   const hit = parseCache.get(cacheKey);
   if (hit) {
     parseCache.delete(cacheKey);
@@ -386,7 +407,7 @@ export function adocToMarkdown(source: string): string {
 function parseDocumentUncached(
   filePath: string,
   rawSource: string,
-  opts?: { fieldMap?: Record<string, string> },
+  opts?: { fieldMap?: Record<string, string>; prefixes?: IdPrefixMap },
 ): ParsedDocument {
   const path = filePath;
   const source = filePath.toLowerCase().endsWith('.adoc') ? adocToMarkdown(rawSource) : rawSource;
@@ -423,7 +444,7 @@ function parseDocumentUncached(
     } else if (n.type === 'inlineCode' && typeof n.value === 'string') {
       // P2-63: ID в inline-code — отдельный reference-поток (не в segments).
       const nodeRange = rangeOf(node as { position?: { start: TextPosition; end: TextPosition } });
-      const codeRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+      const codeRe = idTokenRegex(opts?.prefixes);
       for (const m of n.value.matchAll(codeRe)) {
         if (m.index === undefined) continue;
         const tmpSegment: TextSegment = { text: n.value, range: nodeRange };
@@ -436,7 +457,9 @@ function parseDocumentUncached(
   walk(tree);
 
   const synthesized =
-    fm === null && error === null ? synthesizeFrontmatter(source, headings, opts?.fieldMap) : null;
+    fm === null && error === null
+      ? synthesizeFrontmatter(source, headings, opts?.fieldMap, opts?.prefixes)
+      : null;
 
   return {
     path,
@@ -448,6 +471,9 @@ function parseDocumentUncached(
     segments,
     links,
     inlineRefs,
+    ...(opts?.prefixes && Object.keys(opts.prefixes).length > 0
+      ? { idPrefixes: opts.prefixes }
+      : {}),
   };
 }
 

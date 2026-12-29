@@ -4,11 +4,12 @@ import {
   baseId,
   collectDeclaredIds,
   findLineOfField,
-  ID_TOKEN_REGEX,
+  idTokenRegex,
   KNOWN_TYPES,
   patternForType,
   resolveRelation,
   TYPE_PREFIX,
+  typeForIdPrefix,
 } from '../../ids/index.js';
 import { AC_HEADING_RE, locateInSegment, topRange } from '../../parser/index.js';
 import type { Diagnostic } from '../../types/index.js';
@@ -61,7 +62,11 @@ export const BASIC_RULES: RuleDef[] = [
     check: ({ doc, config }) => {
       const id = doc.frontmatter?.id;
       if (!id) return [];
-      const pattern = patternForType(doc.frontmatter?.type, config.ids.patterns);
+      const pattern = patternForType(
+        doc.frontmatter?.type,
+        config.ids.patterns,
+        config.ids.prefixes,
+      );
       if (pattern.test(id)) return [];
       const line = findLineOfField(doc.source, 'id');
       return [
@@ -294,13 +299,16 @@ export const BASIC_RULES: RuleDef[] = [
     id: 'SA-STR-010',
     title: 'Ссылка на отсутствующее требование или неверный тип связи (F-04)',
     defaultSeverity: 'error',
-    check: ({ doc, index }) => {
+    check: ({ doc, index, config }) => {
       const own = doc.frontmatter?.id;
       const ownBase = own ? baseId(own) : undefined;
-      const ownPrefix = ownBase?.match(/^(US|UC|FR|NFR)/)?.[1];
-      const typeByPrefix: Record<string, string> = Object.fromEntries(
-        Object.entries(TYPE_PREFIX).map(([type, prefix]) => [prefix, type]),
-      );
+      const prefixes = config.ids.prefixes;
+      // P2-94: кастомный префикс сводится к каноническому префиксу своего типа.
+      const canonicalPrefix = (id: string): string | undefined => {
+        const type = typeForIdPrefix(id, prefixes);
+        return type ? TYPE_PREFIX[type] : undefined;
+      };
+      const ownPrefix = ownBase ? canonicalPrefix(ownBase) : undefined;
       const allowedFor = (relation: string, sourcePrefix: string): string[] | undefined => {
         if (relation === 'implements') {
           return { US: ['FR', 'UC'], UC: ['FR'], FR: ['FR', 'UC'], NFR: ['FR'] }[sourcePrefix];
@@ -309,24 +317,24 @@ export const BASIC_RULES: RuleDef[] = [
         return undefined;
       };
       const out: Diagnostic[] = [];
+      const tokenRe = idTokenRegex(prefixes);
       for (const segment of doc.segments) {
-        ID_TOKEN_REGEX.lastIndex = 0;
-        let m = ID_TOKEN_REGEX.exec(segment.text);
+        tokenRe.lastIndex = 0;
+        let m = tokenRe.exec(segment.text);
         while (m !== null) {
           const refId = m[0];
           const refBase = baseId(refId);
           const range = locateInSegment(segment, m.index, refId.length);
-          if (/^(?:US|UC|FR|NFR)-/.test(refBase) && refBase !== ownBase) {
+          if (typeForIdPrefix(refBase, prefixes) && refBase !== ownBase) {
             const targets = index.get(refBase);
             if (!targets || targets.length === 0) {
               out.push(diag('SA-STR-010', `Ссылка на отсутствующее требование ${refId}`, range));
             } else if (ownPrefix) {
               const targetType =
-                targets[0]?.frontmatter?.type ??
-                typeByPrefix[refBase.match(/^(US|UC|FR|NFR)/)?.[1] ?? ''];
-              const targetPrefix =
-                Object.entries(TYPE_PREFIX).find(([, p]) => p === targetType)?.[1] ??
-                refBase.match(/^(US|UC|FR|NFR)/)?.[1];
+                targets[0]?.frontmatter?.type ?? typeForIdPrefix(refBase, prefixes);
+              const targetPrefix = targetType
+                ? (TYPE_PREFIX[targetType] ?? canonicalPrefix(refBase))
+                : canonicalPrefix(refBase);
               // Отношение ищем только в том же предложении перед ID (P1-24.2):
               // глагол из предыдущего предложения не определяет тип этой ссылки.
               const beforeId = segment.text.slice(0, m.index);
@@ -367,26 +375,24 @@ export const BASIC_RULES: RuleDef[] = [
               }
             }
           }
-          m = ID_TOKEN_REGEX.exec(segment.text);
+          m = tokenRe.exec(segment.text);
         }
       }
       // P2-63: ссылки из inline-code — тот же контроль существования и типа связи,
       // окно глагола берётся из исходной строки; лексические правила их не видят.
       for (const ref of doc.inlineRefs ?? []) {
         const refBase = baseId(ref.id);
-        if (!/^(?:US|UC|FR|NFR)-/.test(refBase) || refBase === ownBase) continue;
+        if (!typeForIdPrefix(refBase, prefixes) || refBase === ownBase) continue;
         const targets = index.get(refBase);
         if (!targets || targets.length === 0) {
           out.push(diag('SA-STR-010', `Ссылка на отсутствующее требование ${ref.id}`, ref.range));
           continue;
         }
         if (!ownPrefix) continue;
-        const targetType =
-          targets[0]?.frontmatter?.type ??
-          typeByPrefix[refBase.match(/^(US|UC|FR|NFR)/)?.[1] ?? ''];
-        const targetPrefix =
-          Object.entries(TYPE_PREFIX).find(([, p]) => p === targetType)?.[1] ??
-          refBase.match(/^(US|UC|FR|NFR)/)?.[1];
+        const targetType = targets[0]?.frontmatter?.type ?? typeForIdPrefix(refBase, prefixes);
+        const targetPrefix = targetType
+          ? (TYPE_PREFIX[targetType] ?? canonicalPrefix(refBase))
+          : canonicalPrefix(refBase);
         const lineText = doc.source.split('\n')[ref.range.start.line - 1] ?? '';
         const col = Math.max(0, ref.range.start.column - 1);
         const beforeLine = lineText.slice(0, col);

@@ -1,11 +1,65 @@
 import { locateInSegment } from '../parser/index.js';
 import type { IdReference, ParsedDocument } from '../types/index.js';
 
-/** Токены ID в тексте (включая TC и суффиксы .ACn). */
-export const ID_TOKEN_REGEX = /\b(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}(?:\.AC\d+)?\b/g;
+/** P2-94: карта кастомных префиксов ID → тип документа (`{"REQ":"prd","SRS":"nfr"}`). */
+export type IdPrefixMap = Record<string, string>;
+
+const BUILTIN_ALL_PREFIXES = ['US', 'UC', 'FR', 'NFR', 'TC'] as const;
+const BUILTIN_REQUIREMENT_PREFIXES = ['US', 'UC', 'FR', 'NFR'] as const;
+
+function prefixAlternatives(prefixes?: IdPrefixMap, includeTc = true): string[] {
+  const out = new Set<string>(includeTc ? BUILTIN_ALL_PREFIXES : BUILTIN_REQUIREMENT_PREFIXES);
+  for (const prefix of Object.keys(prefixes ?? {})) {
+    if (/^[A-Z]{2,6}$/.test(prefix)) out.add(prefix);
+  }
+  return [...out].sort((a, b) => b.length - a.length);
+}
+
+/** P2-94: regex токенов ID с учётом кастомных префиксов конкретного воркспейса. */
+export function idTokenRegex(prefixes?: IdPrefixMap): RegExp {
+  return new RegExp(
+    `\\b(?:${prefixAlternatives(prefixes).join('|')})(?:-[A-Z]{2,4})?-\\d{2,6}(?:\\.AC\\d+)?\\b`,
+    'g',
+  );
+}
+
+/** P2-94: regex полного базового ID (без .ACn). */
+export function baseIdRegex(prefixes?: IdPrefixMap): RegExp {
+  return new RegExp(`^(?:${prefixAlternatives(prefixes).join('|')})(?:-[A-Z]{2,4})?-\\d{2,6}$`);
+}
+
+/** P2-94: ID требования в начале заголовка (TC секцией требования не считается). */
+export function headingIdRegex(prefixes?: IdPrefixMap): RegExp {
+  return new RegExp(
+    `^(?:${prefixAlternatives(prefixes, false).join('|')})(?:-[A-Z]{2,4})?-\\d{2,6}\\b`,
+  );
+}
+
+/** P2-94: префиксы, допустимые для типа (встроенный + кастомные из ids.prefixes). */
+export function prefixesForType(type: string | undefined, prefixes?: IdPrefixMap): string[] {
+  const out = new Set<string>();
+  if (type && TYPE_PREFIX[type]) out.add(TYPE_PREFIX[type] as string);
+  for (const [prefix, mappedType] of Object.entries(prefixes ?? {})) {
+    if (!type || mappedType === type) out.add(prefix);
+  }
+  if (out.size === 0) return prefixAlternatives(prefixes);
+  return [...out];
+}
+
+/** P2-94: тип документа по префиксу ID (встроенный или кастомный). */
+export function typeForIdPrefix(id: string, prefixes?: IdPrefixMap): string | undefined {
+  const m = /^([A-Z]{2,6})-/.exec(id);
+  if (!m?.[1]) return undefined;
+  const prefix = m[1];
+  if (prefixes?.[prefix]) return prefixes[prefix];
+  return Object.entries(TYPE_PREFIX).find(([, p]) => p === prefix)?.[0];
+}
+
+/** Токены ID в тексте (включая TC и суффиксы .ACn) — дефолтный набор без кастомных префиксов. */
+export const ID_TOKEN_REGEX = idTokenRegex();
 
 /** Полный базовый ID (без .ACn), якоря по краям. */
-export const BASE_ID_RE = /^(?:US|UC|FR|NFR|TC)(?:-[A-Z]{2,4})?-\d{2,6}$/;
+export const BASE_ID_RE = baseIdRegex();
 
 /** P2-55: единый формат TC-ID с опциональным доменным суффиксом (TC-01, TC-API-01). */
 export const TC_ID_RE = /^TC(?:-[A-Z]{2,4})?-\d{2,6}$/;
@@ -19,7 +73,7 @@ export const TC_HEADING_RE = /^#{1,6}\s+(TC(?:-[A-Z]{2,4})?-\d{2,6})\b/;
  * навигацией (findDeclarationLocations через ID_TOKEN_REGEX), но НЕ являются
  * секциями требований, поэтому здесь TC намеренно исключён.
  */
-export const HEADING_ID_RE = /^(?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b/;
+export const HEADING_ID_RE = headingIdRegex();
 
 export const TYPE_PREFIX: Record<string, string> = {
   'user-story': 'US',
@@ -47,9 +101,13 @@ function cacheIdPattern(key: string, re: RegExp): RegExp {
   return re;
 }
 
-export function patternForType(type: string | undefined, custom: Record<string, string>): RegExp {
+export function patternForType(
+  type: string | undefined,
+  custom: Record<string, string>,
+  prefixes?: IdPrefixMap,
+): RegExp {
   const raw = type ? custom[type] : undefined;
-  const key = `${type ?? ''}\0${raw ?? ''}`;
+  const key = `${type ?? ''}\0${raw ?? ''}\0${prefixes ? JSON.stringify(prefixes) : ''}`;
   const cached = PATTERN_CACHE.get(key);
   if (cached) {
     PATTERN_CACHE.delete(key);
@@ -72,12 +130,10 @@ export function patternForType(type: string | undefined, custom: Record<string, 
     const re = new RegExp(`^(?:${body})$`);
     return cacheIdPattern(key, re);
   }
-  const re =
-    type === 'use-case'
-      ? /^UC(?:-[A-Z]{2,4})?-\d{2,6}$/
-      : new RegExp(
-          `^${(type && TYPE_PREFIX[type]) || '(?:US|UC|FR|NFR|TC)'}(?:-[A-Z]{2,4})?-\\d{2,6}$`,
-        );
+  const allowed = prefixesForType(type, prefixes);
+  const re = new RegExp(
+    `^${allowed.length === 1 ? allowed[0] : `(?:${allowed.join('|')})`}(?:-[A-Z]{2,4})?-\\d{2,6}$`,
+  );
   return cacheIdPattern(key, re);
 }
 
@@ -152,12 +208,13 @@ export function resolveRelation(
 
 export function extractReferences(doc: ParsedDocument): IdReference[] {
   const refs: IdReference[] = [];
+  const re = idTokenRegex(doc.idPrefixes);
   for (const segment of doc.segments) {
-    ID_TOKEN_REGEX.lastIndex = 0;
-    let m = ID_TOKEN_REGEX.exec(segment.text);
+    re.lastIndex = 0;
+    let m = re.exec(segment.text);
     while (m !== null) {
       refs.push({ id: m[0], range: locateInSegment(segment, m.index, m[0].length) });
-      m = ID_TOKEN_REGEX.exec(segment.text);
+      m = re.exec(segment.text);
     }
   }
   return refs;
@@ -176,8 +233,9 @@ export function collectDeclaredIds(doc: ParsedDocument): string[] {
   if (doc.frontmatter?.id) ids.add(doc.frontmatter.id);
   // Реальные корпуса (например, ZooTicket) держат ID в заголовках вида «# FR-01 — …»:
   // такие документы тоже являются источниками ссылок, а не только frontmatter.
+  const hre = headingIdRegex(doc.idPrefixes);
   for (const heading of doc.headings) {
-    const m = heading.text.match(HEADING_ID_RE);
+    const m = heading.text.match(hre);
     if (m) ids.add(m[0]);
   }
   return [...ids];

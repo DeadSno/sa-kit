@@ -1,4 +1,4 @@
-import { baseId, extractAllReferences, ID_TOKEN_REGEX } from '../../ids/index.js';
+import { baseId, extractAllReferences, idTokenRegex, typeForIdPrefix } from '../../ids/index.js';
 import { isNfrDocument, NFR_ATTRIBUTES, parseNfrSpec } from '../../nfr/index.js';
 import { acSectionRanges, locateInSegment, topRange } from '../../parser/index.js';
 import type { Diagnostic, ParsedDocument, SourceRange } from '../../types/index.js';
@@ -185,7 +185,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
             if (kind === 'adr') {
               const rowText =
                 (linkIdx >= 0 ? `${row.cells[linkIdx] ?? ''} ` : '') + row.cells.join(' ');
-              if (!hasRegistryLink(rowText)) {
+              if (!hasRegistryLink(rowText, config.ids.prefixes)) {
                 push(
                   `Реестр (adr, строка ${row.line}): строка без связи с требованиями`,
                   lineRange(row.line),
@@ -245,7 +245,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
           const bulletStatusIssue = registryStatusIssue(kind, fields.get('status') ?? '');
           if (bulletStatusIssue)
             push(`Реестр (${kind}, строка ${lineNo}): ${bulletStatusIssue}`, lineRange(lineNo));
-          if (kind === 'adr' && !hasRegistryLink(bullet)) {
+          if (kind === 'adr' && !hasRegistryLink(bullet, config.ids.prefixes)) {
             push(
               `Реестр (adr, строка ${lineNo}): запись без связи с требованиями`,
               lineRange(lineNo),
@@ -291,7 +291,10 @@ export const STRUCTURE_RULES: RuleDef[] = [
               `Реестр (${kind}, строка ${sub.line}): ${sectionStatusIssue}`,
               lineRange(sub.line),
             );
-          if (kind === 'adr' && !hasRegistryLink(`${sub.text}\n${bodyLines.join('\n')}`)) {
+          if (
+            kind === 'adr' &&
+            !hasRegistryLink(`${sub.text}\n${bodyLines.join('\n')}`, config.ids.prefixes)
+          ) {
             push(
               `Реестр (adr, строка ${sub.line}): запись без связи с требованиями`,
               lineRange(sub.line),
@@ -409,12 +412,12 @@ export const STRUCTURE_RULES: RuleDef[] = [
         if (joined.split('"').length % 2 === 0) {
           push('Диаграмма Mermaid: непарная двойная кавычка', startLine);
         }
-        const tokenRe = new RegExp(ID_TOKEN_REGEX.source, 'g');
+        const tokenRe = idTokenRegex(config.ids.prefixes);
         blockLines.forEach((blockLine, offset) => {
           tokenRe.lastIndex = 0;
           for (const m of blockLine.matchAll(tokenRe)) {
             const base = baseId(m[0]);
-            if (!/^(?:US|UC|FR|NFR|TC)-/.test(base)) continue;
+            if (!typeForIdPrefix(base, config.ids.prefixes) && !base.startsWith('TC-')) continue;
             const targets = index.get(base);
             if (!targets || targets.length === 0) {
               push(

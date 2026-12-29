@@ -34,10 +34,10 @@ import {
   findCodeReferences,
   findConfigFile,
   findDeclarationLocations as findDeclarationLocationsCore,
-  HEADING_ID_RE,
+  headingIdRegex,
   hoverForPosition,
-  ID_TOKEN_REGEX,
   type IncrementalState,
+  idTokenRegex,
   MAX_DOC_BYTES,
   minimalTextEdit,
   parseDocument,
@@ -183,9 +183,13 @@ import { buildRequirementIndex } from '../core/index.js';
 
 export { buildRequirementIndex, type RequirementInfo } from '../core/index.js';
 
-export function findDeclarationLocations(inputs: LspInput[], token: string): Location[] {
+export function findDeclarationLocations(
+  inputs: LspInput[],
+  token: string,
+  prefixes?: Record<string, string>,
+): Location[] {
   const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
-  return findDeclarationLocationsCore(inputs, token).map((d) => ({
+  return findDeclarationLocationsCore(inputs, token, prefixes).map((d) => ({
     uri: uriByPath.get(d.path) ?? d.path,
     range: {
       start: { line: d.line, character: d.character },
@@ -422,7 +426,12 @@ export function createLspServer() {
   }
 
   function declarationOf(cache: NonNullable<typeof navCache>, id: string): Location | undefined {
-    if (!cache.decls.has(id)) cache.decls.set(id, findDeclarationLocations(cache.inputs, id)[0]);
+    if (!cache.decls.has(id)) {
+      cache.decls.set(
+        id,
+        findDeclarationLocations(cache.inputs, id, buildConfig().ids.prefixes)[0],
+      );
+    }
     return cache.decls.get(id);
   }
 
@@ -623,7 +632,7 @@ export function createLspServer() {
     position: { line: number; character: number },
   ): { token: string; index: number } | undefined {
     const lineText = doc.getText().split('\n')[position.line] ?? '';
-    return tokenAtLine(lineText, position.character);
+    return tokenAtLine(lineText, position.character, buildConfig().ids.prefixes);
   }
 
   connection.onDefinition((params): Location[] | null => {
@@ -631,7 +640,11 @@ export function createLspServer() {
     if (!doc) return null;
     const found = tokenAtPosition(doc, params.position);
     if (!found) return null;
-    const locations = findDeclarationLocations(allInputs(), found.token);
+    const locations = findDeclarationLocations(
+      allInputs(),
+      found.token,
+      buildConfig().ids.prefixes,
+    );
     return locations.length > 0 ? locations : null;
   });
 
@@ -690,13 +703,17 @@ export function createLspServer() {
   connection.onDocumentSymbol((params): DocumentSymbol[] | null => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
-    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText());
+    const cfg = buildConfig();
+    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText(), {
+      fieldMap: cfg.frontmatterFieldMap,
+      prefixes: cfg.ids.prefixes,
+    });
     const lines = doc.getText().split('\n');
     const roots: DocumentSymbol[] = [];
     const stack: { depth: number; symbol: DocumentSymbol }[] = [];
     for (const h of parsed.headings) {
       const lineText = lines[h.line - 1] ?? h.text;
-      const tm = new RegExp(ID_TOKEN_REGEX.source).exec(lineText);
+      const tm = idTokenRegex(cfg.ids.prefixes).exec(lineText);
       const selStart = tm?.index ?? 0;
       const symbol: DocumentSymbol = {
         name: h.text,
@@ -727,20 +744,21 @@ export function createLspServer() {
     if (!doc) return null;
     const found = tokenAtPosition(doc, params.position);
     if (!found) return null;
+    const cfg = buildConfig();
     const targetBase = baseId(found.token);
     const locations: Location[] = [];
     for (const input of allInputs()) {
       const declKeys =
         params.context.includeDeclaration === false
           ? new Set(
-              findDeclarationLocations([input], found.token).map(
+              findDeclarationLocations([input], found.token, cfg.ids.prefixes).map(
                 (d) => `${d.range.start.line}:${d.range.start.character}`,
               ),
             )
           : undefined;
       const lines = input.source.split('\n');
       lines.forEach((line, lineIdx) => {
-        const re = new RegExp(ID_TOKEN_REGEX.source, 'g');
+        const re = idTokenRegex(cfg.ids.prefixes);
         for (const m of line.matchAll(re)) {
           if (baseId(m[0]) !== targetBase || m.index === undefined) continue;
           if (declKeys?.has(`${lineIdx}:${m.index}`)) continue;
@@ -801,7 +819,12 @@ export function createLspServer() {
       }));
     }
     // P1-10: обновляем и упоминания в коде/тестах, чтобы rename не рвал трассировку.
-    const codeRefs = await findCodeReferences(rootPath, baseId(found.token), cfg.exclude);
+    const codeRefs = await findCodeReferences(
+      rootPath,
+      baseId(found.token),
+      cfg.exclude,
+      cfg.ids.prefixes,
+    );
     if (codeRefs.length > 0) {
       connection.console.log(
         `SA-Kit LSP: rename ${found.token} → ${params.newName} обновляет ${codeRefs.length} упоминаний в коде`,
@@ -871,6 +894,7 @@ export function createLspServer() {
         rootDir: rootPath,
         requirementIds: [...index.keys()],
         exclude: cfg.exclude,
+        prefixes: cfg.ids.prefixes,
       });
       // P2-58: покрытие в CodeLens не учитывает пропущенные по размеру файлы — озвучиваем.
       if (report.skippedLarge && report.skippedLarge.length > 0) {
@@ -885,12 +909,16 @@ export function createLspServer() {
         (r) => [r.id, new Set(r.refs.map((x) => x.testName ?? x.file)).size] as const,
       ),
     );
-    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText());
+    const parsed = parseDocument(relPathForUri(doc.uri), doc.getText(), {
+      fieldMap: cfg.frontmatterFieldMap,
+      prefixes: cfg.ids.prefixes,
+    });
     const lenses: CodeLens[] = [];
     const docId = parsed.frontmatter?.id ? baseId(parsed.frontmatter.id).toUpperCase() : undefined;
     const lines = doc.getText().split('\n');
+    const hre = headingIdRegex(cfg.ids.prefixes);
     for (const heading of parsed.headings) {
-      const m = heading.text.match(HEADING_ID_RE);
+      const m = heading.text.match(hre);
       if (!m?.[0]) continue;
       const id = baseId(m[0]);
       if (!index.has(id)) continue;
@@ -924,7 +952,11 @@ export function createLspServer() {
     if (!doc) return null;
     const inputs = allInputs();
     const uriByPath = new Map(inputs.map((i) => [i.path, i.uri]));
-    const links = computeDocumentLinks(inputs, relPathForUri(doc.uri)).map((l) => ({
+    const links = computeDocumentLinks(
+      inputs,
+      relPathForUri(doc.uri),
+      buildConfig().ids.prefixes,
+    ).map((l) => ({
       range: {
         start: { line: l.line, character: l.character },
         end: { line: l.line, character: l.endCharacter },
