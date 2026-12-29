@@ -39,7 +39,7 @@ export function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
  * (возвращает/показывает/…). Единый источник для правила и фиксера.
  */
 const NEGATIVE_STEM_SRC =
-  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid|fehler|ausfall|ungültig|ablehnung|erreur|échec|invalide|rejet';
+  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid|fehler|ausfall|ungültig|ablehnung|erreur|échec|invalide|rejet|négatif';
 const NEGATIVE_STEM_RE = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${NEGATIVE_STEM_SRC})`, 'iu');
 const NEGATIVE_CONDITION_RE =
   /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on|bei|wenn|falls|si|quand|lorsque)(?![\p{L}])/iu;
@@ -478,7 +478,10 @@ export const BOUNDARY_AFTER = '(?![A-Za-zА-Яа-яЁё0-9])';
  * («2 роли», «OAuth 2.0», даты, номера серий) измеримостью не считается.
  */
 export const AC_NUMBER = String.raw`\d+(?:[.,]\d+)?`;
-export const AC_UNIT = String.raw`(?:%|процент\w*|percent|мс|ms|миллисекунд\w*|millisecond\w*|секунд\w*|seconds?|минут\w*|minutes?|час\w*|hours?|дней|дня|день|days?|байт\w*|bytes?|КБ|МБ|ГБ|KB|MB|GB|rps|tps|px|пиксел\w*|с(?![А-Яа-яЁёA-Za-z])|ч(?![А-Яа-яЁёA-Za-z]))`;
+export const AC_UNIT = String.raw`(?:%|процент\w*|percent|мс|ms|миллисекунд\w*|millisecond\w*|секунд\w*|seconds?|минут\w*|minutes?|час\w*|hours?|дней|дня|день|days?|лет|год\w*|years?|месяц\w*|months?|недел\w*|weeks?|байт\w*|bytes?|КБ|МБ|ГБ|ТБ|KB|MB|GB|TB|rps|tps|fps|Mbps|Gbps|Кбит\w*|Мбит\w*|Mbit\w*|px|пиксел\w*|users?|sessions?|пользовател\w*|сесси\w*|с(?![А-Яа-яЁёA-Za-z])|ч(?![А-Яа-яЁёA-Za-z]))`;
+// P1-61.4: измеримые единицы темпа/ёмкости — «500 requests per second», «100 orders per minute».
+export const AC_RATE_RE =
+  /\d+(?:[.,]\d+)?\s+(?:requests?|orders?|events?|operations?|calls?|запрос\w*|заказ\w*|событ\w*|операц\w*|вызов\w*)\s+(?:per\s+(?:second|minute|hour|day)|в\s+(?:секунд\w*|минут\w*|час|день))/i;
 export const AC_NUMBER_UNIT_RE = new RegExp(
   `${AC_NUMBER}\\s*(?:[-–—]\\s*${AC_NUMBER}\\s*)?${AC_UNIT}`,
   'i',
@@ -494,7 +497,12 @@ export const AC_HTTP_CODE_RE =
 
 export function isMeasurableAcItem(item: string): boolean {
   const text = item.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^AC\d+\s*[:.)-]?\s*/i, '');
-  return AC_NUMBER_UNIT_RE.test(text) || AC_COMPARATOR_RE.test(text) || AC_HTTP_CODE_RE.test(text);
+  return (
+    AC_NUMBER_UNIT_RE.test(text) ||
+    AC_RATE_RE.test(text) ||
+    AC_COMPARATOR_RE.test(text) ||
+    AC_HTTP_CODE_RE.test(text)
+  );
 }
 
 /** Кэш скомпилированных regex по ключу паттерна (P2-2.1): не компилируем на каждый сегмент. */

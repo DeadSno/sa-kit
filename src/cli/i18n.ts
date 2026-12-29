@@ -366,6 +366,30 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'вместе с --provenance: precision и нижняя граница recall на внешних/живых кейсах (P2-36.3)',
     'with --provenance: precision and recall lower bound on external/live cases (P2-36.3)',
   ],
+  // P2-95.2: генератор rule-пака.
+  [
+    'сгенерировать rule-пак из одного правила (dry-run, без --write)',
+    'generate a rule pack from one rule (dry-run unless --write)',
+  ],
+  ['с --pack-init: записать JSON-файл на диск', 'with --pack-init: write the JSON file to disk'],
+  ['id правила для --pack-init', 'rule id for --pack-init'],
+  ['title правила для --pack-init', 'rule title for --pack-init'],
+  [
+    'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
+    'rule kind for --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
+  ],
+  ['pattern правила для --pack-init', 'rule pattern for --pack-init'],
+  ['сообщение правила для --pack-init', 'rule message for --pack-init'],
+  [
+    'severity правила для --pack-init (error|warn|info)',
+    'rule severity for --pack-init (error|warn|info)',
+  ],
+  [
+    'поле frontmatter для required-field/field-pattern',
+    'frontmatter field for required-field/field-pattern',
+  ],
+  ['--write используется только с --pack-init', '--write is only allowed with --pack-init'],
+  ['rule-pack записан:', 'rule pack written:'],
   ['Внешних/живых кейсов:', 'External/live cases:'],
   [
     'Примечание: precision/recall на внешних/живых кейсах',

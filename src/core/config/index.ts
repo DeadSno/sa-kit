@@ -552,6 +552,10 @@ export const SaKitConfigSchema = z.strictObject({
     .default(() => ({ terms: [], requireDefinitions: false })),
   // F-30.2/F-33.3: opt-in требования к полноте (SA-STR-047 бизнес-цель, SA-STR-051 аспекты сценариев,
   // SA-STR-054 позитивная/негативная ветки сценария).
+  // P1-61.2: эвристические правила можно перевести в рекомендации (info) без error/warn.
+  heuristics: z
+    .strictObject({ mode: z.enum(['standard', 'advisory']).default('standard') })
+    .default(() => ({ mode: 'standard' as const })),
   requirements: z
     .strictObject({
       requireBusinessGoal: z.boolean().default(false),

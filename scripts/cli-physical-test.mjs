@@ -2514,6 +2514,77 @@ try {
     reviewOk,
     `json=${reviewJson.status} text=${reviewText.status} stderr=${reviewText.stderr.trim().slice(0, 120)}`,
   );
+
+  // P2-95.2: генератор rule-пака — dry-run в stdout и --write, пак подключается и ловит нарушение
+  const packProj = join(tmp, 'pack-init-proj');
+  mkdirSync(packProj, { recursive: true });
+  const packDry = await runCli(
+    [
+      'rules',
+      '--pack-init',
+      'packs/gen.json',
+      '--rule-id',
+      'SA-CUS-120',
+      '--kind',
+      'value-range',
+      '--pattern',
+      '1..5',
+      '--message',
+      '{match} вне {range}',
+    ],
+    packProj,
+  );
+  let packDryOk = false;
+  try {
+    const parsed = JSON.parse(packDry.stdout);
+    packDryOk =
+      packDry.status === 0 &&
+      !existsSync(join(packProj, 'packs', 'gen.json')) &&
+      parsed.rules[0].id === 'SA-CUS-120' &&
+      parsed.rules[0].kind === 'value-range';
+  } catch {
+    packDryOk = false;
+  }
+  const packWrite = await runCli(
+    [
+      'rules',
+      '--pack-init',
+      'packs/gen.json',
+      '--write',
+      '--rule-id',
+      'SA-CUS-120',
+      '--kind',
+      'value-range',
+      '--pattern',
+      '1..5',
+      '--message',
+      '{match} вне {range}',
+    ],
+    packProj,
+  );
+  writeFileSync(
+    join(packProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['*.md'], packs: ['packs/gen.json'] }),
+    'utf8',
+  );
+  writeFileSync(
+    join(packProj, 'a.md'),
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nОтвет занимает 12 с.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const packLint = await runCli(['lint', '--format', 'json'], packProj);
+  let packLintOk = false;
+  try {
+    const parsed = JSON.parse(packLint.stdout);
+    packLintOk = parsed.files[0].diagnostics.some((d) => d.ruleId === 'SA-CUS-120');
+  } catch {
+    packLintOk = false;
+  }
+  check(
+    'P2-95.2: rules --pack-init печатает dry-run JSON, пишет пак и подключается в lint',
+    packDryOk && packWrite.status === 0 && existsSync(join(packProj, 'packs', 'gen.json')) && packLintOk,
+    `dry=${packDry.status} write=${packWrite.status} lint=${packLint.status}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

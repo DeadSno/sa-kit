@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (112): P1-59.3, P1-61.2/61.4 (частично), P2-95.2 (внешний сет, advisory, генератор паков)
+
+- **P1-59.3**: `spec/corpus/external-labeled.jsonl` расширен до 263 кейсов — по 20+ позитивов/негативов на каждое приоритетное правило 009/021/025/030/034/035 (плюс INCOSE/PROMISE/живые документы); в `RULES` corpus-eval добавлены документные SA-STR-009/025; физический тест `holdout-physical-test.mjs` проверяет счётчики и P/R. Известные разрывы зафиксированы в `docs/BENCHMARK.md`: 030 P=95% (1 FP), 034 P=92% (2 FP).
+- **P1-61.2**: конфиг `heuristics.mode: "advisory"` — эвристики SA-STR-006/018/019/028/029/030/031/032/033 выдаются как `info`-рекомендации, жёсткие правила сохраняют `error/warn`, явный `config.rules[id]` приоритетнее; тест в `tests/unit/linguistic.test.ts`, физический CLI-прогон (SA-STR-006:info), docs/INTEGRATION, JSON-схема перегенерирована.
+- **P1-61.4 (частично)**: `isMeasurableAcItem` расширен единицами years/months/weeks/users/sessions/TB и темпами `AC_RATE_RE` («500 requests per second»); внешний сет: SA-STR-021 100%/100%, SA-STR-034 P=81%→92%; добавлен французский стем «négatif» для SA-STR-009. Остаток — POS/лемматический слой (P1-61.4/61.5).
+- **P2-95.2**: `sa-kit rules --pack-init <path> [--write]` — генератор rule-пака из одного правила (dry-run JSON в stdout или запись файла), валидация через `validateCustomRules`, опции `--rule-id/--rule-title/--kind/--pattern/--message/--severity/--field`; EN-строки i18n; физический сценарий в `cli-physical-test.mjs` (dry-run → --write → подключение пака и срабатывание SA-CUS-120).
+
 ### Проход 2026-12-29 (111): P1-59.1–59.2, P1-60, P1-61.1/61.3, P2-95.1, P2-96, P2-97, F-39 (точность, профиль, review)
 
 - **P1-60.1–P1-60.2**: основной `scripts/corpus-eval.mjs` фиксирует dev/test-разбиение `spec/corpus/labeled.jsonl` через `holdoutSplit` (sha256, 70/30) до `evaluate()`; гейт `--fail-under-precision/recall` считается только по dev, test публикуется отдельным отчётом (`### dev/test`). Физический сценарий в `scripts/holdout-physical-test.mjs`, `docs/BENCHMARK.md` обновлён.

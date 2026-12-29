@@ -125,6 +125,26 @@
       ],
       "additionalProperties": false
     },
+    "heuristics": {
+      "default": {
+        "mode": "standard"
+      },
+      "type": "object",
+      "properties": {
+        "mode": {
+          "default": "standard",
+          "type": "string",
+          "enum": [
+            "standard",
+            "advisory"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
     "requirements": {
       "default": {
         "requireBusinessGoal": false,
@@ -519,6 +539,7 @@
     "exclude",
     "dictionaries",
     "glossary",
+    "heuristics",
     "requirements",
     "ids",
     "rules",

@@ -71,11 +71,14 @@ try {
   const extOut = `${extRun.stdout ?? ''}${extRun.stderr ?? ''}`;
   const extOk =
     extRun.status === 0 &&
-    extOut.includes('## Внешний размеченный сет (P1-59.2): кейсов=23') &&
-    extOut.includes('| SA-STR-035 | 1 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('## Внешний размеченный сет (P1-59.2): кейсов=263') &&
+    extOut.includes('| SA-STR-009 | 22 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('| SA-STR-025 | 21 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('| SA-STR-035 | 21 | 0 | 0 | 100% | 100% |') &&
     extOut.includes('| SA-STR-028 | 1 | 0 | 0 | 100% | 100% |') &&
-    extOut.includes('| SA-STR-034 | 2 | 0 | 0 | 100% | 100% |');
-  console.log(`${extOk ? 'PASS' : 'FAIL'}  P1-59.2/P1-61: внешний сет считает P/R по 009/021/025/030/034/035, известные FN закрыты`);
+    extOut.includes('| SA-STR-034 | 22 | 2 | 0 | 92% | 100% |') &&
+    extOut.includes('| SA-STR-021 | 21 | 0 | 0 | 100% | 100% |');
+  console.log(`${extOk ? 'PASS' : 'FAIL'}  P1-59.2/P1-59.3/P1-61: внешний сет 263 кейса, 20+ на правило, P/R по 009/021/025/030/034/035`);
   if (!extOk) process.exitCode = 1;
   // P2-36.1/F-33.1: третий независимый корпус PROMISE_exp — dev/test отчёт по SA-STR-034
   const promiseCsv = [

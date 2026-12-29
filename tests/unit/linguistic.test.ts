@@ -67,4 +67,24 @@ describe('P1-61: лингвистические проверки составн�
     const registry = `---\nid: US-901\ntype: user-story\ntitle: T\nstatus: draft\nregistry: risk\n---\n\n# T\n\n- R-1: Verantwortlich: anna, Frist: 2020-01-01, Status: open\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
     expect(rulesFor(registry)).toContain('SA-STR-035');
   });
+
+  it('P1-61.2: heuristics.mode=advisory переводит эвристики в info, явный override сильнее', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.heuristics = { mode: 'advisory' };
+    const src = doc('Система работает быстро.').replace(
+      'Обработка занимает не более 2 секунд.',
+      'Система обрабатывает заявку.',
+    );
+    const report = runStructural([{ path: 'a.md', source: src }], cfg);
+    const diags = report.files[0]?.diagnostics ?? [];
+    const heuristic = diags.find((d) => d.ruleId === 'SA-STR-006');
+    expect(heuristic?.severity).toBe('info');
+    const hard = diags.find((d) => d.ruleId === 'SA-STR-021');
+    expect(hard?.severity).not.toBe('info');
+    cfg.rules = { 'SA-STR-006': 'error' };
+    const override = runStructural([{ path: 'a.md', source: src }], cfg);
+    expect(override.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-006')?.severity).toBe(
+      'error',
+    );
+  });
 });

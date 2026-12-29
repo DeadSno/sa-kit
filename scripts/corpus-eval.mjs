@@ -63,6 +63,9 @@ const RULES = [
   'SA-STR-052',
   'SA-STR-053',
   'SA-STR-054',
+  // P1-59.3: документные правила приоритетного внешнего сета.
+  'SA-STR-009',
+  'SA-STR-025',
 ];
 
 function expectedSet(item) {

@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
   buildExternalMetrics,
   buildRuleProvenance,
+  type CustomRuleConfig,
   formatDomainMetrics,
   formatExternalMetrics,
   formatRuleProvenance,
@@ -11,6 +12,7 @@ import {
   loadDomainMetrics,
   SEMANTIC_RULES,
   translateRuleTitle,
+  validateCustomRules,
   workspaceFor,
 } from '../../core/index.js';
 import type { CliIo } from '../io.js';
@@ -34,8 +36,53 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
       '--domain-metrics [path]',
       'показать метрики точности доменных профилей (по умолчанию spec/corpus/domain-labeled.jsonl; F-31.4)',
     )
+    // P2-95.2: генератор rule-пака из одного правила (dry-run в stdout или --write).
+    .option('--pack-init <path>', 'сгенерировать rule-пак из одного правила (dry-run, без --write)')
+    .option('--write', 'с --pack-init: записать JSON-файл на диск')
+    .option('--rule-id <id>', 'id правила для --pack-init', 'SA-CUS-001')
+    .option('--rule-title <title>', 'title правила для --pack-init', 'Новое правило')
+    .option(
+      '--kind <kind>',
+      'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
+      'pattern',
+    )
+    .option('--pattern <pattern>', 'pattern правила для --pack-init', 'TODO')
+    .option(
+      '--message <message>',
+      'сообщение правила для --pack-init',
+      'Нарушение правила: {match}',
+    )
+    .option('--severity <severity>', 'severity правила для --pack-init (error|warn|info)', 'warn')
+    .option('--field <field>', 'поле frontmatter для required-field/field-pattern')
     .action((opts) => {
       try {
+        if (typeof opts.packInit === 'string' && opts.packInit) {
+          const rule: CustomRuleConfig = {
+            id: opts.ruleId as string,
+            title: opts.ruleTitle as string,
+            kind: opts.kind as CustomRuleConfig['kind'],
+            pattern: opts.pattern as string,
+            message: opts.message as string,
+            severity: opts.severity as CustomRuleConfig['severity'],
+            ...(typeof opts.field === 'string' && opts.field ? { field: opts.field } : {}),
+          };
+          const target = resolve(process.cwd(), opts.packInit);
+          validateCustomRules([rule], target);
+          const pack = { name: basename(target).replace(/\.json$/i, ''), rules: [rule] };
+          const text = `${JSON.stringify(pack, null, 2)}\n`;
+          if (opts.write === true) {
+            mkdirSync(dirname(target), { recursive: true });
+            writeFileSync(target, text, 'utf8');
+            io.log(`rule-pack записан: ${opts.packInit}`);
+          } else {
+            io.log(text);
+          }
+          return;
+        }
+        if (opts.write === true) {
+          io.fail('--write используется только с --pack-init');
+          return;
+        }
         const format = opts.format as string;
         if (format !== 'text' && format !== 'json') {
           io.fail(`Неизвестный формат "${format}": ожидается text|json`);

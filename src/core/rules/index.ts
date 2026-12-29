@@ -375,6 +375,20 @@ export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
   const out: Diagnostic[] = unknownDisable.map((id) =>
     diag('SA-STR-013', `Неизвестный ID правила в lint.disable: ${id}`, topRange()),
   );
+  // P1-61.2: эвристические правила (лексика/составность/пороги) в advisory-режиме
+  // выдаются как info-рекомендации, если явный config.rules[id] не задан.
+  const advisoryRules = new Set([
+    'SA-STR-006',
+    'SA-STR-018',
+    'SA-STR-019',
+    'SA-STR-028',
+    'SA-STR-029',
+    'SA-STR-030',
+    'SA-STR-031',
+    'SA-STR-032',
+    'SA-STR-033',
+  ]);
+  const advisory = ctx.config.heuristics?.mode === 'advisory';
   for (const rule of RULES) {
     if (disabled.has(rule.id)) continue;
     if (
@@ -385,9 +399,10 @@ export function runStructuralRules(ctx: RuleContext): Diagnostic[] {
     }
     const override = ctx.config.rules[rule.id];
     if (override === 'off') continue;
+    const advice = advisory && advisoryRules.has(rule.id);
     const diags = rule.check(ctx).map((d) => ({
       ...d,
-      severity: override ?? d.severity,
+      severity: override ?? (advice ? ('info' as const) : d.severity),
     }));
     out.push(...diags);
   }
