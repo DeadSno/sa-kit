@@ -515,6 +515,32 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['пропущено:', 'skipped:'],
   ['пропущено битых строк доменного корпуса', 'malformed domain-corpus lines skipped'],
   ['пропущено битых строк корпуса', 'malformed corpus lines skipped'],
+  // P2-98/P2-102/P2-103: новые сообщения об ошибках импорта, доменов и распаковки ZIP.
+  [
+    'не похож на ReqIF: отсутствует корневой элемент REQ-IF',
+    'does not look like ReqIF: missing REQ-IF root element',
+  ],
+  [
+    'не разобран ни один SPEC-OBJECT — вероятно, битый или оборванный XML',
+    'no SPEC-OBJECT parsed — likely broken or truncated XML',
+  ],
+  [
+    'не похож на StrictDoc: нет блоков [DOCUMENT]/[REQUIREMENT] (или файл пуст)',
+    'does not look like StrictDoc: no [DOCUMENT]/[REQUIREMENT] blocks (or the file is empty)',
+  ],
+  [
+    'не похож на sphinx-needs: ожидается объект с полями versions/needs (needs.json)',
+    'does not look like sphinx-needs: expected an object with versions/needs fields (needs.json)',
+  ],
+  ['не найдено YAML-файлов документов', 'no YAML document files found'],
+  ['документы не найдены в', 'no documents found in'],
+  ['(YAML есть, но ни один не разобран как документ)', '(YAML exists, but no document was parsed)'],
+  ['Неизвестный домен', 'Unknown domain'],
+  ['ZIP: запись ', 'ZIP: entry '],
+  ['превысила лимит распакованных данных ZIP', 'exceeded ZIP unpacked data limit'],
+  ['Doorstop: в ', 'Doorstop: in '],
+  ['Файл ', 'File '],
+  [': ожидается ', ': expected '],
   ['Не читается StrictDoc', 'Cannot read StrictDoc'],
   ['Не читается needs.json', 'Cannot read needs.json'],
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],

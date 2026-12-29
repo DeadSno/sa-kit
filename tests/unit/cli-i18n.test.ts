@@ -19,13 +19,21 @@ describe('F-19.2: EN-каталог CLI-строк', () => {
     'Гейт НЕ пройден: нарушений 2',
     'Файл уже существует: a.md (используйте --force)',
     'Кэши',
-    'parse=0 regex=0 idPatterns=0 (кап 256)',
+    'parse=0 regex=0 idPatterns=0 domainProfiles=0 (кап 256)',
     'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)',
     'транзитивный impact изменения узла графа (F-30.3)',
     'матрица требование×тест (F-30.3)',
     'Неизвестный формат "x": ожидается html|json',
     'Неизвестный формат "x": ожидается text|json|csv|html|xlsx|reqif',
     'doctor: конфиг невалиден',
+    // P2-98/P2-102/P2-103
+    'sa-kit: Файл bad.reqif не похож на ReqIF: отсутствует корневой элемент REQ-IF',
+    'sa-kit: Файл t.reqif: не разобран ни один SPEC-OBJECT — вероятно, битый или оборванный XML',
+    'sa-kit: Файл bad.sdoc не похож на StrictDoc: нет блоков [DOCUMENT]/[REQUIREMENT] (или файл пуст)',
+    'sa-kit: Файл needs.json не похож на sphinx-needs: ожидается объект с полями versions/needs (needs.json)',
+    'sa-kit: Doorstop: в C:\\tmp\\docs не найдено YAML-файлов документов',
+    'sa-kit: Неизвестный домен "x": ожидается bank, insurance',
+    'sa-kit: ZIP: запись word/document.xml превысила лимит распакованных данных ZIP (max 33554432)',
   ];
   it('переводит команды/опции/ошибки без кириллицы, в том числе после переноса строки', () => {
     for (const s of samples) {

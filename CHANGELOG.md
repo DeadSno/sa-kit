@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (117): закрытие P2-105 (экранирование графа Mermaid/DOT)
+
+- **P2-105.1–P2-105.3**: `formatGraph` (`src/core/graph/index.ts:732`) экранирует ID в подписях Mermaid entity-кодами `#NNN;` (переводы строк → `<br/>`) и в DOT (`\\`, `\"`, `\\r`, `\\n`); генератор ID узлов Mermaid теперь уникален для разных исходных ID с одинаковым санитизированным именем (`FR-01` → `n_FR01`, `FR_01` → `n_FR01_2`), обычные ID не меняются. При кастомном `ids.patterns` вида `^FR-[^\n]+$` враждебный frontmatter `id` больше не инъецирует `click A "javascript:alert(1)"` в `sa-kit graph --format mermaid|dot`. Регрессии в `tests/unit/graph.test.ts` + физический сценарий в `cli-physical-test.mjs`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test` 505/505 (41 файл), `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval --fail-under-precision 90 --fail-under-recall 90` PASS (micro 100%/100%).
+
+### Проход 2026-12-29 (116): закрытие P2-103/P2-104 (ZIP-лимит, EN-паритет)
+
+- **P2-103.1–P2-103.2**: `readZipEntries` (`src/core/importer/office.ts`) ограничен капом распакованных данных — `inflateRawSync(..., { maxOutputLength: 32 МБ })`, проверка объёма stored-записей, суммарный кап 64 МБ и проверка границ локального заголовка; ошибка Node о лимите Buffer переведена в явное «ZIP: запись … превысила лимит распакованных данных ZIP». Раньше ZIP 30 718 байт (deflate 30 МБ нулей) распаковывался без ограничения (риск OOM в CLI/MCP/LSP). Регрессия с zip-бомбой в `tests/unit/importer.test.ts` + физический сценарий `import bomb.docx` → exit 2 в `cli-physical-test.mjs`.
+- **P2-104.1–P2-104.2**: `CLI_EN_PHRASES` (`src/cli/i18n.ts`) дополнен переводами новых сообщений import/доменов/ZIP из проходов 115–116; при `locale: "en"` `import bad.reqif` → `File bad.reqif does not look like ReqIF: missing REQ-IF root element`, `lint --domain nonexistent` → `Unknown domain "nonexistent": expected …` (без кириллицы). Сэмплы в `tests/unit/cli-i18n.test.ts` + физический EN-сценарий в `cli-physical-test.mjs`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test` 504/504 (41 файл), `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval --fail-under-precision 90 --fail-under-recall 90` PASS (micro 100%/100%).
+
 ### Проход 2026-12-29 (115): перепроверка аудита Qwen и закрытие P2-98…P2-102
 
 - **Перепроверка внешнего аудита** (относился к `77d9882`/0.0.4-alpha; текущий HEAD `33dbc28`/0.0.5): находки №1–№13 и F-01…F-03 подтверждены уже закрытыми проходом 108 (P0-20, P0-21, P1-57, P2-80…P2-88, F-38) — каждая перепроверена по коду и физическим прогонам на собранном `dist` (`x*` завершается за 447 мс, `(a+)+$` в section-order → exit 2, `\*+`/`[*+]` принимаются, `.adoc` в SA-STR-015 работает, extends-оверлей по id работает, коллекция не поглощает равный не-ID заголовок, `terror` не даёт ложный 009, cap-сообщение переводится на EN, `doctor` показывает капы, в CI на PR гоняются все 8 physical + corpus, F-02 закрыт fuzz-тестом F-38). Остаток №6 и новые дефекты заведены задачами P2-98…P2-102 и закрыты этим проходом.

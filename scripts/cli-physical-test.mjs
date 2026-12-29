@@ -2756,5 +2756,105 @@ try {
     check(`P2-99: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // P2-103: ZIP-бомба (малый файл с огромным deflate-потоком) — явная ошибка, не OOM
+  try {
+    const { deflateRawSync } = await import('node:zlib');
+    const bombProj = join(tmp, 'zip-bomb-proj');
+    mkdirSync(bombProj, { recursive: true });
+    const inflated = Buffer.alloc(33 * 1024 * 1024, 0);
+    const comp = deflateRawSync(inflated);
+    const name = Buffer.from('word/document.xml');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(comp.length, 18);
+    local.writeUInt32LE(inflated.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0x800, 8);
+    cd.writeUInt16LE(8, 10);
+    cd.writeUInt32LE(comp.length, 20);
+    cd.writeUInt32LE(inflated.length, 24);
+    cd.writeUInt16LE(name.length, 28);
+    cd.writeUInt32LE(0, 42);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(1, 8);
+    eocd.writeUInt16LE(1, 10);
+    eocd.writeUInt32LE(cd.length + local.length + name.length, 12);
+    eocd.writeUInt32LE(local.length + name.length + comp.length, 16);
+    writeFileSync(
+      join(bombProj, 'bomb.docx'),
+      Buffer.concat([local, name, comp, cd, name, eocd]),
+    );
+    const bomb = await runCli(['import', 'bomb.docx'], bombProj);
+    check(
+      'P2-103: import ZIP-бомбы → exit 2 «лимит распакованных данных ZIP» (без OOM)',
+      bomb.status === 2 &&
+        `${bomb.stdout}${bomb.stderr}`.includes('лимит распакованных данных ZIP'),
+      `exit=${bomb.status}`,
+    );
+  } catch (err) {
+    check(`P2-103: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-104: EN-паритет новых сообщений import/доменов/ZIP
+  try {
+    const enProj = join(tmp, 'en-new-msgs');
+    mkdirSync(enProj, { recursive: true });
+    writeFileSync(join(enProj, 'sa-kit.config.json'), '{"locale":"en"}', 'utf8');
+    writeFileSync(join(enProj, 'bad.reqif'), 'hello world', 'utf8');
+    const enReqif = await runCli(['import', 'bad.reqif'], enProj);
+    const enDomain = await runCli(['lint', '--domain', 'nonexistent'], enProj);
+    const enOut = `${enReqif.stdout}${enReqif.stderr}${enDomain.stdout}${enDomain.stderr}`;
+    check(
+      'P2-104: locale=en переводит новые сообщения import/доменов без кириллицы',
+      enReqif.status === 2 &&
+        enDomain.status === 2 &&
+        enOut.includes('does not look like ReqIF') &&
+        enOut.includes('Unknown domain') &&
+        !/[А-Яа-яЁё]/.test(enOut),
+      `reqif=${enReqif.status} domain=${enDomain.status}`,
+    );
+  } catch (err) {
+    check(`P2-104: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-105: graph mermaid/dot экранируют враждебные ID и не сливают коллизии
+  try {
+    const graphProj = join(tmp, 'graph-escape-proj');
+    mkdirSync(join(graphProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(graphProj, 'sa-kit.config.json'),
+      JSON.stringify({ ids: { patterns: { prd: '^FR-[^\\n]+$' } } }),
+      'utf8',
+    );
+    const evil = 'FR-001"]; click A "javascript:alert(1)"';
+    writeFileSync(
+      join(graphProj, 'spec', 'a.md'),
+      `---\nid: '${evil}'\ntitle: T\ntype: prd\nstatus: draft\n---\n# T\n\nD\n`,
+      'utf8',
+    );
+    const mermaid = await runCli(['graph', '--format', 'mermaid'], graphProj);
+    const dot = await runCli(['graph', '--format', 'dot'], graphProj);
+    check(
+      'P2-105: graph mermaid/dot экранируют враждебный ID без инъекции',
+      mermaid.status === 0 &&
+        dot.status === 0 &&
+        mermaid.stdout.includes('#34;#93;#59;') &&
+        !mermaid.stdout.includes('click A "javascript') &&
+        dot.stdout.includes('FR-001\\"];') &&
+        !dot.stdout.includes('""; click A "javascript'),
+      `mermaid=${mermaid.status} dot=${dot.status}`,
+    );
+  } catch (err) {
+    check(`P2-105: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

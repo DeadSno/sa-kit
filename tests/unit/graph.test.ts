@@ -296,6 +296,30 @@ describe('requirement graph (F-11)', () => {
     expect(() => parseRequirementGraph(null)).toThrow(/nodes и edges/);
   });
 
+  it('P2-105: formatGraph экранирует враждебные ID в mermaid/dot и не сливает коллизии mermaidId', () => {
+    const evil = 'FR-001"]; click A "javascript:alert(1)"';
+    const graph = {
+      schemaVersion: 1 as const,
+      nodes: [
+        { id: evil, kind: 'requirement' as const, path: 'a.md' },
+        { id: 'FR-01', kind: 'requirement' as const, path: 'b.md' },
+        { id: 'FR_01', kind: 'requirement' as const, path: 'c.md' },
+      ],
+      edges: [
+        { from: 'FR-01', to: evil, relation: 'depends-on' as const, source: 'inline' as const },
+        { from: 'FR_01', to: 'FR-01', relation: 'depends-on' as const, source: 'inline' as const },
+      ],
+    };
+    const mermaid = formatGraph(graph, 'mermaid');
+    expect(mermaid).toContain('FR-001#34;#93;#59; click A #34;javascript#58;alert#40;1#41;#34;');
+    expect(mermaid).not.toContain('click A "javascript');
+    expect(mermaid).toContain('n_FR01_2 --> n_FR01');
+    expect(mermaid).toContain('#34;');
+    const dot = formatGraph(graph, 'dot');
+    expect(dot).toContain('"FR-001\\"]; click A \\"javascript:alert(1)\\"";');
+    expect(dot).not.toContain('""; click A "javascript');
+  });
+
   it('форматы mermaid/dot/json', () => {
     const graph = buildRequirementGraph(docs);
     const mermaid = formatGraph(graph, 'mermaid');

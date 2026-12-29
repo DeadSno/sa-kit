@@ -725,22 +725,49 @@ export function parseRequirementGraph(raw: unknown, source = 'baseline-граф'
   return { schemaVersion: 1, nodes, edges };
 }
 
-function mermaidId(id: string): string {
-  return `n_${id.replace(/[^A-Za-z0-9]/g, '')}`;
+/** P2-105: Mermaid-подпись — специальные символы кодируются entity-кодами `#NNN;`,
+ * чтобы кавычки, `]`, `;`, `<` из враждебного ID не могли выйти из `"..."`. */
+function mermaidLabel(s: string): string {
+  return s
+    .replace(/[^\p{L}\p{N}\s._ -]/gu, (ch) => `#${ch.codePointAt(0)};`)
+    .replace(/\r\n|\r|\n/g, '<br/>');
+}
+
+/** P2-105: строковый литерал DOT — экранируем `\`, `"` и переводы строк. */
+function dotString(s: string): string {
+  return s
+    .replaceAll('\\', '\\\\')
+    .replaceAll('"', '\\"')
+    .replaceAll('\r', '\\r')
+    .replaceAll('\n', '\\n');
 }
 
 export function formatGraph(graph: RequirementGraph, format: GraphFormat): string {
   if (format === 'json') return JSON.stringify(graph, null, 2);
   if (format === 'mermaid') {
+    // P2-105: разные ID (`FR-01` и `FR_01`) не должны схлопываться в один узел;
+    // для обычных ID суффикс не нужен, сохраняем прежние имена `n_US001` и т.п.
+    const assigned = new Map<string, string>();
+    const used = new Set<string>();
+    const idOf = (id: string): string => {
+      const known = assigned.get(id);
+      if (known !== undefined) return known;
+      const base = `n_${id.replace(/[^A-Za-z0-9]/g, '')}`;
+      let unique = base || 'n_node';
+      for (let i = 2; used.has(unique); i++) unique = `${base}_${i}`;
+      assigned.set(id, unique);
+      used.add(unique);
+      return unique;
+    };
     const lines = ['flowchart TD'];
-    for (const node of graph.nodes) lines.push(`  ${mermaidId(node.id)}["${node.id}"]`);
-    for (const edge of graph.edges)
-      lines.push(`  ${mermaidId(edge.from)} --> ${mermaidId(edge.to)}`);
+    for (const node of graph.nodes) lines.push(`  ${idOf(node.id)}["${mermaidLabel(node.id)}"]`);
+    for (const edge of graph.edges) lines.push(`  ${idOf(edge.from)} --> ${idOf(edge.to)}`);
     return lines.join('\n');
   }
   const lines = ['digraph requirements {'];
-  for (const node of graph.nodes) lines.push(`  "${node.id}";`);
-  for (const edge of graph.edges) lines.push(`  "${edge.from}" -> "${edge.to}";`);
+  for (const node of graph.nodes) lines.push(`  "${dotString(node.id)}";`);
+  for (const edge of graph.edges)
+    lines.push(`  "${dotString(edge.from)}" -> "${dotString(edge.to)}";`);
   lines.push('}');
   return lines.join('\n');
 }

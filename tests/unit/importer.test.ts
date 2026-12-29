@@ -13,6 +13,7 @@ import {
   importXlsx,
   parseDocument,
   parseReqif,
+  readZipEntries,
   runStructural,
 } from '../../src/core/index.js';
 
@@ -355,6 +356,40 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(docs[0]?.content).toContain('status: approved');
     expect(docs[0]?.content).toContain('Источник: spec.xlsx › лист «Требования», строка 2');
     expect(lintErrors(docs)).toEqual([]);
+  });
+
+  it('P2-103: ZIP-бомба (малый архив с огромным deflate-потоком) отклоняется по лимиту распаковки', () => {
+    const inflated = Buffer.alloc(33 * 1024 * 1024, 0);
+    const comp = deflateRawSync(inflated);
+    expect(comp.length).toBeLessThan(100_000);
+    const name = Buffer.from('word/document.xml');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(comp.length, 18);
+    local.writeUInt32LE(inflated.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0x800, 8);
+    cd.writeUInt16LE(8, 10);
+    cd.writeUInt32LE(comp.length, 20);
+    cd.writeUInt32LE(inflated.length, 24);
+    cd.writeUInt16LE(name.length, 28);
+    cd.writeUInt32LE(0, 42);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(1, 8);
+    eocd.writeUInt16LE(1, 10);
+    eocd.writeUInt32LE(cd.length + local.length + name.length, 12);
+    eocd.writeUInt32LE(local.length + name.length + comp.length, 16);
+    const zip = Buffer.concat([local, name, comp, cd, name, eocd]);
+    expect(() => readZipEntries(zip)).toThrow(/лимит распакованных данных ZIP/);
+    expect(() => importDocx(zip, 'bomb.docx')).toThrow(/лимит распакованных данных ZIP/);
   });
 
   it('F-35.2: PDF (WinAnsi, FlateDecode, Tj/TJ) импортируется по ID-секциям с провенансом страниц', () => {

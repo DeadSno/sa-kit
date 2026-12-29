@@ -1,11 +1,16 @@
 import { inflateRawSync } from 'node:zlib';
 
+/** P2-103: кап на распакованный размер одной записи и суммарно по архиву (защита от ZIP-бомбы). */
+const MAX_ZIP_ENTRY_BYTES = 32 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024;
+
 /**
  * F-35.2: минимальный читатель ZIP (DOCX/XLSX — это ZIP-контейнеры) без внешних
  * зависимостей: EOCD → central directory → local header, методы 0 (stored) и 8 (deflate).
  */
 export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
+  let totalUnpacked = 0;
   // EOCD (0x06054b50) ищем с конца: комментарий архива до 65535 байт.
   let eocd = -1;
   for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 22 - 0xffff); i--) {
@@ -42,19 +47,38 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
     const localNameLen = buffer.readUInt16LE(localOffset + 26);
     const localExtraLen = buffer.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    if (dataStart > buffer.length) throw new Error(`Повреждён локальный заголовок ZIP в ${name}`);
     const compressed = buffer.subarray(dataStart, dataStart + compSize);
     let data: Buffer;
-    if (method === 0) data = Buffer.from(compressed);
-    else if (method === 8) {
-      try {
-        data = inflateRawSync(compressed);
-      } catch (err) {
+    if (method === 0) {
+      if (compressed.length > MAX_ZIP_ENTRY_BYTES) {
         throw new Error(
-          `Не удалось распаковать ${name}: ${err instanceof Error ? err.message : String(err)}`,
+          `ZIP: запись ${name} превысила лимит распакованных данных ZIP (max ${MAX_ZIP_ENTRY_BYTES})`,
         );
+      }
+      data = Buffer.from(compressed);
+    } else if (method === 8) {
+      try {
+        data = inflateRawSync(compressed, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // Node при превышении maxOutputLength/лимита Buffer сообщает об отказе создать буфер —
+        // переводим это в понятную ошибку о лимите распаковки, а не внутренний ERR_BUFFER_TOO_LARGE.
+        if (/larger than|maxOutputLength|buffer too large/i.test(msg)) {
+          throw new Error(
+            `ZIP: запись ${name} превысила лимит распакованных данных ZIP (max ${MAX_ZIP_ENTRY_BYTES})`,
+          );
+        }
+        throw new Error(`Не удалось распаковать ${name}: ${msg}`);
       }
     } else {
       throw new Error(`Неподдерживаемый метод сжатия ZIP (${method}) в ${name}`);
+    }
+    totalUnpacked += data.length;
+    if (totalUnpacked > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(
+        `ZIP: суммарный распакованный размер превысил лимит ${MAX_ZIP_TOTAL_BYTES} байт`,
+      );
     }
     entries.set(name, data);
   }
