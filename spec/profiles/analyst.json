@@ -1,0 +1,11 @@
+{
+  "role": "ba",
+  "gate": "review",
+  "presets": ["zooticket"],
+  "thresholds": { "failUnder": 75, "maxDiagnosticsPerRule": 20 },
+  "requirements": {
+    "requireScenarioAspects": true,
+    "requireScenarioBranches": true
+  },
+  "packs": ["spec/packs/example.json"]
+}

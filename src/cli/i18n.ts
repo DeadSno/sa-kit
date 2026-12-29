@@ -248,6 +248,18 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'exit 1, если есть вопросы (гейт готовности к интервью)',
     'exit 1 if there are questions (interview readiness gate)',
   ],
+  // F-39: единый review-прогон аналитика.
+  [
+    'Единый review аналитика: диагностики, вопросы, кандидаты правок и пробелы покрытия',
+    'Unified analyst review: diagnostics, questions, fix candidates and coverage gaps',
+  ],
+  [
+    'exit 1, если есть вопросы или непокрытые требования',
+    'exit 1 if there are questions or uncovered requirements',
+  ],
+  ['Вопросы аналитика:', 'Analyst questions:'],
+  ['Кандидаты правок (dry-run):', 'Fix candidates (dry-run):'],
+  ['Непокрытые требования:', 'Uncovered requirements:'],
   [
     'метка версии для записи истории (тренды по версиям)',
     'version label for history entry (version trends)',

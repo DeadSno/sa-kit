@@ -40,8 +40,10 @@ export const STRUCTURE_RULES: RuleDef[] = [
     check: ({ doc, config }) => {
       const isNfr = doc.frontmatter?.type === 'nfr' || /^NFR-/.test(doc.frontmatter?.id ?? '');
       if (!isNfr) return [];
+      // P1-61: в NFR нормативность выражается не только модальностью «shall/must»,
+      // но и конструкциями «are defined by …» (INCOSE R33 «allowable levels»).
       const modalRe = new RegExp(
-        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC})(?![A-Za-zА-Яа-яЁё])`,
+        `(?<![A-Za-zА-Яа-яЁё])(?:${EARS_MODAL_SRC}|are\\s+defined\\s+by|is\\s+defined\\s+by)(?![A-Za-zА-Яа-яЁё])`,
         'i',
       );
       const out: Diagnostic[] = [];
@@ -211,14 +213,21 @@ export const STRUCTURE_RULES: RuleDef[] = [
           if (!bulletMatch?.[1]) continue;
           const bullet = bulletMatch[1].trim();
           const fields = new Map<string, string>();
-          const fieldRe = /(владелец|owner|срок|due|дата|статус|status)\s*:\s*([^,;)\n]+)/gi;
+          // P2-97: подписи полей реестра RU/EN/de/fr.
+          const fieldRe =
+            /(владелец|owner|verantwortlich\w*|eigentümer|responsable|срок|due|frist|échéance|дата|статус|status|statut)\s*:\s*([^,;)\n]+)/gi;
           let fmMatch = fieldRe.exec(bullet);
           while (fmMatch !== null) {
             const key = (fmMatch[1] ?? '').toLowerCase();
             const val = (fmMatch[2] ?? '').trim();
-            if (/^(владелец|owner)$/.test(key) && !fields.has('owner')) fields.set('owner', val);
-            else if (/^(срок|due|дата)$/.test(key) && !fields.has('due')) fields.set('due', val);
-            else if (/^(статус|status)$/.test(key) && !fields.has('status')) {
+            if (
+              /^(владелец|owner|verantwortlich\w*|eigentümer|responsable)$/.test(key) &&
+              !fields.has('owner')
+            )
+              fields.set('owner', val);
+            else if (/^(срок|due|frist|échéance|дата)$/.test(key) && !fields.has('due'))
+              fields.set('due', val);
+            else if (/^(статус|status|statut)$/.test(key) && !fields.has('status')) {
               fields.set('status', val);
             }
             fmMatch = fieldRe.exec(bullet);
@@ -252,15 +261,16 @@ export const STRUCTURE_RULES: RuleDef[] = [
             const l = lines[li] ?? '';
             bodyLines.push(l);
             const m =
-              /^\s*(?:[-*]\s*)?(?:\*\*|__)?(владелец|owner|срок|due|дата|статус|status)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+?)\s*$/i.exec(
+              /^\s*(?:[-*]\s*)?(?:\*\*|__)?(владелец|owner|verantwortlich\w*|eigentümer|responsable|срок|due|frist|échéance|дата|статус|status|statut)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+?)\s*$/i.exec(
                 l,
               );
             if (m?.[1] && m[2]) {
               const key = m[1].toLowerCase();
               const val = m[2].replace(/(\*\*|__)\s*$/, '').trim();
-              if (/^(владелец|owner)$/.test(key)) fields.set('owner', val);
-              else if (/^(срок|due|дата)$/.test(key)) fields.set('due', val);
-              else if (/^(статус|status)$/.test(key)) fields.set('status', val);
+              if (/^(владелец|owner|verantwortlich\w*|eigentümer|responsable)$/.test(key))
+                fields.set('owner', val);
+              else if (/^(срок|due|frist|échéance|дата)$/.test(key)) fields.set('due', val);
+              else if (/^(статус|status|statut)$/.test(key)) fields.set('status', val);
             }
           }
           const hasTable = bodyLines.some((l) => l.trim().startsWith('|'));

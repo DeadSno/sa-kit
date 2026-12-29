@@ -426,3 +426,53 @@ describe('custom declarative rules (rule-паки)', () => {
     expect(() => loadConfig(tmpdir(), configPath)).toThrow(/Дубликат.*SA-CUS-001/);
   });
 });
+
+describe('P2-95: новые kind декларативных правил', () => {
+  const rules: CustomRuleConfig[] = [
+    {
+      id: 'SA-CUS-101',
+      title: 'Версия документа',
+      kind: 'field-pattern',
+      field: 'version',
+      pattern: '^\\d+\\.\\d+\\.\\d+$',
+      message: 'Некорректная версия {field}: ожидается {pattern}',
+      severity: 'warn',
+    },
+    {
+      id: 'SA-CUS-102',
+      title: 'Диапазон времени ответа',
+      kind: 'value-range',
+      pattern: '1..10',
+      message: 'Значение {match} вне диапазона {range}',
+      severity: 'warn',
+    },
+    {
+      id: 'SA-CUS-103',
+      title: 'Связь с требованием',
+      kind: 'required-relation',
+      pattern: '^FR-',
+      message: 'Нет связи с требованием {pattern}',
+      severity: 'warn',
+    },
+  ];
+
+  it('field-pattern / value-range / required-relation срабатывают и не дают ложных срабатываний', () => {
+    expect(() => validateCustomRules(rules, 'rules.json')).not.toThrow();
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.customRules = rules;
+    const bad = runStructural([{ path: 'a.md', source: wrap('Ответ занимает 25 с.') }], cfg);
+    expect(bad.files[0]?.diagnostics.map((d) => d.ruleId)).toEqual(
+      expect.arrayContaining(['SA-CUS-101', 'SA-CUS-102', 'SA-CUS-103']),
+    );
+
+    const goodSource = `---\nid: US-900\ntype: user-story\ntitle: T\nstatus: draft\nversion: 1.2.3\nrelations:\n  - implements: FR-001\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const good = runStructural([{ path: 'b.md', source: goodSource }], cfg);
+    expect(good.files[0]?.diagnostics.map((d) => d.ruleId)).toEqual([]);
+  });
+
+  it('value-range отклоняет некорректный диапазон при загрузке конфига', () => {
+    expect(() =>
+      validateCustomRules([{ ...(rules[1] as CustomRuleConfig), pattern: 'abc' }], 'rules.json'),
+    ).toThrow(/value-range требует диапазон/);
+  });
+});

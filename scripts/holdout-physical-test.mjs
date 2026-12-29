@@ -42,6 +42,41 @@ try {
     out.includes('### INCOSE test');
   console.log(`${ok ? 'PASS' : 'FAIL'}  P2-36.2: INCOSE hold-out dev/test метрики раздельны`);
   if (!ok) process.exitCode = 1;
+
+  // P1-60: основной corpus-eval гейт также фиксирует dev/test до evaluate()
+  const mainSplit = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'corpus-eval.mjs'), '--fail-under-precision', '90', '--fail-under-recall', '90'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const splitOut = `${mainSplit.stdout ?? ''}${mainSplit.stderr ?? ''}`;
+  const splitOk =
+    mainSplit.status === 0 &&
+    splitOut.includes('Hold-out (P1-60)') &&
+    splitOut.includes('### dev stemmed=false') &&
+    splitOut.includes('### test stemmed=false') &&
+    splitOut.includes('### dev stemmed=true') &&
+    splitOut.includes('### test stemmed=true') &&
+    !splitOut.includes('corpus-eval: test');
+  console.log(`${splitOk ? 'PASS' : 'FAIL'}  P1-60: основной corpus-eval делит dev/test и гейтит только dev`);
+  if (!splitOk) process.exitCode = 1;
+
+  // P1-59.2: внешний размеченный сет с документами/мульти-файлами,
+  // по каждой строке отчёт P/R (без включения в dev-гейт)
+  const extRun = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'corpus-eval.mjs'), '--external-labeled', join(repoRoot, 'spec', 'corpus', 'external-labeled.jsonl')],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const extOut = `${extRun.stdout ?? ''}${extRun.stderr ?? ''}`;
+  const extOk =
+    extRun.status === 0 &&
+    extOut.includes('## Внешний размеченный сет (P1-59.2): кейсов=23') &&
+    extOut.includes('| SA-STR-035 | 1 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('| SA-STR-028 | 1 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('| SA-STR-034 | 2 | 0 | 0 | 100% | 100% |');
+  console.log(`${extOk ? 'PASS' : 'FAIL'}  P1-59.2/P1-61: внешний сет считает P/R по 009/021/025/030/034/035, известные FN закрыты`);
+  if (!extOk) process.exitCode = 1;
   // P2-36.1/F-33.1: третий независимый корпус PROMISE_exp — dev/test отчёт по SA-STR-034
   const promiseCsv = [
     'ProjectID,RequirementText,_class_',

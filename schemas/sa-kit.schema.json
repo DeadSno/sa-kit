@@ -437,7 +437,10 @@
               "required-field",
               "required-section",
               "section-order",
-              "money-consistency"
+              "money-consistency",
+              "field-pattern",
+              "value-range",
+              "required-relation"
             ]
           },
           "pattern": {
@@ -498,6 +501,9 @@
       "items": {
         "type": "string"
       }
+    },
+    "profile": {
+      "type": "string"
     },
     "locale": {
       "default": "ru",

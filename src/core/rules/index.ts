@@ -1,4 +1,5 @@
 import type { CustomRuleConfig } from '../config/index.js';
+import { ID_TOKEN_REGEX } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type { Diagnostic, Severity } from '../types/index.js';
@@ -244,6 +245,81 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
       }
     }
     return [];
+  }
+  // P2-95: формат обязательного/присутствующего поля frontmatter.
+  if (rule.kind === 'field-pattern') {
+    const value = rule.field ? doc.frontmatter?.[rule.field] : undefined;
+    const text = value === undefined || value === null ? '' : String(value);
+    const re = new RegExp(rule.pattern, 'u');
+    return text && re.test(text)
+      ? []
+      : [
+          diag(
+            rule.id,
+            rule.message
+              .replaceAll('{field}', rule.field ?? '')
+              .replaceAll('{pattern}', rule.pattern),
+            topRange(),
+            rule.severity,
+          ),
+        ];
+  }
+  // P2-95: числовое значение с единицей вне допустимого диапазона `min..max`.
+  if (rule.kind === 'value-range') {
+    const m = /^(\d+(?:[.,]\d+)?)\.\.(\d+(?:[.,]\d+)?)$/.exec(rule.pattern.trim());
+    if (!m?.[1] || !m[2]) {
+      throw new Error(
+        `Правило ${rule.id}: value-range требует диапазон «min..max», получено «${rule.pattern}»`,
+      );
+    }
+    const min = Number(m[1].replace(',', '.'));
+    const max = Number(m[2].replace(',', '.'));
+    const valueRe =
+      /(?<![A-Za-zА-Яа-яЁё0-9])(\d+(?:[.,]\d+)?)\s*(с|сек|мс|мин|ч|В|Вт|кг|м|см|мм|%|s|ms|min|h|V|W|kg|m|cm|mm)(?![A-Za-zА-Яа-яЁё0-9])/giu;
+    const out: Diagnostic[] = [];
+    for (const segment of doc.segments) {
+      for (const hit of segment.text.matchAll(valueRe)) {
+        const val = Number((hit[1] ?? '').replace(',', '.'));
+        if (val < min || val > max) {
+          out.push(
+            diag(
+              rule.id,
+              rule.message.replaceAll('{match}', hit[0]).replaceAll('{range}', `${m[1]}..${m[2]}`),
+              locateInSegment(segment, hit.index ?? 0, hit[0].length),
+              rule.severity,
+            ),
+          );
+        }
+      }
+    }
+    return out;
+  }
+  // P2-95: документ обязан ссылаться на требование с target по pattern (frontmatter.relations или текст).
+  if (rule.kind === 'required-relation') {
+    const re = new RegExp(rule.pattern, 'u');
+    const raw = doc.frontmatter?.relations;
+    const targets: string[] = [];
+    if (Array.isArray(raw)) {
+      for (const entry of raw) {
+        if (typeof entry === 'string') {
+          targets.push(entry.includes(':') ? (entry.split(':')[1] ?? '').trim() : entry.trim());
+        } else if (entry && typeof entry === 'object') {
+          const rec = entry as Record<string, unknown>;
+          targets.push(String(rec.target ?? rec.id ?? rec.to ?? ''));
+        }
+      }
+    }
+    const textTargets = [...doc.source.matchAll(ID_TOKEN_REGEX)].map((x) => x[0]);
+    return [...targets, ...textTargets].some((t) => re.test(t))
+      ? []
+      : [
+          diag(
+            rule.id,
+            rule.message.replaceAll('{pattern}', rule.pattern),
+            topRange(),
+            rule.severity,
+          ),
+        ];
   }
   // F-31.5: обязательный раздел с непустым содержимым (не только заголовок).
   if (rule.kind === 'required-section') {

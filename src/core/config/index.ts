@@ -23,6 +23,10 @@ export const CustomRuleSchema = z.strictObject({
       'section-order',
       // F-31.2: согласованность валют и лимитов в одном требовании.
       'money-consistency',
+      // P2-95: формат поля, диапазон значения с единицей, обязательная связь.
+      'field-pattern',
+      'value-range',
+      'required-relation',
     ])
     .default('pattern'),
   pattern: z.string().default(''),
@@ -321,6 +325,14 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       }
       continue;
     }
+    if (
+      rule.kind === 'value-range' &&
+      !/^\d+(?:[.,]\d+)?\.\.\d+(?:[.,]\d+)?$/.test(rule.pattern.trim())
+    ) {
+      throw new Error(
+        `Правило ${rule.id} в ${sourcePath}: value-range требует диапазон «min..max», получено «${rule.pattern}»`,
+      );
+    }
     assertSafePattern(rule.pattern, rule.id, sourcePath);
     try {
       new RegExp(rule.pattern, 'iu');
@@ -616,6 +628,8 @@ export const SaKitConfigSchema = z.strictObject({
   customRules: z.array(CustomRuleSchema).default([]),
   packs: z.array(z.string()).default([]),
   extends: z.array(z.string()).default([]),
+  /** P2-96: путь к базовому «профилю проекта» (JSON) относительно конфига. */
+  profile: z.string().optional(),
   locale: z.enum(['ru', 'en']).default('ru'),
 });
 
@@ -1541,8 +1555,50 @@ export function loadConfig(
     );
   }
   const dependencies: string[] = [resolve(path)];
+  // P2-96: единый «профиль проекта» — базовый слой поверх main-конфига
+  // (main-поля и --role/--domain/--gate из CLI остаются приоритетнее профиля).
+  let effectiveRaw: unknown = raw;
+  let profileRole: string | undefined;
+  let profileGate: string | undefined;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const maybeProfile = (raw as Record<string, unknown>).profile;
+    if (typeof maybeProfile === 'string') {
+      const profilePath = resolve(dirname(path), maybeProfile);
+      dependencies.push(profilePath);
+      let profileRaw: unknown;
+      try {
+        profileRaw = JSON.parse(readFileSync(profilePath, 'utf8')) as unknown;
+      } catch (err) {
+        throw new Error(
+          `Не читается профиль проекта ${profilePath}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      if (!profileRaw || typeof profileRaw !== 'object' || Array.isArray(profileRaw)) {
+        throw new Error(`Профиль проекта ${profilePath}: ожидается объект JSON`);
+      }
+      const { role, gate, ...profileFields } = profileRaw as Record<string, unknown>;
+      if (role !== undefined) {
+        if (typeof role !== 'string')
+          throw new Error(`Профиль проекта ${profilePath}: role должен быть строкой`);
+        profileRole = role;
+      }
+      if (gate !== undefined) {
+        if (typeof gate !== 'string')
+          throw new Error(`Профиль проекта ${profilePath}: gate должен быть строкой`);
+        profileGate = gate;
+      }
+      const { profile: _profile, ...mainFields } = raw as Record<string, unknown>;
+      effectiveRaw = mergeRawConfig(profileFields, mainFields);
+    }
+  }
   const parsed = parseConfig(
-    resolveExtends(raw, dirname(path), new Set([resolve(path)]), dependencies, dirname(path)),
+    resolveExtends(
+      effectiveRaw,
+      dirname(path),
+      new Set([resolve(path)]),
+      dependencies,
+      dirname(path),
+    ),
     path,
     // P1-41: rules-override проверяем после загрузки паков (ниже, unknownAfterPacks).
     { skipRulesCheck: true },
@@ -1566,9 +1622,11 @@ export function loadConfig(
   }
   const detectedPresets = parsed.presets.length === 0 ? detectPresets(dirname(path)) : [];
   if (detectedPresets.length > 0) withPacks.presets = [...detectedPresets];
-  const withDomain = withPacks.domain
+  let withDomain = withPacks.domain
     ? applyDomainProfile(withPresets(withPacks), withPacks.domain)
     : withPresets(withPacks);
+  if (profileRole) withDomain = applyRoleProfile(withDomain, profileRole);
+  if (profileGate) withDomain = applyLifecycleGate(withDomain, profileGate);
   return {
     config: applyEnvOverrides(withDomain),
     path,

@@ -53,6 +53,17 @@ describe('P2-36.2: группы одинаковых текстов корпус
     expect(groups[0]?.expects).toEqual(['"SA-STR-021"', 'null']);
     expect(cloneGroupsOf([{ text: 'один' }])).toEqual([]);
   });
+
+  it('P1-59.1: одинаковый текст в разном контексте harness — не дубликат наблюдения', () => {
+    const groups = cloneGroupsOf([
+      { id: 'C13', text: 'Этот отчёт формируется ночами.', section: 'Формулировка' },
+      { id: 'C14', text: 'Этот отчёт формируется ночами.', section: 'Общие сведения' },
+      { id: 'S119', text: 'Отчёт будет осуществляться автоматически.' },
+      { id: 'S133', text: 'Отчёт будет осуществляться автоматически.' },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.ids).toEqual(['S119', 'S133']);
+  });
 });
 
 describe('P2-36.1: парсер PROMISE_exp CSV', () => {

@@ -33,7 +33,7 @@
 {"id":"C33","text":"Требование стейкхолдера описывает потребность конкретной роли, которая ведёт к этой цели.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 2:1349 (местоимение не в начале предложения)"}
 {"id":"C34","text":"Подтверждение приходит синхронно или через webhook.","section":"Формулировка","expect":null,"source":"constructed (пара к C09 без «и/или»)"}
 {"id":"C35","text":"Обработка заявок осуществляется посредством ручного ввода оператором.","section":"Формулировка","expect":"SA-STR-019","source":"constructed (пассивный шаблон)"}
-{"id":"C36","text":"The interface should be modern and easy to use.","section":"Формулировка","expect":"SA-STR-006","source":"constructed EN"}
+{"id":"C36","text":"The interface should be modern and easy to use.","section":"Формулировка","expect":["SA-STR-006","SA-STR-028"],"source":"constructed EN"}
 {"id":"C37","text":"Как новый пользователь, я хочу зарегистрироваться по email, чтобы получить доступ к сервису.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 1:367"}
 {"id":"C38","text":"Как пользователь, я хочу, чтобы система хорошо работала.","section":"Формулировка","expect":null,"source":"system-analysis-theory Тема 15:199 (структурные эвристики чисты; ловится только семантикой)"}
 {"id":"C39","text":"Система обеспечивает быстрого оформления заказа без ручных шагов.","section":"Формулировка","expect":"SA-STR-006","source":"constructed (stem form быстрого)"}
@@ -183,10 +183,6 @@
 {"id":"S130","text":"Audit must be ensured by the service.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
 {"id":"S131","text":"Backup is performed nightly.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
 {"id":"S132","text":"Records are stored on the server.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
-{"id":"S133","text":"Отчёт будет осуществляться автоматически.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
-{"id":"S134","text":"Доступ осуществляется посредством портала.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
-{"id":"S135","text":"Обработка осуществляется путём скрипта.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
-{"id":"S136","text":"Импорт производится путём команды.","section":null,"expect":"SA-STR-019","source":"synthetic F-25 (SA-STR-019): positive"}
 {"id":"S137","text":"Система формирует отчёт номер 1.","section":null,"expect":null,"source":"synthetic F-25 (SA-STR-019): negative"}
 {"id":"S138","text":"Система формирует отчёт номер 2.","section":null,"expect":null,"source":"synthetic F-25 (SA-STR-019): negative"}
 {"id":"S139","text":"Система формирует отчёт номер 3.","section":null,"expect":null,"source":"synthetic F-25 (SA-STR-019): negative"}
@@ -286,15 +282,7 @@
 {"id":"S233","text":"Текст требования.","section":null,"status":"ready","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
 {"id":"S234","text":"Текст требования.","section":null,"status":"completed","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
 {"id":"S235","text":"Текст требования.","section":null,"status":"legacy","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S236","text":"Текст требования.","section":null,"status":"weird","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S237","text":"Текст требования.","section":null,"status":"done","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S238","text":"Текст требования.","section":null,"status":"active","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S239","text":"Текст требования.","section":null,"status":"ready","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S240","text":"Текст требования.","section":null,"status":"completed","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
-{"id":"S241","text":"Текст требования.","section":null,"status":"legacy","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-status"}
 {"id":"S242","text":"Текст требования.","section":null,"status":"superseded","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-superseded-no-field"}
-{"id":"S243","text":"Текст требования.","section":null,"status":"superseded","supersedes":"US-999","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-superseded-missing"}
-{"id":"S244","text":"Текст требования.","section":null,"status":"superseded","supersedes":"US-900","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-self-cycle"}
 {"id":"S245","text":"Текст требования.","section":null,"status":"draft","supersedes":"US-999","expect":"SA-STR-023","source":"synthetic F-25 (SA-STR-023): positive-missing-target"}
 {"id":"S246","text":"Текст требования draft.","section":null,"status":"draft","expect":null,"source":"synthetic F-25 (SA-STR-023): negative"}
 {"id":"S247","text":"Текст требования in-review.","section":null,"status":"in-review","expect":null,"source":"synthetic F-25 (SA-STR-023): negative"}
@@ -340,16 +328,6 @@
 {"id":"S287","text":"While the job is running, the system should show progress.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
 {"id":"S288","text":"Where the region is restricted, the system shall hide the option.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
 {"id":"S289","text":"The system must log the event.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S290","text":"Когда пользователь вводит пароль, система должна проверить его.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S291","text":"Если введены неверные данные, тогда система должна показать ошибку.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S292","text":"Пока идёт загрузка, система должна показывать индикатор.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S293","text":"Там, где действует ограничение, система должна блокировать ввод.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S294","text":"Система должна сохранять журнал.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S295","text":"When the user submits the form, the system shall validate the input.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S296","text":"If the payment fails, the system must notify the user.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S297","text":"While the job is running, the system should show progress.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S298","text":"Where the region is restricted, the system shall hide the option.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
-{"id":"S299","text":"The system must log the event.","section":"Формулировка","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative"}
 {"id":"S300","text":"Система может вернуть ошибку.","section":"Негативный сценарий","ears":true,"expect":null,"source":"synthetic F-25 (SA-STR-026): negative-ears-neg-section"}
 {"id":"S301","text":"См. US-999. Пункт номер 1.","section":null,"expect":"SA-STR-010","source":"synthetic F-25 (SA-STR-010): positive"}
 {"id":"S302","text":"См. FR-123. Пункт номер 2.","section":null,"expect":"SA-STR-010","source":"synthetic F-25 (SA-STR-010): positive"}

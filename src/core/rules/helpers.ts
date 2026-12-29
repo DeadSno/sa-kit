@@ -39,12 +39,12 @@ export function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
  * (возвращает/показывает/…). Единый источник для правила и фиксера.
  */
 const NEGATIVE_STEM_SRC =
-  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid';
+  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid|fehler|ausfall|ungültig|ablehnung|erreur|échec|invalide|rejet';
 const NEGATIVE_STEM_RE = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${NEGATIVE_STEM_SRC})`, 'iu');
 const NEGATIVE_CONDITION_RE =
-  /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on|bei|wenn|falls|si|quand|lorsque)(?![\p{L}])/iu;
 const NEGATIVE_HANDLING_RE =
-  /(?:обраб|возвращ|вывод|вывест|выда|сообщ|показ|отображ|блокир|отклон|отказ|запрещ|заверш|перенаправ|логир|запис|повтор|игнор|сброс|сбрасыв|очист|rollback|retry|handle|return|show|display|report|reject|block|abort|log|ignor|skip|reset)/iu;
+  /(?:обраб|возвращ|вывод|вывест|выда|сообщ|показ|отображ|блокир|отклон|отказ|запрещ|заверш|перенаправ|логир|запис|повтор|игнор|сброс|сбрасыв|очист|rollback|retry|handle|return|show|display|report|reject|block|abort|log|ignor|skip|reset|zurückgeb|zeig|ablehn|protokoll|renvoyer|affich|rejeter|journalis)/iu;
 
 export function hasNegativeScenario(doc: {
   headings: { text: string }[];

@@ -538,6 +538,11 @@ export const CLARITY_RULES: RuleDef[] = [
         if (section && !isNormativeSection(section.text)) continue;
         const text = protectEarsDots(segment.text);
         const sentenceRe = /[^.!?…\n]+/g;
+        // P1-61: составное нормативное утверждение при одной модальности —
+        // «shall be portable and waterproof» (INCOSE R18): два требования к
+        // сущности под одним «shall be», а не перечисление объектов действия.
+        const coordinatedAttributesRe =
+          /\b(?:shall|must|should)\s+be\s+[A-Za-zА-Яа-яЁё-]+\s+and\s+[A-Za-zА-Яа-яЁё-]+(?![A-Za-zА-Яа-яЁё0-9%])/i;
         let s = sentenceRe.exec(text);
         while (s !== null) {
           const raw = s[0];
@@ -545,7 +550,7 @@ export const CLARITY_RULES: RuleDef[] = [
           const lead = raw.length - raw.trimStart().length;
           if (trimmed) {
             const modals = trimmed.match(modalGlobalRe) ?? [];
-            if (modals.length >= 2) {
+            if (modals.length >= 2 || coordinatedAttributesRe.test(trimmed)) {
               out.push(
                 diag(
                   'SA-STR-028',

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -476,5 +476,65 @@ describe('auto-detect presets + schema', () => {
       readFileSync(join(process.cwd(), 'schemas', 'sa-kit.schema.json'), 'utf8'),
     ) as unknown;
     expect(committed).toEqual(configToJsonSchema());
+  });
+});
+
+describe('P2-96: профиль проекта', () => {
+  it('загружает роль/гейт/паки из профиля; явные поля конфига побеждают, зависимости отслеживаются', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-profile-'));
+    try {
+      mkdirSync(join(root, 'packs'), { recursive: true });
+      writeFileSync(
+        join(root, 'profiles.json'),
+        JSON.stringify({
+          role: 'pm',
+          gate: 'acceptance',
+          thresholds: { failUnder: 75 },
+          packs: ['packs/team.json'],
+        }),
+        'utf8',
+      );
+      writeFileSync(
+        join(root, 'packs', 'team.json'),
+        JSON.stringify({
+          rules: [
+            {
+              id: 'SA-CUS-100',
+              title: 'T',
+              kind: 'pattern',
+              pattern: 'FORBIDDEN',
+              message: 'Hit',
+              severity: 'warn',
+            },
+          ],
+        }),
+        'utf8',
+      );
+      // profile path и pack внутри профиля разрешаются относительно конфига
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ profile: 'profiles.json', thresholds: { failUnder: 90 } }),
+        'utf8',
+      );
+      const loaded = loadConfig(root);
+      expect(loaded.config.thresholds.failUnder).toBe(90);
+      expect(loaded.config.customRules.map((r) => r.id)).toEqual(['SA-CUS-100']);
+      // роль pm поднимает failUnder >= 85, gate test поднимает 036 до error
+      expect(loaded.config.thresholds.failUnder).toBeGreaterThanOrEqual(85);
+      expect(loaded.config.rules['SA-STR-036']).toBe('error');
+      expect(loaded.dependencies.some((d) => d.endsWith('profiles.json'))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('битый/несуществующий профиль — ошибка с путём', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-profile-bad-'));
+    try {
+      writeFileSync(join(root, 'sa-kit.config.json'), '{"profile":"no.json"}', 'utf8');
+      expect(() => loadConfig(root)).toThrow(/профиль проекта .*no\.json/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

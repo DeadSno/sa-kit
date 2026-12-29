@@ -83,19 +83,31 @@ function docFor(item) {
   return `---\nid: ${item.idOverride ?? 'US-900'}\ntype: ${item.type ?? 'user-story'}\ntitle: T\nstatus: ${status}\n${fmExtra}---\n\n# T\n\n${triad}${section}\n${item.text}\n\n## Критерии приёмки\n\n${ac}\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
 }
 
-function evaluate(stemmed) {
+function evaluate(subset, stemmed, useRawDocument = false) {
   const base = structuredClone(DEFAULT_CONFIG);
   base.dictionaries.stemmed = stemmed;
   const stats = new Map(RULES.map((r) => [r, { tp: 0, fp: 0, fn: 0 }]));
   const misses = [];
-  for (const item of items) {
+  for (const item of subset) {
     const config = structuredClone(base);
     config.ears.enabled = item.ears === true;
     if (item.glossary) config.glossary = item.glossary;
     if (item.requireBusinessGoal) config.requirements.requireBusinessGoal = true;
     if (item.requireScenarioAspects) config.requirements.requireScenarioAspects = true;
     if (item.requireScenarioBranches) config.requirements.requireScenarioBranches = true;
-    const report = runStructural([{ path: 'corpus.md', source: docFor(item) }], config);
+    const inputs =
+      useRawDocument && Array.isArray(item.documents)
+        ? item.documents.map((src, i) => ({ path: `ext${i + 1}.md`, source: src }))
+        : [
+            {
+              path: 'corpus.md',
+              source:
+                useRawDocument && typeof item.document === 'string'
+                  ? item.document
+                  : docFor(item),
+            },
+          ];
+    const report = runStructural(inputs, config);
     const predicted = new Set(
       (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId).filter((r) => RULES.includes(r)),
     );
@@ -182,67 +194,110 @@ const failPrecision = percentFlag('--fail-under-precision');
 const failRecall = percentFlag('--fail-under-recall');
 let gateFailed = false;
 
+// P1-60: фиксированное dev/test-разбиение основного корпуса ДО evaluate/донастройки.
+// dev используется для гейта и выбора эвристик; test публикуется отдельно и в гейте не участвует.
+const holdout = holdoutSplit(items, 0.7);
+console.log(
+  `Hold-out (P1-60): dev=${holdout.dev.length}, test=${holdout.test.length} (sha256(text), devRatio=0.7); гейт считается по dev, test — только отчёт`,
+);
+console.log('');
+
 for (const stemmed of [false, true]) {
-  const { stats, misses } = evaluate(stemmed);
-  console.log(`## stemmed=${stemmed}`);
+  for (const [splitName, splitRows] of [
+    ['dev', holdout.dev],
+    ['test', holdout.test],
+  ]) {
+    const { stats, misses } = evaluate(splitRows, stemmed);
+    console.log(`### ${splitName} stemmed=${stemmed}`);
+    console.log('');
+    console.log('| Правило | TP | FP | FN | Precision | Recall |');
+    console.log('|---|---:|---:|---:|---:|---:|');
+    let totTp = 0;
+    let totFp = 0;
+    let totFn = 0;
+    for (const rule of RULES) {
+      const s = stats.get(rule);
+      totTp += s.tp;
+      totFp += s.fp;
+      totFn += s.fn;
+      console.log(
+        `| ${rule} | ${s.tp} | ${s.fp} | ${s.fn} | ${fmtPercent(s.tp, s.tp + s.fp)} | ${fmtPercent(s.tp, s.tp + s.fn)} |`,
+      );
+    }
+    console.log(
+      `| **Micro** | ${totTp} | ${totFp} | ${totFn} | ${fmtPercent(totTp, totTp + totFp)} | ${fmtPercent(totTp, totTp + totFn)} |`,
+    );
+    // Гейт (P2-8/F-25.2/P1-60) применяется только к dev в production-режиме stemmed=true.
+    if (splitName === 'dev' && stemmed === true) {
+      const precision = totTp + totFp === 0 ? 100 : (totTp / (totTp + totFp)) * 100;
+      const recall = totTp + totFn === 0 ? 100 : (totTp / (totTp + totFn)) * 100;
+      if (failPrecision !== undefined && precision < failPrecision) {
+        console.error(`corpus-eval: dev micro precision ${precision.toFixed(1)}% < ${failPrecision}%`);
+        gateFailed = true;
+      }
+      if (failRecall !== undefined && recall < failRecall) {
+        console.error(`corpus-eval: dev micro recall ${recall.toFixed(1)}% < ${failRecall}%`);
+        gateFailed = true;
+      }
+      for (const rule of RULES) {
+        const s = stats.get(rule);
+        const pDen = s.tp + s.fp;
+        const rDen = s.tp + s.fn;
+        if (failPrecision !== undefined && pDen > 0) {
+          const p = (s.tp / pDen) * 100;
+          if (p < failPrecision) {
+            console.error(`corpus-eval: dev ${rule} precision ${p.toFixed(1)}% < ${failPrecision}%`);
+            gateFailed = true;
+          }
+        }
+        if (failRecall !== undefined && rDen > 0) {
+          const r = (s.tp / rDen) * 100;
+          if (r < failRecall) {
+            console.error(`corpus-eval: dev ${rule} recall ${r.toFixed(1)}% < ${failRecall}%`);
+            gateFailed = true;
+          }
+        }
+      }
+    }
+    console.log('');
+    if (misses.length) {
+      console.log(`Ошибки (${splitName}, ${misses.length}):`);
+      for (const m of misses) {
+        console.log(`- ${m.id}: expected=${m.expect ?? 'null'} predicted=[${m.predicted.join(', ')}]`);
+      }
+      console.log('');
+    }
+  }
+}
+
+// P1-59.2: внешний размеченный сет (включая правила 009/021/025/030/034/035),
+// провенанс честно указывается в поле source; отчёт информационный, в dev-гейт не входит.
+const externalLabeledPath = optionValue('--external-labeled');
+if (externalLabeledPath !== undefined) {
+  const abs = resolve(externalLabeledPath);
+  if (!existsSync(abs)) {
+    console.error(`corpus-eval: внешний размеченный файл не найден: ${abs}`);
+    process.exit(2);
+  }
+  const extItems = readFileSync(abs, 'utf8')
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+  const { stats } = evaluate(extItems, true, true);
+  console.log(`## Внешний размеченный сет (P1-59.2): кейсов=${extItems.length}`);
   console.log('');
   console.log('| Правило | TP | FP | FN | Precision | Recall |');
   console.log('|---|---:|---:|---:|---:|---:|');
-  let totTp = 0;
-  let totFp = 0;
-  let totFn = 0;
   for (const rule of RULES) {
     const s = stats.get(rule);
-    totTp += s.tp;
-    totFp += s.fp;
-    totFn += s.fn;
+    if (s.tp + s.fp + s.fn === 0) continue;
     console.log(
       `| ${rule} | ${s.tp} | ${s.fp} | ${s.fn} | ${fmtPercent(s.tp, s.tp + s.fp)} | ${fmtPercent(s.tp, s.tp + s.fn)} |`,
     );
   }
-  console.log(
-    `| **Micro** | ${totTp} | ${totFp} | ${totFn} | ${fmtPercent(totTp, totTp + totFp)} | ${fmtPercent(totTp, totTp + totFn)} |`,
-  );
-  // Гейт (P2-8/F-25.2) применяется к production-режиму stemmed=true и к каждому правилу.
-  if (stemmed === true) {
-    const precision = totTp + totFp === 0 ? 100 : (totTp / (totTp + totFp)) * 100;
-    const recall = totTp + totFn === 0 ? 100 : (totTp / (totTp + totFn)) * 100;
-    if (failPrecision !== undefined && precision < failPrecision) {
-      console.error(`corpus-eval: micro precision ${precision.toFixed(1)}% < ${failPrecision}%`);
-      gateFailed = true;
-    }
-    if (failRecall !== undefined && recall < failRecall) {
-      console.error(`corpus-eval: micro recall ${recall.toFixed(1)}% < ${failRecall}%`);
-      gateFailed = true;
-    }
-    for (const rule of RULES) {
-      const s = stats.get(rule);
-      const pDen = s.tp + s.fp;
-      const rDen = s.tp + s.fn;
-      if (failPrecision !== undefined && pDen > 0) {
-        const p = (s.tp / pDen) * 100;
-        if (p < failPrecision) {
-          console.error(`corpus-eval: ${rule} precision ${p.toFixed(1)}% < ${failPrecision}%`);
-          gateFailed = true;
-        }
-      }
-      if (failRecall !== undefined && rDen > 0) {
-        const r = (s.tp / rDen) * 100;
-        if (r < failRecall) {
-          console.error(`corpus-eval: ${rule} recall ${r.toFixed(1)}% < ${failRecall}%`);
-          gateFailed = true;
-        }
-      }
-    }
-  }
   console.log('');
-  if (misses.length) {
-    console.log(`Ошибки (${misses.length}):`);
-    for (const m of misses) {
-      console.log(`- ${m.id}: expected=${m.expect ?? 'null'} predicted=[${m.predicted.join(', ')}]`);
-    }
-    console.log('');
-  }
+  console.log('Примечание: нижняя граница recall (разметка не покрывает все правила); не сертификация.');
+  console.log('');
 }
 
 // P2-36: независимый внешний корпус ReqEval (NLP4RE 2020, CC BY 4.0) —

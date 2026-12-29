@@ -2483,6 +2483,37 @@ try {
       existsSync(join(initP279, 'spec', 'artifacts', 'adr-001.md')),
     `dash=${dashBadOut.status} init=${initConflict.status}/${initDomainConflict.status}/${initBadType.status}/${initOk.status}`,
   );
+  // F-39: единый review-прогон аналитика (вопросы + кандидаты правок + пробелы)
+  const reviewProj = join(tmp, 'review-proj');
+  mkdirSync(reviewProj, { recursive: true });
+  writeFileSync(
+    join(reviewProj, 'sa-kit.config.json'),
+    JSON.stringify({ include: ['*.md'] }),
+    'utf8',
+  );
+  const reviewSrc =
+    '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nТекст без триады.\n\n## Критерии приёмки\n\n- AC1: быстро.\n';
+  writeFileSync(join(reviewProj, 'a.md'), reviewSrc, 'utf8');
+  const reviewJson = await runCli(['review', '--format', 'json'], reviewProj);
+  const reviewText = await runCli(['review', '--fail-on-questions'], reviewProj);
+  let reviewOk = false;
+  try {
+    const parsed = JSON.parse(reviewJson.stdout);
+    reviewOk =
+      reviewJson.status === 0 &&
+      parsed.totalQuestions > 0 &&
+      parsed.fixCandidates.length === 1 &&
+      parsed.fixCandidates[0].appliedRules.includes('SA-STR-009') &&
+      reviewText.status === 1 &&
+      reviewText.stdout.includes('Вопросы аналитика:');
+  } catch {
+    reviewOk = false;
+  }
+  check(
+    'F-39: review объединяет вопросы, кандидаты правок и пробелы покрытия',
+    reviewOk,
+    `json=${reviewJson.status} text=${reviewText.status} stderr=${reviewText.stderr.trim().slice(0, 120)}`,
+  );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

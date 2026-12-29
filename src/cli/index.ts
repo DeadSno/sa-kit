@@ -10,6 +10,7 @@ import { registerInitCommand } from './commands/init.js';
 import { registerInterviewCommand } from './commands/interview.js';
 import { registerLintCommand } from './commands/lint.js';
 import { registerMigrateCommand } from './commands/migrate.js';
+import { registerReviewCommand } from './commands/review.js';
 import { registerRulesCommand } from './commands/rules.js';
 import { registerTraceCommand } from './commands/trace.js';
 import { type CliLocale, cliTranslate } from './i18n.js';
@@ -51,6 +52,7 @@ registerGraphCommand(program, cliIo, collector);
 registerInterviewCommand(program, cliIo, collector);
 registerInitCommand(program, cliIo, collector);
 registerDoctorCommand(program, cliIo, collector);
+registerReviewCommand(program, cliIo, collector);
 registerRulesCommand(program, cliIo);
 
 await program.parseAsync(process.argv);

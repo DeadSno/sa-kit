@@ -261,6 +261,14 @@ vim.lsp.config["sa-kit"] = {
 vim.lsp.enable("sa-kit")
 ```
 
+## Единый review-прогон аналитика (F-39)
+
+`sa-kit review [paths...] [--format text|json] [--fail-on-questions]` собирает в один отчёт:
+`summary` (score/errors/warnings), вопросы аналитика по каждому документу
+(`buildDocumentInterviewQuestions`), кандидаты автофиксов в dry-run (`planFixes`, без записи файлов)
+и непокрытые требования по trace-контуру. С `--fail-on-questions` возвращает exit 1 при наличии
+вопросов или непокрытых требований — пригодно как гейт готовности истории к ревью.
+
 ## CLI-агент как семантический провайдер (без MCP)
 
 В `sa-kit.config.json`:
@@ -500,6 +508,12 @@ NFR-документы без схемы и с неполной схемой. Я
 
 Оверлеи конфига накладываются по порядку: конфиг → пресеты → `--role` → `lint --domain` → `--gate`;
 явные `rules` конфига и `--fail-under` сильнее профиля.
+
+**Профиль проекта (P2-96):** поле `"profile": "spec/profiles/analyst.json"` в `sa-kit.config.json`
+подключает один базовый JSON-файл (роль `role`, гейт `gate`, `presets`, `packs`, словари, `thresholds`,
+`requirements`, `rules` и др.) поверх которого действует основной конфиг, а затем флаги CLI.
+Файл профиля и его зависимости отслеживаются для инвалидации кэшей; пример —
+`spec/profiles/analyst.json`.
 - `lint --role ba|sa|architect|qa|pm` — ролевые профили severity (PM: failUnder ≥ 85).
 - `lint --domain bank|insurance|telecom|aspice|iec62304|gost|ecommerce` (или поле `domain` в
   `sa-kit.config.json`) — словарь, глоссарий, реквизиты (`regulatoryBasis`, `asil`, `safetyClass`…)
@@ -551,6 +565,11 @@ NFR-документы без схемы и с неполной схемой. Я
   `skippedLarge` и в `notices` (CLI/MCP/LSP), а для неоткрытых в редакторе файлов LSP публикует
   диагностику `SA-KIT-LARGE` (`P2-92`). Команда `rules --provenance`/`--domain-metrics` считает
   битые строки JSONL в поле `skippedLines` и предупреждает в stderr (`P2-93`).
+- **Матрица языков правил (P2-97):** `dictionaries.languages` (RU/EN/de/fr) полностью покрывает
+  SA-STR-006 (словари туманных слов) и SA-STR-005 (триада); SA-STR-009 (негативный сценарий) и
+  подписи полей реестров SA-STR-035 понимают RU/EN/de/fr; SA-STR-018/019, EARS (026/027/028),
+  глоссарий с морфологией (029/038), реестровые статусы и диаграммы — RU/EN. Для де/f/r-NFR
+  пороговые проверки (030/034) используют числовые/символьные шаблоны без привязки к языку.
 - `ids.patterns` — форматы ID допустимы только со встроенными префиксами `US|UC|FR|NFR|TC`
   (иначе ссылки, граф, трейсер и навигация не видят такие ID — конфиг отклоняется с ошибкой).
 - Неизвестные ключи конфига, неизвестные ID правил в `rules` и в `lint.disable` документа —

@@ -46,18 +46,39 @@ export interface CorpusCloneGroup {
   expects: string[];
 }
 
+/** P1-59.1: поля harness, которые меняют ожидаемый результат при том же тексте. */
+const CLONE_CONTEXT_KEYS = [
+  'section',
+  'acceptance',
+  'status',
+  'noTriad',
+  'type',
+  'idOverride',
+  'fm',
+  'glossary',
+  'ears',
+  'requireBusinessGoal',
+  'requireScenarioAspects',
+  'requireScenarioBranches',
+] as const;
+
 /**
- * P2-36.2 (остаток): группы кейсов с одинаковым нормализованным текстом.
- * Одинаковый текст при разных разметках/шаблонных добавках harness — не независимые
- * наблюдения: группы публикуются отдельно (scripts/corpus-eval.mjs --clone-groups),
- * чтобы цифры корпуса не выдавались за независимые кейсы.
+ * P2-36.2/P1-59.1: группы кейсов с одинаковым нормализованным текстом **и**
+ * одинаковым контекстом harness (раздел, AC, glossary, frontmatter и т.п.).
+ * Раньше сравнивался только текст, из-за чего 14 осмысленно разных кейсов
+ * (например, «Этот отчёт…» в нормативном и вне нормативного раздела) ложно
+ * попадали в clone-группы; настоящие дубли устранены из `labeled.jsonl`.
  */
 export function cloneGroupsOf(
-  items: readonly { id?: unknown; text: string; expect?: unknown }[],
+  items: readonly { id?: unknown; text: string; expect?: unknown; [key: string]: unknown }[],
 ): CorpusCloneGroup[] {
   const byText = new Map<string, CorpusCloneGroup>();
   for (const [idx, item] of items.entries()) {
-    const key = item.text.trim().replace(/\s+/g, ' ').toLowerCase();
+    const context = CLONE_CONTEXT_KEYS.filter((k) => item[k] !== undefined).map((k) => [
+      k,
+      item[k],
+    ]);
+    const key = `${item.text.trim().replace(/\s+/g, ' ').toLowerCase()}\0${JSON.stringify(context)}`;
     const group = byText.get(key) ?? { text: key, ids: [], expects: [] };
     group.ids.push(typeof item.id === 'string' && item.id ? item.id : `#${idx + 1}`);
     const expectKey = JSON.stringify(item.expect ?? null);
