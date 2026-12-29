@@ -6,7 +6,7 @@
 (OpenAI-совместимые API, Anthropic, локальный Ollama, CLI-агенты). Строит трассировку
 требование → тест по ID.
 
-Версия прототипа: **0.0.4-alpha**. Node ≥ 22.12.
+Версия прототипа: **0.0.5-alpha**. Node ≥ 22.12.
 
 ![SA-Kit demo](assets/demo.svg)
 

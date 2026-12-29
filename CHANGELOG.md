@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.0.5-alpha] — 2026-12-29
+
+### Актуализация документации и подготовка релиза 0.0.5-alpha
+
+- Версия поднята до `0.0.5-alpha` во всех синхронизируемых местах: `package.json`, `CORE_VERSION`, `PROMPT_VERSION` (инвалидация семантического кэша), дефолты обоих `action.yml`, `vscode-extension/package.json`, `spec-kit-extension/extension.yml`, CI-примеры, `.github/workflows/release.yml`, `scripts/pack-smoke.mjs`, README RU/EN, `docs/ARCHITECTURE.md`, `docs/INTEGRATION.md`, `docs/site/index.html`, `action/README.md`, `docs/BENCHMARK.md`.
+- `docs/INTEGRATION.md`: уточнён список правил с лимитом `maxDiagnosticsPerRule` (фактически все структурированные правила через `countCapped`, а не только 006/029/031/032/033 и custom-rules); документированы `notices` во всех форматах (`text`, `html`, SARIF `properties.notices`, CSV info-строки), `skippedLarge` в lint-отчёте CLI/MCP и `SA-KIT-LARGE` в LSP, `skippedLines` в provenance/domain metrics, а также EN-покрытие всех команд CLI.
+- `action/README.md`: `post-to-slack` требует `format: sarif` (вместе с `comment-on-pr`), так как оба шага гейтятся по формату и `sarif_valid`.
+- Проверено: `node scripts/generate-schema.mjs` и `node scripts/sync-templates.mjs` — diff пуст; `dist/cli/index.js --version` = `0.0.5-alpha`; `init --type user-story` → US-001, `lint` score 94/exit 0, `doctor` на `sa-kit.config.example.json` exit 0, `rules --format json` — structural=54/semantic=6; MCP `tools/list` = 17 инструментов.
+
 ### Проход 2026-12-29 (110): P1-58, P2-89–P2-93 (фиксер, Action/CI, локализация, отчёты, provenance)
 
 - **P1-58.1–P1-58.3**: детект исправляемости фиксера приведён к правилам — `hasNegativeScenario` вынесен в `src/core/rules/helpers.ts` и переиспользуется SA-STR-009 и `planFixes` (один источник правды); триада SA-STR-005 в фиксере считается по `triadScopeText` + `ROLE_GOAL_RE`/`BENEFIT_RE`. Регрессии в `tests/unit/fixer.test.ts` («Сборка…» получает раздел, предложение с условием — нет; триада только в приложении не блокирует скелет, повтор идемпотентен) + физический CLI `--fix` на `dist` (раздел добавлен один раз, второй прогон без изменений).

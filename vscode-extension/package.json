@@ -2,7 +2,7 @@
   "name": "sa-kit",
   "displayName": "SA-Kit — requirements linter",
   "description": "Структурная проверка требований (diagnostics, score, трассировка) прямо в редакторе",
-  "version": "0.0.4-alpha",
+  "version": "0.0.5-alpha",
   "publisher": "deadsno",
   "license": "MIT",
   "repository": {

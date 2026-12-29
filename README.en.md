@@ -6,7 +6,7 @@ and delegates semantics to your host LLM (Cursor / OpenCode / any MCP client) or
 provider (OpenAI-compatible APIs, Anthropic, local Ollama, CLI agents). It builds
 requirement → test traceability by ID.
 
-Prototype version: **0.0.4-alpha**. Node ≥ 22.12.
+Prototype version: **0.0.5-alpha**. Node ≥ 22.12.
 
 ![SA-Kit demo](assets/demo.svg)
 

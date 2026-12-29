@@ -13,7 +13,7 @@ inputs:
   version:
     description: Версия sa-kit из npm
     required: false
-    default: '0.0.4-alpha'
+    default: '0.0.5-alpha'
   format:
     description: Формат отчёта (sarif|text|json|html|badge|csv)
     required: false

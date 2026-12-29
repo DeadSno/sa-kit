@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Существующий git-тег релиза, например v0.0.4-alpha'
+        description: 'Существующий git-тег релиза, например v0.0.5-alpha'
         required: true
         type: string
 
@@ -92,7 +92,7 @@ jobs:
       - name: Обновить npm CLI для OIDC trusted publishing
         run: npm install -g npm@latest
       - name: Publish with provenance
-        # npm требует --tag при публикации prerelease-версии (0.0.4-alpha падал с
+        # npm требует --tag при публикации prerelease-версии (0.0.5-alpha падал с
         # "You must specify a tag using --tag when publishing a prerelease version");
         # тег берём из первого идентификатора prerelease (alpha/beta/...), latest не двигаем.
         run: |
