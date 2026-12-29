@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
+import { lemmaOf, tokenize } from '../../src/core/rules/lexicon.js';
 
 // P1-61: граничные лингвистические улучшения SA-STR-028/034 (INCOSE R18/R33)
 const doc = (text: string, type = 'user-story', id = 'US-900'): string => `---
@@ -86,5 +87,38 @@ describe('P1-61: лингвистические проверки составн�
     expect(override.files[0]?.diagnostics.find((d) => d.ruleId === 'SA-STR-006')?.severity).toBe(
       'error',
     );
+  });
+
+  it('P1-61.4: POS-слой — местоимение-подлежащее в середине предложения, expletive/объект не флагаются', () => {
+    expect(rulesFor(doc('The report is generated and it is stored by the service.'))).toContain(
+      'SA-STR-018',
+    );
+    expect(rulesFor(doc('The system shall validate it before saving.'))).not.toContain(
+      'SA-STR-018',
+    );
+    expect(rulesFor(doc('The system ensures that it is possible to recover.'))).not.toContain(
+      'SA-STR-018',
+    );
+  });
+
+  it('P1-61.4: POS/лексемные варианты SA-STR-031/032/033', () => {
+    expect(rulesFor(doc('The service is able to process orders.'))).toContain('SA-STR-031');
+    expect(rulesFor(doc('The service has the ability to process orders.'))).toContain('SA-STR-031');
+    expect(rulesFor(doc('The service is not allowed to store data.'))).toContain('SA-STR-032');
+    expect(rulesFor(doc('The service shall never drop orders.'))).toContain('SA-STR-032');
+    expect(rulesFor(doc('The service responds without delay.'))).toContain('SA-STR-033');
+    expect(rulesFor(doc('The service responds within 2 seconds.'))).not.toContain('SA-STR-033');
+  });
+
+  it('P1-61.4: lemmaOf/ tokenize обрабатывают EN/RU словоформы', () => {
+    expect(lemmaOf('processes')).toBe('process');
+    expect(lemmaOf('storing')).toBe('stor');
+    expect(lemmaOf('is')).toBe('be');
+    expect(tokenize('The system processes it.').map((t) => t.lower)).toEqual([
+      'the',
+      'system',
+      'processes',
+      'it',
+    ]);
   });
 });

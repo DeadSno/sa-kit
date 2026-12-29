@@ -76,7 +76,8 @@ try {
     extOut.includes('| SA-STR-025 | 21 | 0 | 0 | 100% | 100% |') &&
     extOut.includes('| SA-STR-035 | 21 | 0 | 0 | 100% | 100% |') &&
     extOut.includes('| SA-STR-028 | 1 | 0 | 0 | 100% | 100% |') &&
-    extOut.includes('| SA-STR-034 | 22 | 2 | 0 | 92% | 100% |') &&
+    extOut.includes('| SA-STR-034 | 22 | 0 | 0 | 100% | 100% |') &&
+    extOut.includes('| SA-STR-030 | 21 | 0 | 0 | 100% | 100% |') &&
     extOut.includes('| SA-STR-021 | 21 | 0 | 0 | 100% | 100% |');
   console.log(`${extOk ? 'PASS' : 'FAIL'}  P1-59.2/P1-59.3/P1-61: внешний сет 263 кейса, 20+ на правило, P/R по 009/021/025/030/034/035`);
   if (!extOk) process.exitCode = 1;

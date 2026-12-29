@@ -478,7 +478,10 @@ export const BOUNDARY_AFTER = '(?![A-Za-zА-Яа-яЁё0-9])';
  * («2 роли», «OAuth 2.0», даты, номера серий) измеримостью не считается.
  */
 export const AC_NUMBER = String.raw`\d+(?:[.,]\d+)?`;
-export const AC_UNIT = String.raw`(?:%|процент\w*|percent|мс|ms|миллисекунд\w*|millisecond\w*|секунд\w*|seconds?|минут\w*|minutes?|час\w*|hours?|дней|дня|день|days?|лет|год\w*|years?|месяц\w*|months?|недел\w*|weeks?|байт\w*|bytes?|КБ|МБ|ГБ|ТБ|KB|MB|GB|TB|rps|tps|fps|Mbps|Gbps|Кбит\w*|Мбит\w*|Mbit\w*|px|пиксел\w*|users?|sessions?|пользовател\w*|сесси\w*|с(?![А-Яа-яЁёA-Za-z])|ч(?![А-Яа-яЁёA-Za-z]))`;
+export const AC_UNIT = String.raw`(?:%|процент\w*|percent|мс|ms|миллисекунд\w*|millisecond\w*|секунд\w*|seconds?|минут\w*|minutes?|час\w*|hours?|дней|дня|день|days?|лет|год\w*|years?|месяц\w*|months?|недел\w*|weeks?|байт\w*|bytes?|КБ|МБ|ГБ|ТБ|KB|MB|GB|TB|rps|tps|fps|Mbps|Gbps|Кбит\w*|Мбит\w*|Mbit\w*|px|пиксел\w*|(?:concurrent|active|simultaneous)\s+users?|(?:concurrent|active|simultaneous)\s+sessions?|одновременн\w*\s+пользовател\w*|активн\w*\s+пользовател\w*|users?|sessions?|пользовател\w*|сесси\w*|с(?![А-Яа-яЁёA-Za-z])|ч(?![А-Яа-яЁёA-Za-z]))`;
+// P1-61.5: именованные проверяемые стандарты (AES-256, TLS 1.2, HTTP-код и т.п.) —
+// конкретный критерий, а не «голое число».
+export const AC_STANDARD_RE = /\b(?:AES|SHA|RSA|ECC|DSA|TLS|FIPS)[-\s]?\d+(?:[.-]\d+)*\b/i;
 // P1-61.4: измеримые единицы темпа/ёмкости — «500 requests per second», «100 orders per minute».
 export const AC_RATE_RE =
   /\d+(?:[.,]\d+)?\s+(?:requests?|orders?|events?|operations?|calls?|запрос\w*|заказ\w*|событ\w*|операц\w*|вызов\w*)\s+(?:per\s+(?:second|minute|hour|day)|в\s+(?:секунд\w*|минут\w*|час|день))/i;
@@ -500,6 +503,7 @@ export function isMeasurableAcItem(item: string): boolean {
   return (
     AC_NUMBER_UNIT_RE.test(text) ||
     AC_RATE_RE.test(text) ||
+    AC_STANDARD_RE.test(text) ||
     AC_COMPARATOR_RE.test(text) ||
     AC_HTTP_CODE_RE.test(text)
   );

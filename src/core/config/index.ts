@@ -634,6 +634,8 @@ export const SaKitConfigSchema = z.strictObject({
   extends: z.array(z.string()).default([]),
   /** P2-96: путь к базовому «профилю проекта» (JSON) относительно конфига. */
   profile: z.string().optional(),
+  /** P2-94: карта «семантическое поле → ключ шапки-таблицы/метаданных» (id/status/title/type/priority). */
+  frontmatterFieldMap: z.record(z.string(), z.string()).default({}),
   locale: z.enum(['ru', 'en']).default('ru'),
 });
 

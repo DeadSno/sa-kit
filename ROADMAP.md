@@ -22,20 +22,12 @@
 
 # Улучшения универсальности и точности (анализ 2026-12-29, HEAD `77a274a`)
 
-## Деталь: Правила и лингвистика
-
-### Задача P1-61 (остаток): POS/лемматический слой для SA-STR-018/031/032/033
-Закрыто в проходах 111–112: SA-STR-028 ловит «shall be <прил> and <прил>» и «should be … and …», SA-STR-034 — «are defined by»; `isMeasurableAcItem` расширен единицами years/months/weeks/пользователи/сессии/users/sessions/TB и темпами `AC_RATE_RE` («500 requests per second»), что подняло внешний сет SA-STR-021 до 100%/100% и SA-STR-034 до P=92%/R=100%; добавлен режим `heuristics.mode: "advisory"` (эвристики 006/018/019/028/029/030/031/032/033 → info, явный `rules` сильнее). Остаток — полноценный POS/лемматический слой для SA-STR-018 (ReqEval P=55%/R=11%, mid-sentence FN) и 031/032/033.
-- Подзадача P1-61.4: POS/лемматический слой (без новых зависимостей: токенизация/леммы/контекстные признаки) для SA-STR-018/031/032/033 с замером P/R на ReqEval (при наличии клона) и внешнем сете `external-labeled.jsonl` до/после; не допускать падения precision собственного dev-гейта ниже 90%.
-- Подзадача P1-61.5: добить оставшиеся FP внешнего сета — SA-STR-030 «99.9% of the time» и SA-STR-034 «AES-256»/«5 years» — и зафиксировать итог в `docs/BENCHMARK.md`.
-
 ## Деталь: Конфиг и конвенции документов
 
-### Задача P2-94: Кастомные префиксы ID и ключи шапки-таблицы не поддерживаются
-Проверено: `src/core/config/index.ts:1363-1465` отклоняет `ids.patterns` без встроенного префикса `US|UC|FR|NFR|TC` (иначе «ссылки, граф, трейсер и навигация не увидят такие ID»), `ID_TOKEN_REGEX`/`HEADING_ID_RE` зафиксированы в `src/core/ids/index.ts:5,22`; адаптер шапки `synthesizeFrontmatter` и `metaToFrontmatter` знают только фиксированные ключи `id/статус/status/приоритет/тип/название` (`src/core/parser/index.ts:137-173`). Утверждение «AsciiDoc не поддерживается вообще» **не подтвердилось**: `adocToMarkdown` присутствует (`src/core/parser/index.ts:320,353`) и `--preset zooticket` разбирает коллекции. Для проекта со своей нотацией (`REQ-101`, `SRS-…`, другие поля шапки) аналитик сейчас ограничен форком.
-- Подзадача P2-94.1: составить fixture с кастомным префиксом/ключами и зафиксировать минимальный контракт подсистем (ids, parser, graph, tracer, navigation, fixer, templates — 11 файлов с хардкодом `(?:US|UC|FR|NFR|TC)`).
-- Подзадача P2-94.2: добавить в конфиг настраиваемые `ids.prefixes` и `frontmatterFieldMap`, сохранив дефолтную политику и ReDoS-гард; обновить JSON-схему (`scripts/generate-schema.mjs`) и docs.
-- Подзадача P2-94.3: регрессии unit + физический CLI/LSP/MCP прогон на фикстуре с кастомной конвенцией (линт, граф, trace, rename, --fix).
+### Задача P2-94 (остаток): Кастомные префиксы ID не поддерживаются (frontmatterFieldMap готов)
+Проверено: `src/core/config/index.ts:1381-1465` отклоняет `ids.patterns` без встроенного префикса `US|UC|FR|NFR|TC`, `ID_TOKEN_REGEX`/`HEADING_ID_RE` зафиксированы в `src/core/ids/index.ts:5,22`; 11 файлов содержат хардкод `(?:US|UC|FR|NFR|TC)` (ids, parser, graph, tracer, navigation, fixer, templates, rules, config, cli/init, importer). Утверждение «AsciiDoc не поддерживается» не подтвердилось: `adocToMarkdown` есть (`src/core/parser/index.ts:320,353`). Закрыто в проходе 113: `frontmatterFieldMap` (`config.frontmatterFieldMap` → `metaToFrontmatter`/`synthesizeFrontmatter`/`splitCollection`/`--fix`, кэш парсинга учитывает карту; тест + физический CLI: кастомные ключи «Код/Состояние/Наименование/Вид» дают id US-001 без SA-STR-001/013). Остаток — кастомные префиксы ID.
+- Подзадача P2-94.2: спроектировать конфиг `ids.prefixes` (например, `{"REQ":"prd","SRS":"nfr"}`) и конфиг-зависимый слой распознавания ID без глобального состояния (multi-workspace безопасность): функции `idTokenRegex(prefixes)`/`headingIdRegex(prefixes)` в `src/core/ids/index.ts` + проброс через parser/docsOfInputs/rules/graph/tracer/navigation/fixer; дефолтная политика и ReDoS-гард сохраняются, JSON-схема перегенерируется.
+- Подзадача P2-94.3: регрессии unit + физический CLI/LSP/MCP прогон на фикстуре с префиксом `REQ-101` (линт, граф, trace, references/rename, --fix) и проверка, что два воркспейса с разными prefix-наборами в одном процессе не протекают.
 
 ---
 

@@ -209,7 +209,7 @@ function fixFrontmatter(
   usedIds: Set<string>,
   config: SaKitConfig,
 ): { source: string; changed: boolean } {
-  const doc = parseDocument(file.path, file.source);
+  const doc = parseDocument(file.path, file.source, { fieldMap: config.frontmatterFieldMap });
   const eol = detectEol(file.source);
   const lines = splitLines(file.source);
   const hasYamlBlock = lines[0]?.trim() === '---';
@@ -319,8 +319,13 @@ export function planFixes(
     // Документ-коллекция (секции «### FR-01» без файлового frontmatter-id):
     // файловый авто-фикс материализует id на уровне файла и отключает
     // splitCollection в следующих прогонах. Безопаснее явно отказаться (P0-17).
-    const parsed = parseDocument(file.path, file.source);
-    if (!parsed.frontmatter?.id && splitCollection(parsed).length > 0) {
+    const parsed = parseDocument(file.path, file.source, {
+      fieldMap: config.frontmatterFieldMap,
+    });
+    if (
+      !parsed.frontmatter?.id &&
+      splitCollection(parsed, { fieldMap: config.frontmatterFieldMap }).length > 0
+    ) {
       return {
         path: file.path,
         source: file.source,
@@ -354,7 +359,7 @@ export function planFixes(
       applied.push('SA-STR-001', 'SA-STR-004');
     }
 
-    let doc = parseDocument(file.path, source);
+    let doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
     // P1-58: детект — те же источники, что у правил SA-STR-005/009, иначе фиксер
     // «видит» исправляемость там, где правило её не видит (и наоборот).
     const triadText = triadScopeText(doc);
@@ -363,14 +368,14 @@ export function planFixes(
     if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');
-      doc = parseDocument(file.path, source);
+      doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
     }
 
     const hasAc = doc.headings.some((h) => AC_HEADING_RE.test(h.text));
     if (!hasAc && !off('SA-STR-007') && stepEnabled(['SA-STR-007', 'SA-STR-008'])) {
       source = appendSection(source, '## Критерии приёмки', '- AC1:');
       applied.push('SA-STR-007', 'SA-STR-008');
-      doc = parseDocument(file.path, source);
+      doc = parseDocument(file.path, source, { fieldMap: config.frontmatterFieldMap });
     }
 
     if (!hasNegativeScenario(doc) && !off('SA-STR-009') && stepEnabled(['SA-STR-009'])) {

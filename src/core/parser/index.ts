@@ -134,18 +134,28 @@ function parseMetaTable(lines: string[], fromLine: number, toLine: number): Map<
   return out;
 }
 
-function metaToFrontmatter(meta: Map<string, string>): Frontmatter {
+function metaToFrontmatter(
+  meta: Map<string, string>,
+  fieldMap?: Record<string, string>,
+): Frontmatter {
   const fm: Frontmatter = {};
-  const id = meta.get('id');
+  const custom = (semantic: string): string | undefined => {
+    const key = fieldMap?.[semantic]?.trim().toLowerCase().replace(/\s+/g, ' ');
+    return key ? meta.get(key) : undefined;
+  };
+  const id = custom('id') ?? meta.get('id');
   if (id) fm.id = id;
-  const status = meta.get('статус') ?? meta.get('status');
+  const status = custom('status') ?? meta.get('статус') ?? meta.get('status');
   if (status) fm.status = status;
-  const prioEntry = [...meta.entries()].find(([k]) => k.startsWith('приоритет'));
+  const customPriority = custom('priority');
+  const prioEntry = customPriority
+    ? (['приоритет', customPriority] as [string, string])
+    : [...meta.entries()].find(([k]) => k.startsWith('приоритет'));
   const prio = prioEntry?.[1];
   if (prio) fm.priority = (prio.split('(')[0] ?? prio).trim();
-  const type = meta.get('тип') ?? meta.get('type');
+  const type = custom('type') ?? meta.get('тип') ?? meta.get('type');
   if (type) fm.type = type;
-  const title = meta.get('название') ?? meta.get('title');
+  const title = custom('title') ?? meta.get('название') ?? meta.get('title');
   if (title) fm.title = title;
   return fm;
 }
@@ -154,7 +164,11 @@ function metaToFrontmatter(meta: Map<string, string>): Frontmatter {
  * Адаптер шапки-таблицы (формат ZooTicket): если frontmatter нет, собираем его из
  * таблицы метаданных после H1 и/или ID в самом заголовке.
  */
-function synthesizeFrontmatter(source: string, headings: HeadingRef[]): Frontmatter | null {
+function synthesizeFrontmatter(
+  source: string,
+  headings: HeadingRef[],
+  fieldMap?: Record<string, string>,
+): Frontmatter | null {
   const lines = source.split('\n');
   const h1 = headings.find((h) => h.depth === 1);
   // P2-64.1: шапка-таблица ищется во всей преамбуле после H1 (до следующего заголовка),
@@ -163,10 +177,18 @@ function synthesizeFrontmatter(source: string, headings: HeadingRef[]): Frontmat
   const meta = h1
     ? parseMetaTable(lines, h1.line + 1, nextHeading ? nextHeading.line - 1 : lines.length)
     : new Map<string, string>();
-  const fm = metaToFrontmatter(meta);
+  const fm = metaToFrontmatter(meta, fieldMap);
   const h1Id = h1?.text.match(HEADING_ID_RE)?.[0];
   if (!fm.id && h1Id) fm.id = h1Id;
-  if (!fm.id && !meta.has('статус') && !meta.has('status')) return null;
+  const customStatusKey = fieldMap?.status?.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (
+    !fm.id &&
+    !meta.has('статус') &&
+    !meta.has('status') &&
+    !(customStatusKey ? meta.has(customStatusKey) : false)
+  ) {
+    return null;
+  }
   if (!fm.type && fm.id) fm.type = typeByIdPrefix(fm.id);
   if (!fm.title && h1) fm.title = stripHeadingId(h1.text) || h1.text;
   return fm;
@@ -210,10 +232,10 @@ export function acSectionRanges(doc: ParsedDocument): AcSectionRange[] {
 /** P2-70.1: parse + splitCollection при collections.enabled — единый путь всех каналов. */
 export function expandCollection(
   doc: ParsedDocument,
-  config: { collections: { enabled: boolean } },
+  config: { collections: { enabled: boolean }; frontmatterFieldMap?: Record<string, string> },
 ): ParsedDocument[] {
   if (config.collections.enabled && !doc.frontmatter?.id) {
-    const parts = splitCollection(doc);
+    const parts = splitCollection(doc, { fieldMap: config.frontmatterFieldMap });
     if (parts.length > 0) return parts;
   }
   return [doc];
@@ -222,12 +244,20 @@ export function expandCollection(
 /** P2-70.1: входы → документы с разворотом коллекций (единый путь всех каналов). */
 export function docsOfInputs(
   inputs: { path: string; source: string }[],
-  config: { collections: { enabled: boolean } },
+  config: { collections: { enabled: boolean }; frontmatterFieldMap?: Record<string, string> },
 ): ParsedDocument[] {
-  return inputs.flatMap((f) => expandCollection(parseDocument(f.path, f.source), config));
+  return inputs.flatMap((f) =>
+    expandCollection(
+      parseDocument(f.path, f.source, { fieldMap: config.frontmatterFieldMap }),
+      config,
+    ),
+  );
 }
 
-export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
+export function splitCollection(
+  doc: ParsedDocument,
+  opts?: { fieldMap?: Record<string, string> },
+): ParsedDocument[] {
   // P2-64.2 зафиксированная семантика: ID-секции — плоские сиблинги независимо от
   // глубины заголовка; вложенный `#### FR-02` внутри `### FR-01` начинает собственную
   // виртуальную секцию, а не остаётся частью родительской.
@@ -261,7 +291,7 @@ export function splitCollection(doc: ParsedDocument): ParsedDocument[] {
       }
     }
     const endLine = boundary - 1;
-    const fm = metaToFrontmatter(parseMetaTable(lines, h.line + 1, endLine));
+    const fm = metaToFrontmatter(parseMetaTable(lines, h.line + 1, endLine), opts?.fieldMap);
     fm.id ??= id;
     fm.type ??= typeByIdPrefix(id);
     if (!fm.title) fm.title = stripHeadingId(h.text) || id;
@@ -298,15 +328,20 @@ export function parseCacheSize(): number {
   return parseCache.size;
 }
 
-export function parseDocument(path: string, source: string): ParsedDocument {
-  const cacheKey = `${path}\0${createHash('sha256').update(source).digest('hex')}`;
+export function parseDocument(
+  path: string,
+  source: string,
+  opts?: { fieldMap?: Record<string, string> },
+): ParsedDocument {
+  const fieldKey = opts?.fieldMap ? JSON.stringify(opts.fieldMap) : '';
+  const cacheKey = `${path}\0${fieldKey}\0${createHash('sha256').update(source).digest('hex')}`;
   const hit = parseCache.get(cacheKey);
   if (hit) {
     parseCache.delete(cacheKey);
     parseCache.set(cacheKey, hit);
     return hit;
   }
-  const doc = parseDocumentUncached(path, source);
+  const doc = parseDocumentUncached(path, source, opts);
   parseCache.set(cacheKey, doc);
   while (parseCache.size > PARSE_CACHE_MAX) {
     const oldest = parseCache.keys().next().value;
@@ -348,7 +383,11 @@ export function adocToMarkdown(source: string): string {
     .join('\n');
 }
 
-function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocument {
+function parseDocumentUncached(
+  filePath: string,
+  rawSource: string,
+  opts?: { fieldMap?: Record<string, string> },
+): ParsedDocument {
   const path = filePath;
   const source = filePath.toLowerCase().endsWith('.adoc') ? adocToMarkdown(rawSource) : rawSource;
   const tree = processor.parse(source) as Root;
@@ -397,7 +436,7 @@ function parseDocumentUncached(filePath: string, rawSource: string): ParsedDocum
   walk(tree);
 
   const synthesized =
-    fm === null && error === null ? synthesizeFrontmatter(source, headings) : null;
+    fm === null && error === null ? synthesizeFrontmatter(source, headings, opts?.fieldMap) : null;
 
   return {
     path,

@@ -17,6 +17,7 @@ import {
   sectionHeadingAt,
   termRelationsOf,
 } from '../helpers.js';
+import { isSentenceStart, isVerbLike, tokenize } from '../lexicon.js';
 
 /** P2-70.3: семейство правил clarity (SA-STR-017…SA-STR-033). */
 export const CLARITY_RULES: RuleDef[] = [
@@ -103,6 +104,32 @@ export const CLARITY_RULES: RuleDef[] = [
             );
             m = re.exec(segment.text);
           }
+        }
+        // P1-61.4: POS-слой — местоимение-подлежащее в середине предложения
+        // перед глаголом/вспомогательным («... and it shall validate ...»).
+        const tokens = tokenize(segment.text);
+        for (let i = 0; i < tokens.length; i++) {
+          const t = tokens[i];
+          if (!t || !/^(?:it|they|he|she|we|you)$/i.test(t.word)) continue;
+          if (isSentenceStart(segment.text, t.start)) continue;
+          const next = tokens[i + 1];
+          if (!next || !isVerbLike(next)) continue;
+          const tail = segment.text.slice(t.end, t.end + 90);
+          // Expletive-конструкции («it is possible/necessary …») — не анафора.
+          if (
+            /^\s+(?:is|are|was|were|shall|must|should|will|can|may|might)\s+(?:be\s+)?(?:possible|necessary|required|important|recommended|expected|known|assumed|clear|unclear|likely|essential)\b/i.test(
+              tail,
+            )
+          ) {
+            continue;
+          }
+          out.push(
+            diag(
+              'SA-STR-018',
+              `Местоимение «${t.word}» в середине предложения: назовите сущность явно`,
+              locateInSegment(segment, t.start, t.word.length),
+            ),
+          );
         }
       });
       return out;
@@ -708,7 +735,9 @@ export const CLARITY_RULES: RuleDef[] = [
               /(доступность|безотказность|готовность|availability|uptime)/i.test(trimmed)) &&
             !/(at least|at most|within|≤|≥|<=|>=|±|погрешност|допуск|не менее|не более|минимум|максимум|minimum|maximum|(?<![A-Za-zА-Яа-яЁё])not\s+\d|(?<![A-Za-zА-Яа-яЁё])не\s+\d)/i.test(
               trimmed,
-            );
+            ) &&
+            // P1-61.5: «available 99.9% of the time» — измеримая доля доступности, не голый номинал.
+            !/\d+(?:[.,]\d+)?\s*%\s+of\s+the\s+time\b/i.test(trimmed);
           // P1-46.2: допуск/граница привязывается к конкретному числу с единицей (клауза
           // вокруг вхождения; разделители — запятая, точка с запятой, «and»/«и»), а не ищется
           // «±» где угодно в предложении.
@@ -765,6 +794,9 @@ export const CLARITY_RULES: RuleDef[] = [
       const patterns = [
         /\b(?:shall|must|should|will)\s+be\s+(?:able|capable|available)\s+(?:to|of)\b/gi,
         /\bto\s+be\s+(?:able|capable)\s+(?:to|of)\b/gi,
+        // P1-61.4: копулярные и посессивные варианты без модального глагола.
+        /\b(?:is|are|was|were)\s+(?:able|capable)\s+(?:to|of)\b/gi,
+        /\b(?:has|have|had)\s+(?:the\s+)?(?:ability|capability)\s+to\b/gi,
         /\b(?:shall|must|should|will)\s+try\s+to\b/gi,
         /(?:должен|должна|обязан|обязана)\s+быть\s+способ(?:ен|на|но|ны)(?![A-Za-zА-Яа-яЁё0-9])/gi,
         // P1-47: \w в JS не включает кириллицу — русский инфинитив ловим через \p{L} с флагом u.
@@ -817,7 +849,9 @@ export const CLARITY_RULES: RuleDef[] = [
         /\b(?:shall|must|should|will)\s+not\b/gi,
         /\b(?:shalln'?t|mustn'?t|shouldn'?t|won'?t|never)\b/gi,
         /\bso\s+as\s+not\s+to\b/gi,
+        /\b(?:is|are|was|were|will\s+be|shall\s+be)\s+not\s+(?:allowed|permitted|able)\s+to\b/gi,
         /(?<![A-Za-zА-Яа-яЁё])не\s+(?:должен|должна|должно|должны|обязан|обязана|будет|будут)(?![A-Za-zА-Яа-яЁё])/gi,
+        /(?<![A-Za-zА-Яа-яЁё])(?:нельзя|не\s+следует)(?![A-Za-zА-Яа-яЁё])/giu,
       ];
       const out: Diagnostic[] = [];
       const cap = diagCap(config);
@@ -856,7 +890,7 @@ export const CLARITY_RULES: RuleDef[] = [
     check: ({ doc, config }) => {
       // P1-45: «as soon as <событие>» — EARS-триггер, не флаг; только possible/practicable.
       const vagueTime =
-        /\b(?:as\s+soon\s+as\s+(?:possible|practicable)|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте)(?![A-Za-zА-Яа-яЁё])/gi;
+        /\b(?:as\s+soon\s+as\s+(?:possible|practicable)|as\s+fast\s+as\s+possible|immediately|eventually|instantaneous(?:ly)?|simultaneous(?:ly)?|at\s+last|right\s+away|at\s+once|without\s+delay|in\s+a\s+timely\s+manner)\b|(?<![A-Za-zА-Яа-яЁё])(?:немедленно|сразу\s+же|вскоре|как\s+можно\s+быстрее|мгновенно|одновременно|в\s+конечном\s+счёте|без\s+промедления|в\s+кратчайшие\s+сроки)(?![A-Za-zА-Яа-яЁё])/gi;
       // P1-55: русские явные сроки — единицы (секунд/минут/час/дней/мс, «2 с») и маркеры
       // «не позднее (чем) (через) N», «через N», «за N <единиц>», «в срок до N», «в течение N».
       const explicitTime =

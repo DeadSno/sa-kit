@@ -14,6 +14,7 @@ import {
   parseConfig,
 } from '../../src/core/config/index.js';
 import * as core from '../../src/core/index.js';
+import { runStructural } from '../../src/core/index.js';
 
 describe('config', () => {
   it('дефолты: failUnder 70, privacy local-only, semantic off', () => {
@@ -526,6 +527,23 @@ describe('P2-96: профиль проекта', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('P2-94: frontmatterFieldMap настраивает ключи шапки-таблицы, дефолт не ломается', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.frontmatterFieldMap = {
+      id: 'Код',
+      status: 'Состояние',
+      title: 'Наименование',
+      type: 'Вид',
+    };
+    const source =
+      '# Требование\n\n| Поле | Значение |\n| --- | --- |\n| Код | US-001 |\n| Состояние | draft |\n| Наименование | Вход |\n| Вид | user-story |\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    const mapped = runStructural([{ path: 'a.md', source }], config);
+    expect(mapped.files[0]?.id).toBe('US-001');
+    expect(mapped.files[0]?.diagnostics.map((d) => d.ruleId)).not.toContain('SA-STR-013');
+    const fallback = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fallback.files[0]?.diagnostics.map((d) => d.ruleId)).toContain('SA-STR-001');
   });
 
   it('битый/несуществующий профиль — ошибка с путём', () => {

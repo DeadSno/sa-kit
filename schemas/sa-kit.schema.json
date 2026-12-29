@@ -525,6 +525,16 @@
     "profile": {
       "type": "string"
     },
+    "frontmatterFieldMap": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "locale": {
       "default": "ru",
       "type": "string",
@@ -555,6 +565,7 @@
     "customRules",
     "packs",
     "extends",
+    "frontmatterFieldMap",
     "locale"
   ],
   "additionalProperties": false

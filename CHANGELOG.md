@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (113): P1-61.4/61.5 (POS-слой, внешний сет 100%), P2-94.2 (frontmatterFieldMap)
+
+- **P1-61.4**: добавлен лёгкий POS/лемматический слой `src/core/rules/lexicon.ts` (`tokenize`, `lemmaOf`, `isVerbLike`, `isSentenceStart`, без новых зависимостей). SA-STR-018 ловит местоимение-подлежащее в середине предложения перед глаголом (`... and it is stored ...`), с guard'ами на expletive-конструкции («it is possible») и объектные местоимения («validate it»); SA-STR-031 расширен копулярными/посессивными вариантами («is able to», «has the ability to»); SA-STR-032 — «shall never», «is not allowed/permitted to», «нельзя/не следует»; SA-STR-033 — «right away», «at once», «without delay», «in a timely manner», «без промедления/в кратчайшие сроки». EN-перевод нового сообщения SA-STR-018 в reporter. Регрессии в `tests/unit/linguistic.test.ts` (7/7) + физический core/CLI-прогон на `dist`.
+- **P1-61.5**: закрыты оставшиеся FP внешнего сета — SA-STR-030 не флагает «available 99.9% of the time»; `isMeasurableAcItem` понимает `concurrent/active users|sessions`, «AES/SHA/TLS-…» (без OAuth 2.0, чтобы не ломать собственный корпус). Внешний сет 263 кейса: **100%/100% по всем 13 измеряемым правилам** (009/021/025/030/034/035 и др.), собственный dev/test-гейт 100%/100% (dev 224 TP, test 82 TP). `holdout-physical-test.mjs` обновлён, `docs/BENCHMARK.md` актуализирован. Задача P1-61 закрыта.
+- **P2-94.2 (частично)**: добавлен `frontmatterFieldMap` в конфиг (`id/status/title/type/priority` → кастомные ключи шапки-таблицы), проброшен в `metaToFrontmatter`/`synthesizeFrontmatter`/`splitCollection`/`docsOfInputs` и `planFixes`; кэш парсинга учитывает карту, JSON-схема перегенерирована, docs/INTEGRATION обновлён. Тест в `tests/unit/config.test.ts` + физический CLI-прогон (ключи «Код/Состояние/Наименование/Вид» → id US-001 без SA-STR-001/013). Остаток P2-94 — кастомные префиксы ID (`ids.prefixes`) и multi-workspace изоляция.
+
 ### Проход 2026-12-29 (112): P1-59.3, P1-61.2/61.4 (частично), P2-95.2 (внешний сет, advisory, генератор паков)
 
 - **P1-59.3**: `spec/corpus/external-labeled.jsonl` расширен до 263 кейсов — по 20+ позитивов/негативов на каждое приоритетное правило 009/021/025/030/034/035 (плюс INCOSE/PROMISE/живые документы); в `RULES` corpus-eval добавлены документные SA-STR-009/025; физический тест `holdout-physical-test.mjs` проверяет счётчики и P/R. Известные разрывы зафиксированы в `docs/BENCHMARK.md`: 030 P=95% (1 FP), 034 P=92% (2 FP).

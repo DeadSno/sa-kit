@@ -41,6 +41,7 @@ const EN_PHRASES: [string, string][] = [
   ],
   ['Местоимение', 'Pronoun'],
   ['в начале предложения: назовите сущность явно', 'at sentence start: name the entity explicitly'],
+  ['в середине предложения: назовите сущность явно', 'mid-sentence: name the entity explicitly'],
   ['Пассивная конструкция', 'Passive construction'],
   [
     'укажите деятеля и действие («Система должна …»)',
@@ -147,6 +148,10 @@ const EN_PATTERNS: [RegExp, string][] = [
   [
     /^Местоимение «(.+)» в начале предложения: назовите сущность явно$/,
     'Pronoun "$1" at sentence start: name the entity explicitly',
+  ],
+  [
+    /^Местоимение «(.+)» в середине предложения: назовите сущность явно$/,
+    'Pronoun "$1" mid-sentence: name the entity explicitly',
   ],
   [
     /^Пассивная конструкция «(.+)»: укажите деятеля и действие \(«Система должна …»\)$/,
