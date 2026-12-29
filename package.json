@@ -1,6 +1,6 @@
 {
   "name": "sa-kit",
-  "version": "0.0.5-alpha",
+  "version": "0.0.5",
   "description": "System Analysis as Code — линтер требований (структурная проверка без LLM, семантика через хост или провайдер) с CLI и MCP-сервером",
   "type": "module",
   "main": "./dist/index.js",

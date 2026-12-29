@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+## [0.0.5] — 2026-12-29
+
+Стабильный релиз: версия `0.0.5` в `package.json`, `CORE_VERSION`, дефолтах Action, расширений, CI-примеров и документации; dist-tag npm `latest` переходит на `0.0.5` (страница npm и `npm i sa-kit` показывают актуальную версию и README), GitHub Release `v0.0.5` становится Latest.
+
+Включает все изменения `[0.0.5-alpha]` и проходы 112–114:
+- **P1-61.4/61.5**: POS/лемматический слой `src/core/rules/lexicon.ts`, расширение измеримости (единицы темпа/ёмкости, AES/SHA/TLS), EN-перевод; внешний сет 263 кейса — 100%/100% по всем 13 измеряемым правилам, собственный dev/test — 100%/100%.
+- **P2-95.2**: `sa-kit rules --pack-init <path> [--write]` — генератор rule-паков.
+- **P2-94**: `frontmatterFieldMap` и конфиг-зависимые кастомные префиксы ID `ids.prefixes` (без глобального состояния, multi-workspace изоляция) во всех каналах CLI/LSP/MCP.
+- **Инфраструктура релиза**: окно `verify-published-readme` 10 минут, режим `release.yml` `mode=verify-only`, пострелизная проверка согласованности dist-tag/README/GitHub Release (`scripts/verify-release-consistency.mjs`).
+
 ### Проход 2026-12-29 (114): P2-94 — кастомные префиксы ID (закрытие задачи)
 
 - **P2-94.2–P2-94.3**: конфиг `ids.prefixes` (`{"REQ":"prd","STORY":"user-story"}`, 2–6 заглавных букв, без переопределения встроенных `US/UC/FR/NFR/TC`) и конфиг-зависимый слой распознавания ID без глобального состояния. Новые функции `idTokenRegex/headingIdRegex/baseIdRegex/prefixesForType/typeForIdPrefix` в `src/core/ids/index.ts`; `ParsedDocument.idPrefixes` несёт префиксы воркспейса, `parseDocument`/`docsOfInputs`/`splitCollection`/`--fix` и кэш парсинга учитывают их. Проброс в правила (SA-STR-002/010/035/037), `patternForType`, граф, трассировку (включая `TraceOptions.prefixes`), навигацию (`findDeclarationLocations`/`tokenAtLine`/`planRename`/`computeDocumentLinks`), LSP и MCP; `assertBuiltinIdPattern` разрешает кастомный префикс только при объявлении в `ids.prefixes`, ReDoS-гард сохранён.

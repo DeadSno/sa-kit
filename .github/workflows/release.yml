@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Существующий git-тег релиза, например v0.0.5-alpha'
+        description: 'Существующий git-тег релиза, например v0.0.5'
         required: true
         type: string
       mode:
@@ -100,9 +100,10 @@ jobs:
       - name: Обновить npm CLI для OIDC trusted publishing
         run: npm install -g npm@latest
       - name: Publish with provenance
-        # npm требует --tag при публикации prerelease-версии (0.0.5-alpha падал с
+        # npm требует --tag при публикации prerelease-версии (0.0.4-alpha падал с
         # "You must specify a tag using --tag when publishing a prerelease version");
-        # тег берём из первого идентификатора prerelease (alpha/beta/...), latest не двигаем.
+        # для prerelease тег = alpha/beta/..., latest не двигаем; стабильный релиз
+        # публикуется без --tag и переводит latest на новую версию.
         run: |
           PUBLISH_TAG=$(node -p "const v=require('./package.json').version; const pre=v.split('-')[1]; pre ? pre.split('.')[0] : ''")
           if [ -n "$PUBLISH_TAG" ]; then
@@ -155,3 +156,8 @@ jobs:
           else
             gh release create "${{ inputs.tag }}" --title "sa-kit $VERSION" --notes-file release-notes.md
           fi
+      - name: Пострелизная проверка dist-tag / GitHub Latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/verify-release-consistency.mjs

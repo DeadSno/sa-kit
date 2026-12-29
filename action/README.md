@@ -1,7 +1,7 @@
 # GitHub Action: SA-Kit lint
 
 ```yaml
-- uses: DeadSno/sa-kit/action@v0.0.5-alpha
+- uses: DeadSno/sa-kit/action@v0.0.5
   with:
     paths: 'spec/**/*.md'
     preset: zooticket   # опционально
@@ -23,14 +23,14 @@ permissions:
   pull-requests: write
 ```
 
-Вход `version` по умолчанию `0.0.5-alpha` — указывайте версию пакета из npm явно при обновлениях.
+Вход `version` по умолчанию `0.0.5` — указывайте версию пакета из npm явно при обновлениях.
 
 ## Входы
 
 | Вход | По умолчанию | Назначение |
 |---|---|---|
 | `paths` | `''` (include из `sa-kit.config.json`) | Пути/глобы требований; несколько строк — по одной на строку |
-| `version` | `0.0.5-alpha` | Версия `sa-kit` из npm |
+| `version` | `0.0.5` | Версия `sa-kit` из npm |
 | `format` | `sarif` | Формат отчёта: `sarif|text|json|html|badge|csv` |
 | `fail-under` | `''` (порог из конфига) | Порог score для падения шага |
 | `preset` | `''` | Пресет конвенций: `zooticket|speckit|openspec|gost` |
