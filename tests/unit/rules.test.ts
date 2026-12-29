@@ -2303,6 +2303,15 @@ describe('F-34.3: SA-STR-048 модель данных ER и инвариант�
     ).toHaveLength(0);
   });
 
+  it('CodeQL #10: суффикс PK/FK/UK без вложенного квантификатора (нет ReDoS)', () => {
+    // Вложенный (?:\s*[...]+)* экспоненциально бэктрекал на «UK,,,,…!» и вешал проверку.
+    const evil = run048(doc(er(`  ORDER {\n    int id PK${','.repeat(80)}!\n  }`)));
+    expect(evil.some((d) => d.message.includes('нераспознанная строка диаграммы'))).toBe(true);
+    // Многотокенный суффикс по-прежнему распознаётся как атрибут.
+    const dup = run048(doc(er('  ORDER {\n    int id PK\n    int id PK, FK\n  }')));
+    expect(dup.some((d) => d.message.includes('дублируется атрибут ORDER.id'))).toBe(true);
+  });
+
   it('сверка диаграмм (ER/class/DFD) с dataModel.entities', () => {
     const cfg = structuredClone(DEFAULT_CONFIG);
     const src = doc(

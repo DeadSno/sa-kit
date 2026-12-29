@@ -119,8 +119,10 @@ export const ADVANCED_RULES: RuleDef[] = [
           }
           if (openEntity) {
             const attrs = attributes.get(openEntity);
+            // Суффикс ключей одним классом, без вложенного квантификатора:
+            // прежний (?:\s*[...]+)* экспоненциально бэктрекал (CodeQL #10).
             const attrMatch =
-              /^([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s+([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)(?:\s+(?:PK|FK|UK)(?:\s*[,A-Za-zА-Яа-яЁё_]+)*)?$/.exec(
+              /^([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)\s+([A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё-]*)(?:\s+(?:PK|FK|UK)[\s,A-Za-zА-Яа-яЁё_]*)?$/.exec(
                 text,
               );
             if (attrs && attrMatch?.[2]) {
