@@ -20,6 +20,8 @@ export interface DomainMetricsRow {
 
 export interface DomainMetricsReport {
   byDomain: DomainMetricsRow[];
+  /** P2-93: битые/неполные строки JSONL, не попавшие в метрики. */
+  skippedLines: number;
   note: string;
 }
 
@@ -32,15 +34,20 @@ interface DomainCase {
 
 export function buildDomainMetrics(labeledJsonl: string): DomainMetricsReport {
   const byDomain = new Map<string, DomainMetricsRow>();
+  let skippedLines = 0;
   for (const rawLine of labeledJsonl.split(/\r?\n/)) {
     if (!rawLine.trim()) continue;
     let row: DomainCase;
     try {
       row = JSON.parse(rawLine) as DomainCase;
     } catch {
+      skippedLines++;
       continue;
     }
-    if (!row.domain || !row.text) continue;
+    if (!row.domain || !row.text) {
+      skippedLines++;
+      continue;
+    }
     let entry = byDomain.get(row.domain);
     if (!entry) {
       entry = {
@@ -80,6 +87,7 @@ export function buildDomainMetrics(labeledJsonl: string): DomainMetricsReport {
   }
   return {
     byDomain: rows,
+    skippedLines,
     note: 'внутренняя точность детерминированных доменных правил на golden/анти-кейсах; не является сертификацией',
   };
 }
@@ -90,6 +98,7 @@ export function formatDomainMetrics(report: DomainMetricsReport): string {
       (r) =>
         `${r.domain}: cases=${r.cases} TP=${r.tp} FP=${r.fp} FN=${r.fn} P=${r.precision ?? '—'}% R=${r.recall ?? '—'}%`,
     ),
+    ...(report.skippedLines > 0 ? [`Пропущено битых строк корпуса: ${report.skippedLines}`] : []),
     `Примечание: ${report.note}`,
   ].join('\n');
 }

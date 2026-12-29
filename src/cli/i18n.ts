@@ -55,6 +55,16 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'impact для требований, изменённых с git-рефа (F-30.3)',
     'impact for requirements changed since a git ref (F-30.3)',
   ],
+  // P2-91: опции trace без EN-перевода оставались кириллицей в --help.
+  [
+    'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)',
+    'coverage gaps: requirements without tests, AC without TC, orphan tests, relation cycles (F-30.3)',
+  ],
+  [
+    'транзитивный impact изменения узла графа (F-30.3)',
+    'transitive impact of a graph-node change (F-30.3)',
+  ],
+  ['матрица требование×тест (F-30.3)', 'requirement×test matrix (F-30.3)'],
   [
     'Перенести inline-связи во frontmatter relations (F-30.4; по умолчанию dry-run)',
     'Move inline relations into frontmatter relations (F-30.4; dry-run by default)',
@@ -456,6 +466,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Тесты:', 'Tests:'],
   ['Неизвестный формат', 'Unknown format'],
   ['ожидается mermaid|dot|json', 'expected mermaid|dot|json'],
+  ['ожидается html|json', 'expected html|json'],
+  ['ожидается text|json|csv|html|xlsx|reqif', 'expected text|json|csv|html|xlsx|reqif'],
   ['Неизвестный framework', 'Unknown framework'],
   ['ожидается pytest|jest', 'expected pytest|jest'],
   ['Создан ', 'Created '],
@@ -465,6 +477,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['generate-tests: сгенерировано файлов:', 'generate-tests: files generated:'],
   ['пропущено:', 'skipped:'],
+  ['пропущено битых строк доменного корпуса', 'malformed domain-corpus lines skipped'],
+  ['пропущено битых строк корпуса', 'malformed corpus lines skipped'],
   ['Не читается StrictDoc', 'Cannot read StrictDoc'],
   ['Не читается needs.json', 'Cannot read needs.json'],
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],

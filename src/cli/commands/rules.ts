@@ -78,6 +78,11 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
             return;
           }
           const report = loadDomainMetrics(corpusPath);
+          if (report.skippedLines > 0) {
+            io.err(
+              `sa-kit: предупреждение: пропущено битых строк доменного корпуса: ${report.skippedLines}`,
+            );
+          }
           if (opts.format === 'json') io.log(JSON.stringify(report, null, 2));
           else io.log(formatDomainMetrics(report));
           return;
@@ -95,6 +100,11 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
           }
           const provenanceText = readFileSync(corpusPath, 'utf8');
           const provenance = buildRuleProvenance(provenanceText);
+          if (provenance.skippedLines > 0) {
+            io.err(
+              `sa-kit: предупреждение: пропущено битых строк корпуса: ${provenance.skippedLines}`,
+            );
+          }
           const external =
             opts.externalMetrics === true ? buildExternalMetrics(provenanceText) : null;
           if (opts.format === 'json') {

@@ -52,7 +52,7 @@ export function registerLintCommand(
   collector: DocCollector,
   parseFailUnder: (v: string) => number,
 ): void {
-  const { collectFiles, readInputs } = collector;
+  const { collectFiles, readInputs, getLastSkippedLarge } = collector;
 
   function parsePositiveInt(flag: string): (v: string) => number {
     return (v: string): number => {
@@ -288,6 +288,7 @@ export function registerLintCommand(
           return;
         }
         let inputs = readInputs(files, cwd);
+        const skippedLarge = getLastSkippedLarge();
         // P1-52: корпус только из файлов >512 КБ не должен давать score 100/exit 0.
         if (inputs.length === 0) {
           io.fail(
@@ -822,6 +823,16 @@ export function registerLintCommand(
               `sa-kit: предупреждение: не удалось записать историю ${opts.history}: ${err instanceof Error ? err.message : String(err)}`,
             );
           }
+        }
+        // P2-92: пропущенные по размеру файлы — в отчёт (JSON/текст/SARIF), а не только stderr.
+        if (skippedLarge.length > 0) {
+          const skippedMsg = `Пропущено файлов по лимиту размера ${MAX_DOC_BYTES} байт: ${skippedLarge.map((f) => f.path).join(', ')}`;
+          report = {
+            ...report,
+            skippedLarge,
+            notice: report.notice ? `${report.notice}; ${skippedMsg}` : skippedMsg,
+            notices: [...(report.notices ?? []), { code: 'notice', message: skippedMsg }],
+          };
         }
         io.log(formatReport(report, parseFormat(opts.format as string), config));
         process.exitCode = report.exitCode;

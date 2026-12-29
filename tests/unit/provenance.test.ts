@@ -109,6 +109,30 @@ describe('P2-36.3: метрики на внешних/живых кейсах о
     });
     expect(formatExternalMetrics(report)).toContain('SA-STR-006: external(+1/-0)');
     expect(report.note).toContain('нижняя граница');
+    expect(report.skippedLines).toBe(0);
+  });
+
+  it('P2-93: битые строки JSONL считаются в skippedLines, а не пропадают молча', () => {
+    const corpus = [
+      JSON.stringify({
+        id: 'C1',
+        text: 'Система работает быстро.',
+        expect: 'SA-STR-006',
+        source: 'sa-portfolio a.md:1',
+      }),
+      '{broken json',
+      JSON.stringify({ id: 'C2', expect: null, source: 'sa-portfolio b.md:1' }),
+    ].join('\n');
+    const provenance = buildRuleProvenance(corpus);
+    // Распарсенные строки (даже без text) в total попадают; пропускается только битый JSON.
+    expect(provenance.totalCases).toBe(2);
+    expect(provenance.skippedLines).toBe(1);
+    expect(formatRuleProvenance(provenance)).toContain('Пропущено битых строк корпуса: 1');
+    const external = buildExternalMetrics(corpus);
+    expect(external.totalExternalCases).toBe(1);
+    // Битый JSON + внешняя строка без text.
+    expect(external.skippedLines).toBe(2);
+    expect(formatExternalMetrics(external)).toContain('Пропущено битых строк корпуса: 2');
   });
 });
 

@@ -26,6 +26,8 @@ export interface ProvenanceReport {
   totalCases: number;
   externalCases: number;
   syntheticCases: number;
+  /** P2-93: битые строки JSONL, не попавшие в подсчёт (не молчат). */
+  skippedLines: number;
   note: string;
 }
 
@@ -89,6 +91,8 @@ export interface ExternalRuleMetrics {
 export interface ExternalMetricsReport {
   byRule: ExternalRuleMetrics[];
   totalExternalCases: number;
+  /** P2-93: битые/неполные внешние строки, исключённые из метрик. */
+  skippedLines: number;
   note: string;
 }
 
@@ -103,6 +107,7 @@ const pct = (num: number, den: number): number | null =>
  */
 export function buildExternalMetrics(labeledJsonl: string): ExternalMetricsReport {
   const items: { text: string; expect: string[] }[] = [];
+  let skippedLines = 0;
   for (const rawLine of labeledJsonl.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -110,11 +115,15 @@ export function buildExternalMetrics(labeledJsonl: string): ExternalMetricsRepor
     try {
       row = JSON.parse(line) as Record<string, unknown>;
     } catch {
+      skippedLines++;
       continue;
     }
     const source = String(row.source ?? '');
     if (!source || /synthetic/i.test(source)) continue;
-    if (typeof row.text !== 'string') continue;
+    if (typeof row.text !== 'string') {
+      skippedLines++;
+      continue;
+    }
     items.push({ text: row.text, expect: asRules(row.expect) });
   }
   const totalExternalCases = items.length;
@@ -172,6 +181,7 @@ export function buildExternalMetrics(labeledJsonl: string): ExternalMetricsRepor
   return {
     byRule: rows,
     totalExternalCases,
+    skippedLines,
     note: 'precision/recall на внешних/живых кейсах отдельно от gate на синтетике; recall — нижняя граница (внешняя разметка не покрывает все правила), не сертификация',
   };
 }
@@ -182,6 +192,7 @@ export function buildRuleProvenance(labeledJsonl: string): ProvenanceReport {
   let totalCases = 0;
   let externalCases = 0;
   let syntheticCases = 0;
+  let skippedLines = 0;
   for (const rawLine of labeledJsonl.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -189,6 +200,7 @@ export function buildRuleProvenance(labeledJsonl: string): ProvenanceReport {
     try {
       row = JSON.parse(line) as Record<string, unknown>;
     } catch {
+      skippedLines++;
       continue;
     }
     totalCases++;
@@ -228,6 +240,7 @@ export function buildRuleProvenance(labeledJsonl: string): ProvenanceReport {
     totalCases,
     externalCases,
     syntheticCases,
+    skippedLines,
     note: 'gate 100% измеряется на собственном корпусе (в основном синтетика) и не является оценкой precision/recall на независимых требованиях',
   };
 }
@@ -311,6 +324,7 @@ function splitCsvLine(line: string): string[] {
 export function formatExternalMetrics(report: ExternalMetricsReport): string {
   return [
     `Внешних/живых кейсов: ${report.totalExternalCases}`,
+    ...(report.skippedLines > 0 ? [`Пропущено битых строк корпуса: ${report.skippedLines}`] : []),
     ...report.byRule.map(
       (r) =>
         `${r.ruleId}: external(+${r.positives}/-${r.negatives}) TP=${r.tp} FP=${r.fp} FN=${r.fn} P=${r.precision ?? '—'}% R-нижняя=${r.recallLowerBound ?? '—'}%`,
@@ -323,6 +337,7 @@ export function formatRuleProvenance(report: ProvenanceReport, ruleIds?: string[
   const ids = ruleIds ?? Object.keys(report.byRule).sort();
   const lines = [
     `Корпус: кейсов ${report.totalCases} (внешних/живых ${report.externalCases}, синтетических ${report.syntheticCases})`,
+    ...(report.skippedLines > 0 ? [`Пропущено битых строк корпуса: ${report.skippedLines}`] : []),
     ...ids.map((id) => {
       const p = report.byRule[id];
       if (!p) return `${id}: нет разметки (none)`;

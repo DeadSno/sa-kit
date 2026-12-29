@@ -11,6 +11,8 @@ import type { CliIo } from './io.js';
 
 /** P2-70.3: общий сбор входов команд CLI, вынесенный из cli/index.ts. */
 export function createDocCollector(io: CliIo) {
+  // P2-92: пропущенные по размеру файлы последнего readInputs — для lint-отчёта.
+  let lastSkippedLarge: { path: string; size: number }[] = [];
   function collectFiles(
     args: string[],
     config: SaKitConfig,
@@ -30,6 +32,7 @@ export function createDocCollector(io: CliIo) {
   }
 
   function readInputs(paths: string[], cwd: string): { path: string; source: string }[] {
+    lastSkippedLarge = [];
     const out: { path: string; source: string }[] = [];
     // P1-50: единый POSIX-ключ пути (как WorkspaceContext в MCP/LSP) — иначе на Windows
     // путь с `\` расходится с MCP (`spec/a.md` ≠ `spec\a.md`) и ломает baseline-fingerprint.
@@ -42,6 +45,7 @@ export function createDocCollector(io: CliIo) {
       try {
         const st = statSync(p);
         if (st.size > MAX_DOC_BYTES) {
+          lastSkippedLarge.push({ path: relPath, size: st.size });
           io.err(
             `sa-kit: предупреждение: файл превышает лимит ${MAX_DOC_BYTES} байт и пропущен: ${relative(cwd, p) || p}`,
           );
@@ -83,7 +87,12 @@ export function createDocCollector(io: CliIo) {
     return docsOfInputs(inputs, config);
   }
 
-  return { collectFiles, readInputs, collectDocs };
+  return {
+    collectFiles,
+    readInputs,
+    collectDocs,
+    getLastSkippedLarge: () => [...lastSkippedLarge],
+  };
 }
 
 export type DocCollector = ReturnType<typeof createDocCollector>;

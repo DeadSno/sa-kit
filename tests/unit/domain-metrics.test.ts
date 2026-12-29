@@ -23,6 +23,15 @@ describe('F-31.4: метрики точности доменных профил�
       },
     ]);
     expect(report.note).toContain('не является сертификацией');
+    expect(report.skippedLines).toBe(0);
     expect(formatDomainMetrics(report)).toContain('bank: cases=2 TP=1 FP=0 FN=0 P=100% R=100%');
+  });
+
+  it('P2-93: битые строки не пропадают молча из доменных метрик', () => {
+    const corpus = ['{broken', JSON.stringify({ domain: 'bank' })].join('\n');
+    const report = buildDomainMetrics(corpus);
+    expect(report.byDomain).toEqual([]);
+    expect(report.skippedLines).toBe(2);
+    expect(formatDomainMetrics(report)).toContain('Пропущено битых строк корпуса: 2');
   });
 });

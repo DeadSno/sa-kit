@@ -243,8 +243,11 @@ describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера
       // MCP по path-режиму: тот же набор входов (include + кап) — тоже без ложного дубликата с big.md
       const mcpReport = (await callTool('sa_lint_structural', { path: 'spec/b.md' }, root)) as {
         files: { path: string; diagnostics: { ruleId: string }[] }[];
+        skippedLarge?: { path: string }[];
       };
       expect(mcpReport.files.map((f) => f.path).sort()).toEqual(['spec/b.md']);
+      // P2-92: пропуск по размеру виден MCP-потребителю в lint-отчёте, а не только в trace.
+      expect(mcpReport.skippedLarge?.map((f) => f.path)).toEqual(['spec/big.md']);
       expect(mcpReport.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
         'SA-STR-003',
       );

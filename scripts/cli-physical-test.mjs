@@ -934,7 +934,7 @@ try {
     collLint.status !== 2 && !collLint.stderr.includes('frontmatter'),
     `status=${collLint.status}`,
   );
-  // F-19.2: locale=en — справка, ошибки, doctor, rules без кириллицы
+  // F-19.2/P2-91: locale=en — справка ВСЕХ команд, ошибки, doctor, rules без кириллицы
   const cliEnProj = join(tmp, 'cli-en-proj');
   mkdirSync(cliEnProj, { recursive: true });
   writeFileSync(
@@ -945,9 +945,23 @@ try {
   const enOutputs = [
     await runCli(['--help'], cliEnProj),
     await runCli(['lint', '--help'], cliEnProj),
+    await runCli(['trace', '--help'], cliEnProj),
+    await runCli(['trace', 'migrate', '--help'], cliEnProj),
+    await runCli(['dashboard', '--help'], cliEnProj),
+    await runCli(['gate', '--help'], cliEnProj),
+    await runCli(['draft-apply', '--help'], cliEnProj),
+    await runCli(['import', '--help'], cliEnProj),
+    await runCli(['export', '--help'], cliEnProj),
+    await runCli(['graph', '--help'], cliEnProj),
+    await runCli(['nfr-report', '--help'], cliEnProj),
+    await runCli(['interview', '--help'], cliEnProj),
+    await runCli(['generate-tests', '--help'], cliEnProj),
+    await runCli(['init', '--help'], cliEnProj),
     await runCli(['doctor'], cliEnProj),
     await runCli(['rules'], cliEnProj),
     await runCli(['lint', '--format', 'bad'], cliEnProj),
+    await runCli(['dashboard', '--format', 'bad'], cliEnProj),
+    await runCli(['trace', '--format', 'bad'], cliEnProj),
   ];
   check(
     'F-19.2: locale=en — справка/ошибки/doctor/rules без кириллицы',

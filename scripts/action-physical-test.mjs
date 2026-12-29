@@ -158,6 +158,23 @@ try {
       outBad.includes('sarif_valid=false'),
     `status=${bad.status} out=${outBad.trim().replaceAll('\n', ' ')} stderr=${bad.stderr.trim().split('\n').pop() ?? ''}`,
   );
+
+  // P2-89: не-SARIF формат не создаёт sa-kit.sarif — sarif_valid должен быть false,
+  // иначе шаги comment/slack зовут скрипты без файла и джоба падает вторично.
+  const textRun = run({ INPUT_FORMAT: 'text', INPUT_PATHS: 'spec/**/*.md' });
+  const outTextFormat = readFileSync(output, 'utf8');
+  check(
+    'P2-89: format != sarif → sarif_valid=false (без ложного true)',
+    textRun.status === 0 &&
+      outTextFormat.includes('sarif_valid=false') &&
+      !outTextFormat.includes('sarif_valid=true'),
+    `status=${textRun.status} out=${outTextFormat.trim().replaceAll('\n', ' ')}`,
+  );
+  check(
+    'P2-89: шаги comment-on-pr/post-to-slack гейтятся по inputs.format == sarif',
+    actionYml.includes("inputs.comment-on-pr == 'true' && inputs.format == 'sarif'") &&
+      actionYml.includes("inputs.post-to-slack == 'true' && inputs.format == 'sarif'"),
+  );
   // F-14: PR-комментарий — POST при отсутствии маркера, PATCH при существующем
   const requests = [];
   let storedComment = null;

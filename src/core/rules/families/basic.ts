@@ -27,38 +27,12 @@ import {
   cachedRegExp,
   escapeRegExp,
   hasHeading,
+  hasNegativeScenario,
   ROLE_GOAL_RE,
   sectionText,
   stemPattern,
   triadScopeText,
 } from '../helpers.js';
-
-// P2-84: SA-STR-009 — стемы только с начала слова (`terror` не содержит `error`),
-// «сбо» уточнено до словоформ сбоя (не «сбор»). Засчитывается заголовок о негативе/
-// ошибках либо предложение, где совпадение сопровождено условием (при/если/…)
-// или действием обработки (возвращает/показывает/обрабатывает/…): случайное
-// упоминание слова «ошибка» без сценарного контекста не закрывает правило.
-const NEGATIVE_STEM_SRC =
-  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid';
-const NEGATIVE_STEM_RE = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${NEGATIVE_STEM_SRC})`, 'iu');
-const NEGATIVE_CONDITION_RE =
-  /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on)(?![\p{L}])/iu;
-const NEGATIVE_HANDLING_RE =
-  /(?:обраб|возвращ|вывод|вывест|выда|сообщ|показ|отображ|блокир|отклон|отказ|запрещ|заверш|перенаправ|логир|запис|повтор|игнор|сброс|сбрасыв|очист|rollback|retry|handle|return|show|display|report|reject|block|abort|log|ignor|skip|reset)/iu;
-
-function hasNegativeScenario(doc: {
-  headings: { text: string }[];
-  segments: { text: string }[];
-}): boolean {
-  if (doc.headings.some((h) => NEGATIVE_STEM_RE.test(h.text))) return true;
-  for (const segment of doc.segments) {
-    for (const sentence of segment.text.split(/(?<=[.!?…])\s+|\n+/u)) {
-      if (!NEGATIVE_STEM_RE.test(sentence)) continue;
-      if (NEGATIVE_CONDITION_RE.test(sentence) || NEGATIVE_HANDLING_RE.test(sentence)) return true;
-    }
-  }
-  return false;
-}
 
 /** P2-70.3: семейство правил basic (SA-STR-001…SA-STR-016). */
 export const BASIC_RULES: RuleDef[] = [

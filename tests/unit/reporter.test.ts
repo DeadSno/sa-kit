@@ -176,6 +176,29 @@ describe('F-19.2a: каталог EN-сообщений без кириллиц�
       'AC без TC: требование US-001 не покрыто тестами (sa-kit trace)',
       'Возможный дубликат требования US-002 (сходство 93%): сведите в одно или разведите формулировки',
       'Возможные дубликаты требований: ещё 3 совпадений с сходством ≥85% (показаны первые 5)',
+      // P2-91: шаблоны, ранее полностью остававшиеся по-русски при locale=en.
+      'Реестр (risk): не указан владелец (поле owner)',
+      'Реестр (risk, строка 4): не указан владелец',
+      'Реестр (risk, строка 4): в таблице нет колонки владельца',
+      'Реестр (risk): срок due=2020-01-01 просрочен при незакрытом статусе',
+      'Реестр (risk, строка 7): due должен быть датой ГГГГ-ММ-ДД, получено «tomorrow»',
+      'Реестр (adr, строка 9): строка без связи с требованиями',
+      'Диаграмма Mermaid: первая строка не задаёт тип диаграммы',
+      'Диаграмма Mermaid: небаланс «[…]» (2 открывающих, 1 закрывающих)',
+      'Диаграмма Mermaid: непарная двойная кавычка',
+      'Диаграмма Mermaid: ID FR-99 не объявлен в воркспейсе',
+      'Термин-документ: не указано поле term',
+      'Термин «Payment»: не задано определение (поле definition или текст)',
+      'Термин «Payment»: связь broader ссылается на неопределённый термин «Order»',
+      'Термин «Payment»: цикл отношений broader/narrower/part-of',
+      'Диаграмма PlantUML: непарные маркеры @start…/@end… (2 открывающих, 1 закрывающих)',
+      'Диаграмма Graphviz: первая строка должна объявлять digraph/graph',
+      'BPMN: не найден элемент process',
+      'BPMN: дублирующийся id «flow1»',
+      'Сценарий «Login» неполный: нет When/Когда и Then/Тогда',
+      'Сценарий «без названия» неполный: нет When/Когда и Then/Тогда',
+      'Сценарий «Payment» не покрывает аспекты: границы, авторизация, конкурентность',
+      'Use-case без альтернативного потока или исключений: опишите ветвления, ошибки и отказные сценарии',
     ];
     for (const m of messages) {
       const en = translateMessage(m, 'en');
@@ -284,6 +307,45 @@ describe('formatCsv / formatHtml (P2-22)', () => {
         'en',
       ),
     ).toBe('Semantic budget: time budget exhausted (calls: 3); skipped without semantics: 2');
+  });
+
+  it('P2-92: notices и skippedLarge видны во всех форматах, а не только в JSON/stderr', () => {
+    const report: Report = {
+      schemaVersion: 1,
+      notice:
+        'Проверка дубликатов SA-STR-025 отключена: в индексе 2 документов, лимит thresholds.dedupMaxDocs=1',
+      notices: [
+        {
+          code: 'dedup-disabled',
+          message:
+            'Проверка дубликатов SA-STR-025 отключена: в индексе 2 документов, лимит thresholds.dedupMaxDocs=1',
+        },
+        {
+          code: 'notice',
+          message: 'Пропущено файлов по лимиту размера 512000 байт: big.md',
+        },
+      ],
+      skippedLarge: [{ path: 'big.md', size: 600_000 }],
+      files: [],
+      summary: { errors: 0, warnings: 0, infos: 0, score: 100 },
+      exitCode: 0,
+    };
+    expect(formatText(report, 'ru')).toContain('Уведомления:');
+    expect(formatText(report, 'ru')).toContain('Проверка дубликатов SA-STR-025 отключена');
+    expect(formatText(report, 'ru')).toContain('Пропущено файлов по лимиту размера 512000 байт');
+    expect(formatText(report, 'en')).toContain('Notices:');
+    expect(formatText(report, 'en')).toContain('Duplicate check SA-STR-025 disabled');
+    expect(formatText(report, 'en')).toContain('Files skipped over the size limit (512000 bytes)');
+    expect(formatHtml(report, 'ru')).toContain('Проверка дубликатов SA-STR-025 отключена');
+    const sarif = JSON.stringify(formatSarif(report));
+    expect(sarif).toContain('"notices"');
+    expect(sarif).toContain('Проверка дубликатов SA-STR-025 отключена');
+    const csv = formatCsv(report, 'ru');
+    expect(csv).toContain(',,,info,dedup-disabled,');
+    expect(csv).toContain('Пропущено файлов по лимиту размера 512000 байт');
+    const json = JSON.parse(formatReport(report, 'json')) as Report;
+    expect(json.skippedLarge).toEqual([{ path: 'big.md', size: 600_000 }]);
+    expect(json.notices).toHaveLength(2);
   });
 
   it('P2-87: cap-диагностика и notice diagnostics-truncated переводятся при locale=en во всех форматах', () => {

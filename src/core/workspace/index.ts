@@ -254,6 +254,8 @@ export class WorkspaceContext {
     const breakdown = scoreBreakdownOf(files);
     return {
       ...report,
+      // P2-92: пропуски по размеру видны и MCP-потребителю, а не только trace-каналу.
+      ...(this.lastSkippedLarge.length > 0 ? { skippedLarge: [...this.lastSkippedLarge] } : {}),
       files,
       summary: {
         errors,

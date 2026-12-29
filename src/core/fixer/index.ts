@@ -5,6 +5,7 @@ import { parse as parseYaml } from 'yaml';
 import type { SaKitConfig } from '../config/index.js';
 import { HEADING_ID_RE, patternForType, TYPE_PREFIX } from '../ids/index.js';
 import { AC_HEADING_RE, parseDocument, splitCollection } from '../parser/index.js';
+import { BENEFIT_RE, hasNegativeScenario, ROLE_GOAL_RE, triadScopeText } from '../rules/helpers.js';
 import { findQuoteOccurrences } from '../semantic/index.js';
 import type { Diagnostic, Frontmatter, ParsedDocument, SemanticFinding } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
@@ -354,15 +355,11 @@ export function planFixes(
     }
 
     let doc = parseDocument(file.path, source);
-    const text = doc.segments.map((s) => s.text).join(' ');
+    // P1-58: детект — те же источники, что у правил SA-STR-005/009, иначе фиксер
+    // «видит» исправляемость там, где правило её не видит (и наоборот).
+    const triadText = triadScopeText(doc);
     const isUserStory = doc.frontmatter?.type === 'user-story';
-    const hasTriad =
-      /(?<![A-Za-zА-Яа-яЁё0-9])(как|as|als|en tant qu[\w']*)(?![A-Za-zА-Яа-яЁё0-9])(?:,\s*|\s+)[^.]{0,120}?(?<![A-Za-zА-Яа-яЁё0-9])(хочу|want|möchte|je veux|veux)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
-        text,
-      ) &&
-      /(?<![A-Za-zА-Яа-яЁё0-9])(чтобы|so that|damit|afin que|afin de|pour que)(?![A-Za-zА-Яа-яЁё0-9])/iu.test(
-        text,
-      );
+    const hasTriad = ROLE_GOAL_RE.test(triadText) && BENEFIT_RE.test(triadText);
     if (isUserStory && !hasTriad && !off('SA-STR-005') && stepEnabled(['SA-STR-005'])) {
       source = insertAfterH1(source, 'Как пользователь, я хочу <действие>, чтобы <ценность>.');
       applied.push('SA-STR-005');
@@ -376,12 +373,7 @@ export function planFixes(
       doc = parseDocument(file.path, source);
     }
 
-    const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${doc.segments.map((s) => s.text).join(' ')}`;
-    const hasNegative =
-      /(негативн|ошибк|исключ|сбо|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure)/i.test(
-        haystack,
-      );
-    if (!hasNegative && !off('SA-STR-009') && stepEnabled(['SA-STR-009'])) {
+    if (!hasNegativeScenario(doc) && !off('SA-STR-009') && stepEnabled(['SA-STR-009'])) {
       source = appendSection(
         source,
         '## Негативный сценарий',

@@ -33,6 +33,34 @@ export function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
 }
 
 /**
+ * SA-STR-009 (P2-84/P1-58): негативный сценарий — заголовок со стемом либо
+ * предложение со стемом с начала слова («сбор» не считается, `terror` не
+ * содержит `error`) и условием (при/если/…) или действием обработки
+ * (возвращает/показывает/…). Единый источник для правила и фиксера.
+ */
+const NEGATIVE_STEM_SRC =
+  'негативн|ошибк|исключ|сбо(?:й|я|е|и|ю|ем|ев|ях)|недопустим|не допускает|превышен|отсутств|недостаточ|error|exception|negative|failure|invalid';
+const NEGATIVE_STEM_RE = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${NEGATIVE_STEM_SRC})`, 'iu');
+const NEGATIVE_CONDITION_RE =
+  /(?<![\p{L}])(?:при|в\s+случае|если|когда|на\s+случай|if|when|in\s+case\s+of|on)(?![\p{L}])/iu;
+const NEGATIVE_HANDLING_RE =
+  /(?:обраб|возвращ|вывод|вывест|выда|сообщ|показ|отображ|блокир|отклон|отказ|запрещ|заверш|перенаправ|логир|запис|повтор|игнор|сброс|сбрасыв|очист|rollback|retry|handle|return|show|display|report|reject|block|abort|log|ignor|skip|reset)/iu;
+
+export function hasNegativeScenario(doc: {
+  headings: { text: string }[];
+  segments: { text: string }[];
+}): boolean {
+  if (doc.headings.some((h) => NEGATIVE_STEM_RE.test(h.text))) return true;
+  for (const segment of doc.segments) {
+    for (const sentence of segment.text.split(/(?<=[.!?…])\s+|\n+/u)) {
+      if (!NEGATIVE_STEM_RE.test(sentence)) continue;
+      if (NEGATIVE_CONDITION_RE.test(sentence) || NEGATIVE_HANDLING_RE.test(sentence)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Общий классификатор нормативных разделов для SA-STR-018/022 (P1-26.1):
  * формулировки/критерии/требования — нормативны, но подсекции негативных и
  * ошибочных сценариев («может вернуть ошибку» там легитимно) — нет.

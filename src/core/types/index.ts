@@ -121,6 +121,8 @@ export interface Report {
   notice?: string;
   /** P2-69.3: те же уведомления с кодами причин (JSON-потребители не парсят строку notice). */
   notices?: ReportNotice[];
+  /** P2-92: файлы, пропущенные сбором по лимиту размера (как в trace-отчёте). */
+  skippedLarge?: { path: string; size: number }[];
   files: FileReport[];
   summary: {
     errors: number;

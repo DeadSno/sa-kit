@@ -112,6 +112,77 @@ describe('planFixes (--fix скелеты)', () => {
     expect(twice?.changed).toBe(false);
   });
 
+  it('P1-58: SA-STR-009 — «Сборка» не считается негативом, предложение с условием — считается', () => {
+    const base = (extra: string) => `---
+id: US-001
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+${extra}
+## Критерии приёмки
+
+- AC1: Обработка занимает не более 2 секунд.
+`;
+    const [assembled] = planFixes(
+      [{ path: 'a.md', source: base('Сборка проекта выполняется каждое утро.\n\n') }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(assembled?.appliedRules).toContain('SA-STR-009');
+    expect(assembled?.source).toContain('## Негативный сценарий');
+
+    const [contextual] = planFixes(
+      [
+        {
+          path: 'a.md',
+          source: base('При ошибке ввода система возвращает код 400.\n\n'),
+        },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(contextual?.appliedRules).not.toContain('SA-STR-009');
+    expect(contextual?.source).not.toContain('## Негативный сценарий');
+  });
+
+  it('P1-58: SA-STR-005 — триада только в приложении не блокирует скелет, повтор идемпотентен', () => {
+    const source = `---
+id: US-001
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Описание услуги.
+
+## Приложение
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+## Критерии приёмки
+
+- AC1: Обработка занимает не более 2 секунд.
+
+## Негативный сценарий
+
+Ошибка.
+`;
+    const [fixed] = planFixes([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    expect(fixed?.appliedRules).toContain('SA-STR-005');
+    expect(fixed?.source).toContain('Как пользователь, я хочу <действие>, чтобы <ценность>.');
+    const [twice] = planFixes(
+      [{ path: 'a.md', source: fixed?.source ?? '' }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(twice?.changed).toBe(false);
+  });
+
   it('после fix структурных ошибок не остаётся', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     const [fixed] = planFixes([{ path: 'a.md', source: NO_FM }], config);

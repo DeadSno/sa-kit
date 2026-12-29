@@ -78,6 +78,13 @@ const EN_PHRASES: [string, string][] = [
   ['исчерпан бюджет вызовов', 'call budget exhausted'],
   ['позитивной ветки', 'positive branch'],
   ['негативной ветки', 'negative branch'],
+  // P2-91: лейблы аспектов SA-STR-051 (список в сообщении остаются русским без этого).
+  ['без названия', 'untitled'],
+  ['границы', 'boundaries'],
+  ['авторизация', 'authorization'],
+  ['конкурентность', 'concurrency'],
+  ['предусловия', 'preconditions'],
+  ['постусловия', 'postconditions'],
 ];
 
 /** Динамические шаблоны сообщений правил (F-19.2a): покрывают все шаблоны SA-STR-*. */
@@ -369,10 +376,135 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^бюджет семантики: ([^()]+) \(вызовов: (\d+)\); пропущено без семантики: (\d+)$/,
     'Semantic budget: $1 (calls: $2); skipped without semantics: $3',
   ],
+  // P2-92: notice о пропущенных по размеру файлах.
+  [
+    /^Пропущено файлов по лимиту размера (\d+) байт: (.+)$/,
+    'Files skipped over the size limit ($1 bytes): $2',
+  ],
   // P2-87: info-диагностика усечения по maxDiagnosticsPerRule и notice diagnostics-truncated.
   [
     /^Показаны первые (\d+) из (\d+) вхождений: остальные скрыты лимитом thresholds\.maxDiagnosticsPerRule$/,
     'Showing the first $1 of $2 occurrences: the rest are hidden by thresholds.maxDiagnosticsPerRule',
+  ],
+  // P2-91: шаблоны SA-STR-035/037/038/040/041/042, ранее полностью остававшиеся по-русски.
+  [
+    /^Реестр \((\w+)\): не указан владелец \(поле owner\)$/,
+    'Registry ($1): owner is not specified (owner field)',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): не указан владелец$/,
+    'Registry ($1, line $2): owner is not specified',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): в таблице нет колонки владельца$/,
+    'Registry ($1, line $2): table has no owner column',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): строка без связи с требованиями$/,
+    'Registry ($1, line $2): row without a link to requirements',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): запись без связи с требованиями$/,
+    'Registry ($1, line $2): entry without a link to requirements',
+  ],
+  [
+    /^Реестр \((\w+)\): due должен быть датой ГГГГ-ММ-ДД, получено «(.+)»$/,
+    'Registry ($1): due must be a YYYY-MM-DD date, got "$2"',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): due должен быть датой ГГГГ-ММ-ДД, получено «(.+)»$/,
+    'Registry ($1, line $2): due must be a YYYY-MM-DD date, got "$3"',
+  ],
+  [
+    /^Реестр \((\w+)\): срок due=(.+) просрочен при незакрытом статусе$/,
+    'Registry ($1): due=$2 is overdue with a non-terminal status',
+  ],
+  [
+    /^Реестр \((\w+), строка (\d+)\): срок due=(.+) просрочен при незакрытом статусе$/,
+    'Registry ($1, line $2): due=$3 is overdue with a non-terminal status',
+  ],
+  [
+    /^Диаграмма Mermaid: первая строка не задаёт тип диаграммы$/,
+    'Mermaid diagram: first line does not specify the diagram type',
+  ],
+  [
+    /^Диаграмма Mermaid: небаланс «(.+?)…(.+?)» \((\d+) открывающих, (\d+) закрывающих\)$/,
+    'Mermaid diagram: unbalanced "$1…$2" ($3 opening, $4 closing)',
+  ],
+  [/^Диаграмма Mermaid: непарная двойная кавычка$/, 'Mermaid diagram: unbalanced double quote'],
+  [
+    /^Диаграмма Mermaid: ID (\S+) не объявлен в воркспейсе$/,
+    'Mermaid diagram: ID $1 is not declared in the workspace',
+  ],
+  [/^Термин-документ: не указано поле term$/, 'Term document: term field is not specified'],
+  [
+    /^Термин глоссария «(.+?)» не определён: добавьте документ registry: term с term: (.+)$/,
+    'Glossary term "$1" is not defined: add a registry: term document with term: $2',
+  ],
+  [
+    /^Термин «(.+?)»: не задано определение \(поле definition или текст\)$/,
+    'Term "$1": definition is not specified (definition field or text)',
+  ],
+  [
+    /^Термин «(.+?)»: определение конфликтует с документом (.+)$/,
+    'Term "$1": definition conflicts with $2',
+  ],
+  [/^Термин «(.+?)»: синоним совпадает с термином$/, 'Term "$1": synonym matches the term itself'],
+  [
+    /^Термин «(.+?)»: синоним «(.+?)» совпадает с термином другого документа (.+)$/,
+    'Term "$1": synonym "$2" matches a term of another document $3',
+  ],
+  [
+    /^Термин «(.+?)»: синоним «(.+?)» уже объявлен у термина «(.+?)» \((.+)\)$/,
+    'Term "$1": synonym "$2" is already declared for term "$3" ($4)',
+  ],
+  [
+    /^Термин «(.+?)»: неизвестный тип связи «(.+?)» \(ожидается (.+)\)$/,
+    'Term "$1": unknown relation type "$2" (expected $3)',
+  ],
+  [
+    /^Термин «(.+?)»: связь (\S+) без целевого термина$/,
+    'Term "$1": relation $2 without a target term',
+  ],
+  [
+    /^Термин «(.+?)»: связь (\S+) ссылается на сам термин$/,
+    'Term "$1": relation $2 references the term itself',
+  ],
+  [
+    /^Термин «(.+?)»: связь (\S+) ссылается на неопределённый термин «(.+?)»$/,
+    'Term "$1": relation $2 references undefined term "$3"',
+  ],
+  [
+    /^Термин «(.+?)»: цикл отношений broader\/narrower\/part-of$/,
+    'Term "$1": broader/narrower/part-of relation cycle',
+  ],
+  [
+    /^Диаграмма PlantUML: непарные маркеры @start…\/@end… \((\d+) открывающих, (\d+) закрывающих\)$/,
+    'PlantUML diagram: unpaired @start…/@end… markers ($1 opening, $2 closing)',
+  ],
+  [
+    /^Диаграмма PlantUML: нет маркеров @startuml\/@enduml$/,
+    'PlantUML diagram: no @startuml/@enduml markers',
+  ],
+  [
+    /^Диаграмма Graphviz: первая строка должна объявлять digraph\/graph$/,
+    'Graphviz diagram: first line must declare digraph/graph',
+  ],
+  [
+    /^Диаграмма Graphviz: небаланс «(.+?)…(.+?)» \((\d+) открывающих, (\d+) закрывающих\)$/,
+    'Graphviz diagram: unbalanced "$1…$2" ($3 opening, $4 closing)',
+  ],
+  [/^BPMN: не найден элемент process$/, 'BPMN: process element not found'],
+  [/^BPMN: дублирующийся id «(.+?)»$/, 'BPMN: duplicate id "$1"'],
+  [
+    /^Сценарий «(.+?)» неполный: нет When\/Когда и Then\/Тогда$/,
+    'Scenario "$1" is incomplete: missing When and Then',
+  ],
+  [/^Сценарий «(.+?)» неполный: нет When\/Когда$/, 'Scenario "$1" is incomplete: missing When'],
+  [/^Сценарий «(.+?)» неполный: нет Then\/Тогда$/, 'Scenario "$1" is incomplete: missing Then'],
+  [
+    /^Use-case без альтернативного потока или исключений: опишите ветвления, ошибки и отказные сценарии$/,
+    'Use-case without an alternative flow or exceptions: describe branches, errors and failure scenarios',
   ],
 ];
 
@@ -476,6 +608,23 @@ function paint(sev: Severity, s: string): string {
   return useColor() ? `\u001b[${ANSI[sev]}m${s}\u001b[0m` : s;
 }
 
+/** P2-92: локализованные run-level notices для не-JSON форматов (JSON несёт их сам). */
+function localizedNotices(
+  report: Report,
+  locale: 'ru' | 'en',
+): { code: string; ruleId?: string; message: string }[] {
+  if (report.notices?.length) {
+    return report.notices.map((n) => ({
+      code: n.code,
+      ruleId: n.ruleId,
+      message: translateMessage(n.message, locale),
+    }));
+  }
+  return report.notice
+    ? [{ code: 'notice', message: translateMessage(report.notice, locale) }]
+    : [];
+}
+
 export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   const lines: string[] = [];
   for (const file of report.files) {
@@ -504,6 +653,11 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
     lines.push(
       `${label}: ${s.scoreBreakdown.byRule.map((r) => `${r.ruleId}=${r.penalty}`).join(', ')}`,
     );
+  }
+  const notices = localizedNotices(report, locale);
+  if (notices.length > 0) {
+    const label = locale === 'en' ? 'Notices' : 'Уведомления';
+    lines.push(`${label}: ${notices.map((n) => `[${n.code}] ${n.message}`).join('; ')}`);
   }
   const totalLabel = locale === 'en' ? 'Total' : 'Итого';
   lines.push(
@@ -600,6 +754,7 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
       };
     }),
   );
+  const notices = localizedNotices(report, locale);
   return {
     $schema:
       'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json',
@@ -615,6 +770,8 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
           },
         },
         results,
+        // P2-92: run-level notices (отключённая проверка, домен, пропуски) — не только stderr.
+        ...(notices.length > 0 ? { properties: { notices } } : {}),
       },
     ],
   };
@@ -649,6 +806,11 @@ export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
         .map((label, i) => `<tr><td>${label}</td><td>${metricValues[i]}</td></tr>`)
         .join('')
     : '';
+  const notices = localizedNotices(report, locale);
+  const noticesHtml =
+    notices.length > 0
+      ? `<h2>${en ? 'Notices' : 'Уведомления'}</h2><ul>${notices.map((n) => `<li>[${escapeHtml(n.code)}] ${escapeHtml(n.message)}</li>`).join('')}</ul>`
+      : '';
   const files = report.files
     .map((f) => {
       const rows = f.diagnostics
@@ -665,6 +827,7 @@ export function formatHtml(report: Report, locale: 'ru' | 'en' = 'ru'): string {
 <body><h1>SA-Kit — ${en ? 'report' : 'отчёт'}</h1>
 <p>errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}</p>
 ${metrics ? `<table>${metrics}</table>` : ''}
+${noticesHtml}
 ${files}
 </body></html>`;
 }
@@ -707,6 +870,10 @@ export function formatCsv(report: Report, locale: 'ru' | 'en' = 'ru'): string {
         ].join(','),
       );
     }
+  }
+  // P2-92: notices — строки с пустым путём (info), чтобы spreadsheet-потребитель их видел.
+  for (const n of localizedNotices(report, locale)) {
+    lines.push(['', '', '', 'info', csvCell(n.ruleId ?? n.code), csvCell(n.message)].join(','));
   }
   return lines.join('\n');
 }

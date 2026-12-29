@@ -437,7 +437,8 @@ export function createLspServer() {
       .all()
       .map((d) => d.uri)
       .join(',');
-    const sig = `${inputsSignature(inputs)}|${configSignature()}|${openUris}`;
+    const skippedLarge = workspaceFor(rootPath).lastSkippedLarge;
+    const sig = `${inputsSignature(inputs)}|${configSignature()}|${openUris}|${skippedLarge.map((f) => f.path).join(',')}`;
     if (sig === lastValidateSig) return;
     lastValidateSig = sig;
     // P2-68.1: инкрементальный пересчёт вместо полного прогона на каждое изменение.
@@ -459,6 +460,28 @@ export function createLspServer() {
         });
       }
       connection.sendDiagnostics({ uri: doc.uri, diagnostics });
+    }
+    // P2-92: неоткрытые пропущенные по размеру файлы тоже получают видимую диагностику.
+    const openPaths = new Set(documents.all().map((d) => relPathForUri(d.uri)));
+    for (const f of skippedLarge) {
+      if (openPaths.has(f.path)) continue;
+      connection.sendDiagnostics({
+        uri: isAbsolute(f.path)
+          ? pathToFileURL(f.path).href
+          : pathToFileURL(join(rootPath, f.path)).href,
+        diagnostics: [
+          {
+            range: {
+              start: { line: 0, character: 0 },
+              end: { line: 0, character: 0 },
+            },
+            severity: DiagnosticSeverity.Warning,
+            code: 'SA-KIT-LARGE',
+            source: 'sa-kit',
+            message: `Файл пропущен по лимиту размера ${MAX_DOC_BYTES} байт — проверки по нему не выполнялись`,
+          },
+        ],
+      });
     }
   }
 
