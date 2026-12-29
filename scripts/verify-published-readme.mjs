@@ -8,7 +8,8 @@
  * предупреждение в логе, а гейтом служит появление версии в реестре: для стабильных
  * версий это версия с dist-tag latest, для prerelease — версия с соответствующим
  * dist-tag (alpha/beta/...), latest при этом не двигается. Staged publishing может
- * задерживать появление версии на минуты.
+ * задерживать появление версии на минуты (0.0.5-alpha появилась через ~4 минуты,
+ * окно 12×15 с было недостаточным — увеличено до 40×15 с = 10 минут).
  * Использование: node scripts/verify-published-readme.mjs [version]
  */
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 const version = process.argv[2] ?? pkg.version;
-const attempts = Number(process.env.SA_KIT_VERIFY_ATTEMPTS ?? 12);
+const attempts = Number(process.env.SA_KIT_VERIFY_ATTEMPTS ?? 40);
 const delayMs = Number(process.env.SA_KIT_VERIFY_DELAY_MS ?? 15_000);
 
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));

@@ -7,6 +7,12 @@ on:
         description: 'Существующий git-тег релиза, например v0.0.5-alpha'
         required: true
         type: string
+      mode:
+        description: 'publish — публикация (по умолчанию); verify-only — повторная проверка уже опубликованного релиза'
+        required: false
+        default: 'publish'
+        type: choice
+        options: [publish, verify-only]
 
 permissions:
   contents: write
@@ -24,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.mode == 'verify-only' && 'main' || inputs.tag }}
       - name: Проверить, что тег совпадает с версией package.json
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -60,6 +66,7 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP"
           node scripts/pack-smoke.mjs "$RUNNER_TEMP"/sa-kit-*.tgz
       - name: Проверить, что версия ещё не опубликована
+        if: inputs.mode != 'verify-only'
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if npm view "sa-kit@$VERSION" version >/dev/null 2>&1; then
@@ -70,6 +77,7 @@ jobs:
   publish:
     name: Publish to npm and GitHub Release
     needs: verify
+    if: needs.verify.result == 'success' && inputs.mode != 'verify-only'
     runs-on: ubuntu-latest
     environment: npm
     steps:
