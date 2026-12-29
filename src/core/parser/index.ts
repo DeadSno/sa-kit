@@ -111,7 +111,12 @@ function splitTableRow(raw: string): string[] {
     cur += ch;
   }
   cells.push(cur);
-  return cells.slice(1, -1).map((c) => c.trim());
+  // P2-109: по GFM завершающий `|` опционален — убираем только реальные крайние
+  // пустые элементы от ведущего/завершающего пайпа, не теряя последнюю колонку
+  // и не схлопывая пустые ячейки (`| a | |` → ['a', '']).
+  if (cells[0] === '') cells.shift();
+  if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+  return cells.map((c) => c.trim());
 }
 
 /** Первая таблица «ключ | значение» в диапазоне строк (шапка документа или секции коллекции). */

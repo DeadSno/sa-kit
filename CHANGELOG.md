@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-29 (119): закрытие P2-108…P2-110 (release injection, GFM-таблица, JUnit O(N))
+
+- **P2-108.1–P2-108.2**: `release.yml` больше не интерполирует `inputs.tag` в bash — значение передаётся через job-level `env TAG` в `verify`/`publish`, вхождения в `run:` заменены на `"$TAG"` (риск script injection через workflow_dispatch). Регрессия в `scripts/action-physical-test.mjs` (парсинг YAML: ни одного `${{ inputs.` в шагах `run`, `env.TAG` объявлен) + физический прогон.
+- **P2-109.1–P2-109.2**: `splitTableRow` (`src/core/parser/index.ts:114`) убирает только фактические крайние пустые элементы — GFM-шапка без завершающего `|` больше не теряет последнюю колонку (`| status | approved` → статус `approved`, а не `SA-STR-004`). Регрессия в `tests/unit/collection.test.ts` + физический сценарий в `cli-physical-test.mjs`.
+- **P2-110.1–P2-110.2**: `parseJUnitXml` считает номер строки инкрементно за один проход вместо `source.slice(0, m.index)` на кейс: 32 000 кейсов (2.7 МБ) — 12 698 мс → 64 мс (core API) и 671 мс полным CLI-процессом `trace`. Регрессия строк после многострочных тел/CDATA в `tests/unit/tracer.test.ts`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test` 507/507 (41 файл), `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-29 (118): закрытие P2-106/P2-107 (EN-справка, .adoc в VS Code)
 
 - **P2-106.1–P2-106.2**: `CLI_EN_PHRASES` дополнен дефолтами `--pack-init` (`"Новое правило"`, `"Нарушение правила: {match}"`) и описанием `--preset` в `review --help`; сэмплы добавлены в `tests/unit/cli-i18n.test.ts`, а список EN-проверки `--help` в `cli-physical-test.mjs` расширен командами `rules`, `review`, `baseline`, `history`, `migrate` (ранее пропущенными — из-за этого дефект не ловился). Физический прогон всех 17 `--help` при `locale=en` на `dist` — без кириллицы.

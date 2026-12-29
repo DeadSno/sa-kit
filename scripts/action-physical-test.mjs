@@ -53,6 +53,27 @@ const lines = actionYml.split(/\r?\n/);
   }
   console.log('PASS  P2-21.1: ci/codeql/action-test запускаются на main и dev');
 }
+// P2-108: release.yml не должен интерполировать workflow_dispatch-входы в bash-скрипты.
+{
+  const { parse: parseYaml } = await import('yaml');
+  const release = parseYaml(readFileSync(join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'));
+  const jobs = Object.entries(release.jobs ?? {});
+  const injected = jobs.flatMap(([job, def]) =>
+    (def?.steps ?? [])
+      .filter((s) => typeof s.run === 'string' && /\$\{\{\s*inputs\./.test(s.run))
+      .map((s) => `${job}: ${s.name ?? s.id ?? 'run'}`),
+  );
+  const envOk = jobs
+    .filter(([job]) => job === 'verify' || job === 'publish')
+    .every(([, def]) => def?.env?.TAG === '${{ inputs.tag }}');
+  if (injected.length > 0 || !envOk) {
+    console.error(
+      `FAIL  P2-108: release.yml script injection (${injected.join(', ') || 'нет'}), env TAG=${envOk}`,
+    );
+    process.exit(1);
+  }
+  console.log('PASS  P2-108: release.yml передаёт inputs.tag через env TAG, без интерполяции в run');
+}
 const start = lines.findIndex((l) => /^\s*- id: lint\s*$/.test(l));
 if (start < 0) throw new Error('не найден шаг id:lint в action.yml');
 const runIdx = lines.findIndex((l, i) => i > start && /^\s+run: \|\s*$/.test(l));

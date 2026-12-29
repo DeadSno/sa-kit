@@ -27,6 +27,9 @@ jobs:
     name: Verify tag and run checks
     if: github.ref_name == 'main'
     runs-on: ubuntu-latest
+    # P2-108: вход dispatch передаётся через env, а не интерполяцией в shell (script injection).
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,8 +37,8 @@ jobs:
       - name: Проверить, что тег совпадает с версией package.json
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if [ "v$VERSION" != "${{ inputs.tag }}" ]; then
-            echo "Тег ${{ inputs.tag }} не совпадает с версией пакета $VERSION"
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "Тег $TAG не совпадает с версией пакета $VERSION"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -80,6 +83,9 @@ jobs:
     if: needs.verify.result == 'success' && inputs.mode != 'verify-only'
     runs-on: ubuntu-latest
     environment: npm
+    # P2-108: тот же env TAG для шагов публикации (избегаем интерполяции в run).
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -152,9 +158,9 @@ jobs:
             in_section { print }
           ' CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then
-            gh release create "${{ inputs.tag }}" --title "sa-kit $VERSION" --generate-notes
+            gh release create "$TAG" --title "sa-kit $VERSION" --generate-notes
           else
-            gh release create "${{ inputs.tag }}" --title "sa-kit $VERSION" --notes-file release-notes.md
+            gh release create "$TAG" --title "sa-kit $VERSION" --notes-file release-notes.md
           fi
       - name: Пострелизная проверка dist-tag / GitHub Latest
         env:

@@ -161,6 +161,20 @@ describe('traceRequirements', () => {
     );
   });
 
+  it('P2-110: parseJUnitXml — номера строк после многострочных тел/CDATA (инкрементный подсчёт)', () => {
+    const xml = [
+      '<testsuites>',
+      '<testcase classname="T" name="a">line<br/>more</testcase>',
+      '<testcase classname="T" name="b"><![CDATA[x',
+      'y]]></testcase>',
+      '<testcase classname="T" name="c"/>',
+      '</testsuites>',
+    ].join('\n');
+    const cases = parseJUnitXml(xml);
+    expect(cases.map((c) => c.line)).toEqual([2, 3, 5]);
+    expect(cases.map((c) => c.testName)).toEqual(['T.a', 'T.b', 'T.c']);
+  });
+
   it('P2-54: skipped не покрывает, failed/error покрывают без passed, статусы в refs', async () => {
     const xml = `<testsuites><testsuite name="s" tests="4">
       <testcase classname="T" name="t_skip"><skipped message="off"/></testcase>

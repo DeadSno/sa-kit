@@ -293,6 +293,20 @@ describe('table-header adapter (шапка-таблица без frontmatter)', 
     expect(ids).not.toContain('SA-STR-004');
     expect(report.summary.errors).toBe(0);
   });
+
+  it('P2-109: шапка-таблица без завершающего | сохраняет последнюю колонку', () => {
+    const noTrailingPipe = SOURCE.replace(/ \|$/gm, '');
+    const doc = parseDocument('us.md', noTrailingPipe);
+    expect(doc.frontmatter?.id).toBe('US-042');
+    expect(doc.frontmatter?.status).toBe('draft');
+    expect(doc.frontmatter?.priority).toBe('Must');
+    expect(doc.frontmatter?.title).toBe('Выбор слота');
+    const report = runStructural(
+      [{ path: 'us.md', source: noTrailingPipe }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(report.summary.errors).toBe(0);
+  });
 });
 
 describe('preset zooticket', () => {

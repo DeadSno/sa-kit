@@ -2862,5 +2862,24 @@ try {
     check(`P2-105: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // P2-109: шапка-таблица без завершающего | не теряет последнюю колонку (GFM)
+  try {
+    const pipeProj = join(tmp, 'table-pipe-proj');
+    mkdirSync(pipeProj, { recursive: true });
+    writeFileSync(
+      join(pipeProj, 'doc.md'),
+      '# US-001 Название\n\n| Поле | Значение\n| --- | ---\n| id | US-001\n| title | Название\n| status | approved\n| type | user-story\n\nКак пользователь, я хочу вход, чтобы работать.\n\n## Критерии\n\n- При ошибке входа система показывает сообщение за 1 секунду.\n',
+      'utf8',
+    );
+    const pipeLint = await runCli(['lint', 'doc.md'], pipeProj);
+    check(
+      'P2-109: шапка-таблица без завершающего | даёт status/type (без SA-STR-001/004)',
+      pipeLint.status === 0 && !pipeLint.stdout.includes('SA-STR-004'),
+      `exit=${pipeLint.status}`,
+    );
+  } catch (err) {
+    check(`P2-109: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

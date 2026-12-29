@@ -117,6 +117,10 @@ function decodeXmlEntities(s: string): string {
 
 export function parseJUnitXml(source: string): JUnitCase[] {
   const cases: JUnitCase[] = [];
+  // P2-110: номер строки считаем инкрементно по порядку совпадений, а не
+  // `source.slice(0, m.index)` на каждый кейс (было O(N²) на больших JUnit).
+  let line = 1;
+  let scannedTo = 0;
   // Допускаем как двойные, так и одинарные кавычки; '>' внутри значений атрибутов
   // не завершает тег (закрывающий > ищется вне кавычек).
   const re = /<testcase\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
@@ -149,10 +153,12 @@ export function parseJUnitXml(source: string): JUnitCase[] {
         : /<error\b/.test(inner)
           ? 'error'
           : 'passed';
+    for (let i = scannedTo; i < m.index; i++) if (source.charCodeAt(i) === 10) line++;
+    scannedTo = m.index;
     cases.push({
       testName: classname ? `${classname}.${name}` : name,
       text: `${classname ?? ''} ${name} ${body}`,
-      line: source.slice(0, m.index).split('\n').length,
+      line,
       status,
     });
   }
