@@ -116,6 +116,7 @@ export function patternForType(
   }
   if (type && raw) {
     try {
+      // codeql[js/regex-injection] только проверка синтаксиса, результат выбрасывается; ids.patterns проходит assertSafePattern при загрузке конфига
       new RegExp(raw);
     } catch (err) {
       throw new Error(
@@ -127,6 +128,7 @@ export function patternForType(
     let body = raw;
     if (body.startsWith('^')) body = body.slice(1);
     if (body.endsWith('$') && !body.endsWith('\\$')) body = body.slice(0, -1);
+    // codeql[js/regex-injection] кастомный ids.patterns из доверенного локального конфига, при загрузке проходит assertSafePattern
     const re = new RegExp(`^(?:${body})$`);
     return cacheIdPattern(key, re);
   }

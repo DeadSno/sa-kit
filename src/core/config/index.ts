@@ -316,6 +316,7 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
         // тот же ReDoS-гард, что для остальных видов (был обход через continue ниже).
         assertSafePattern(part, rule.id, sourcePath);
         try {
+          // codeql[js/regex-injection] только проверка синтаксиса, результат выбрасывается, перед этим assertSafePattern
           new RegExp(part, 'iu');
         } catch (err) {
           throw new Error(
@@ -335,6 +336,7 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
     }
     assertSafePattern(rule.pattern, rule.id, sourcePath);
     try {
+      // codeql[js/regex-injection] только проверка синтаксиса, результат выбрасывается, перед этим assertSafePattern
       new RegExp(rule.pattern, 'iu');
     } catch (err) {
       throw new Error(

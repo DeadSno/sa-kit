@@ -629,6 +629,7 @@ export const ADVANCED_RULES: RuleDef[] = [
       };
       const lines = doc.source.split('\n');
       const tokenSrc = '[A-Za-zА-Яа-яЁё_][\\wА-Яа-яЁё.]*';
+      // codeql[js/bad-tag-filter] стрелка UML classDiagram, не HTML-комментарий
       const arrows = ['<|--', '--|>', '*--', '--*', 'o--', '--o', '<--', '-->', '..>', '..', '--'];
       const arrowSrc = arrows.map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
       for (let i = 0; i < lines.length; i++) {

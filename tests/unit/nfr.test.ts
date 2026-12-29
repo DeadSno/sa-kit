@@ -90,9 +90,7 @@ describe('F-33.1: структурированная NFR-схема и отчё�
     );
     expect(unknown.some((d) => d.message.includes('неизвестный атрибут «speed»'))).toBe(true);
     // Не-NFR документ с похожими полями не проверяется.
-    const prd = nfrDoc('FR-100', 'Функция', 'metric: p95\n')
-      .replace('id: FR-100', 'id: FR-100')
-      .replace('type: nfr', 'type: prd');
+    const prd = nfrDoc('FR-100', 'Функция', 'metric: p95\n').replace('type: nfr', 'type: prd');
     expect(run044(prd)).toHaveLength(0);
   });
 

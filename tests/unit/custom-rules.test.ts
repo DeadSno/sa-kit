@@ -282,6 +282,7 @@ describe('custom declarative rules (rule-паки)', () => {
       validateCustomRules([{ ...MANUAL_RULE, pattern: 'a{2,3}+' }], 'config.json'),
     ).toThrow(/небезопасный паттерн/);
     // P1-56: вложенные группы под повторяющимся квантификатором (любая глубина).
+    // codeql[js/redos] тест: заведомо опасные паттерны для гарда, на вход не исполняются
     for (const pattern of ['((a)*)*$', '((a|aa))+$', '((a+))+$', 'x((a|b)+)y$', '((a{2})+)+$']) {
       expect(
         () => validateCustomRules([{ ...MANUAL_RULE, pattern }], 'config.json'),
@@ -344,9 +345,11 @@ describe('custom declarative rules (rule-паки)', () => {
       severity: 'warn',
     });
     // До фикса части только компилировались — (a+)+$ проходил и вешал .test() на заголовке.
+    // codeql[js/redos] тест: опасный паттерн для гарда, должен отклоняться, на вход не исполняется
     expect(() => validateCustomRules([sectionOrder('(a+)+$ > Second')], 'config.json')).toThrow(
       /небезопасный паттерн/,
     );
+    // codeql[js/redos] тест: опасный паттерн для гарда, должен отклоняться, на вход не исполняется
     expect(() => validateCustomRules([sectionOrder('First > (a|aa)+$')], 'config.json')).toThrow(
       /небезопасный паттерн/,
     );
