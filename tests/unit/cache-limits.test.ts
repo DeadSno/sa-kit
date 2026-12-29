@@ -4,10 +4,13 @@ import { join } from 'node:path';
 import {
   applyDomainProfile,
   cachedRegExp,
+  EXTERNAL_DOMAIN_PROFILES_MAX,
+  externalDomainProfileCount,
   idPatternCacheSize,
   loadConfig,
   patternForType,
   regexCacheSize,
+  registerDomainProfile,
 } from '../../src/core/index.js';
 
 // P2-82: капы долгоживущих кэшей и изоляция доменных профилей по конфигам.
@@ -63,5 +66,45 @@ describe('cache limits (P2-82)', () => {
     );
     const a3 = loadConfig(rootA).config;
     expect(a3.dictionaries.extra).toContain('gammaW');
+  });
+
+  it('P2-98.1: профиль из другого воркспейса не применяется к конфигу без domainProfiles', () => {
+    const rootB = mkdtempSync(join(tmpdir(), 'sa-kit-wsb-'));
+    writeFileSync(
+      join(rootB, 'secret.json'),
+      JSON.stringify({
+        name: 'secret-domain',
+        dictionariesExtra: ['LEAKEDTERM'],
+        rules: {},
+        customRules: [],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(rootB, 'sa-kit.config.json'),
+      JSON.stringify({ domainProfiles: ['secret.json'] }),
+      'utf8',
+    );
+    const rootA = mkdtempSync(join(tmpdir(), 'sa-kit-wsa-'));
+    writeFileSync(join(rootA, 'sa-kit.config.json'), '{}', 'utf8');
+
+    const cfgB = loadConfig(rootB).config;
+    expect(cfgB.externalDomainProfiles?.map((m) => m.name)).toContain('secret-domain');
+    const cfgA = loadConfig(rootA).config;
+    expect(() => applyDomainProfile(cfgA, 'secret-domain')).toThrow(/Неизвестный домен/);
+  });
+
+  it('P2-98.3: глобальный реестр.domainProfiles ограничен LRU-капом 256', () => {
+    for (let i = 0; i < EXTERNAL_DOMAIN_PROFILES_MAX + 20; i++) {
+      registerDomainProfile({
+        name: `cap-dom-${i}`,
+        description: '',
+        dictionariesExtra: [],
+        glossaryTerms: [],
+        rules: {},
+        customRules: [],
+      });
+    }
+    expect(externalDomainProfileCount()).toBeLessThanOrEqual(EXTERNAL_DOMAIN_PROFILES_MAX);
   });
 });

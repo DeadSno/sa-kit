@@ -352,6 +352,31 @@ describe('traceRequirements', () => {
     }
   });
 
+  it('P2-101: formatTraceCsv нейтрализует формульные ячейки (=,+,-,@ в начале)', () => {
+    const report: TraceReport = {
+      requirements: [
+        {
+          id: 'FR-001',
+          refs: [{ file: '=2+5.md', line: 1, status: 'passed' }],
+          mentions: [{ file: '@cmd.md', line: 2 }],
+        },
+        {
+          id: '=evil',
+          refs: [{ file: 'tests/a.test.ts', line: 3 }],
+          mentions: [],
+        },
+      ],
+      orphans: [],
+      coverage: { covered: 2, passed: 2, total: 2, percent: 100 },
+      tests: [],
+    };
+    const csv = formatTraceCsv(report);
+    expect(csv).toContain("FR-001,1,1,'=2+5.md:1[passed],'@cmd.md:2");
+    expect(csv).toContain("'=evil,1,1,tests/a.test.ts:3,");
+    expect(csv).not.toContain(',=2+5');
+    expect(csv).not.toContain(',@cmd');
+  });
+
   it('F-35.2: formatTraceXlsx — round-trip через extractXlsxRows (Trace/ACxTC/Summary)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-xlsx-'));
     mkdirSync(join(root, 'tests'), { recursive: true });

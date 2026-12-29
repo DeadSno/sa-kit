@@ -373,6 +373,54 @@ try {
     `import=${pdfImport.status} lint=${pdfLint.status} bad=${pdfBad.status}`,
   );
 
+  // P2-102: import битого входа — явная ошибка (exit 2), валидный пустой — 0 документов, round-trip ReqIF работает
+  const badImportProj = join(tmp, 'bad-import-proj');
+  mkdirSync(join(badImportProj, 'empty-docs'), { recursive: true });
+  writeFileSync(join(badImportProj, 'bad.reqif'), 'hello world', 'utf8');
+  writeFileSync(join(badImportProj, 'truncated.reqif'), '<REQ-IF><SPEC-OBJECT IDENTIFIER="X">', 'utf8');
+  writeFileSync(
+    join(badImportProj, 'empty-valid.reqif'),
+    '<?xml version="1.0"?><REQ-IF xmlns="http://www.omg.org/reqif"><CORE-CONTENT></CORE-CONTENT></REQ-IF>',
+    'utf8',
+  );
+  writeFileSync(join(badImportProj, 'bad.sdoc'), 'just some text\nnothing here', 'utf8');
+  writeFileSync(join(badImportProj, 'needs.json'), '{"foo":1}', 'utf8');
+  const badReqif = await runCli(['import', 'bad.reqif'], badImportProj);
+  const truncReqif = await runCli(['import', 'truncated.reqif'], badImportProj);
+  const emptyReqif = await runCli(['import', 'empty-valid.reqif'], badImportProj);
+  const badSdoc = await runCli(['import', 'bad.sdoc'], badImportProj);
+  const badNeeds = await runCli(['import', 'needs.json'], badImportProj);
+  const emptyDoorstop = await runCli(['import', 'empty-docs'], badImportProj);
+  mkdirSync(join(badImportProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(badImportProj, 'spec', 'FR-001.md'),
+    '---\nid: FR-001\ntitle: Приём заказа\ntype: prd\nstatus: approved\n---\n\n# FR-001 Приём заказа\n\nСистема должна принимать заказ за 2 секунды.\n',
+    'utf8',
+  );
+  const exportRun = await runCli(
+    ['export', 'spec/FR-001.md', '--format', 'reqif', '--output', 'ok.reqif'],
+    badImportProj,
+  );
+  const roundTrip = await runCli(['import', 'ok.reqif', '--output', 'spec2'], badImportProj);
+  check(
+    'P2-102: import ReqIF/StrictDoc/sphinx/Doorstop на мусоре — exit 2 с причиной; валидный пустой ReqIF и round-trip — OK',
+    badReqif.status === 2 &&
+      `${badReqif.stdout}${badReqif.stderr}`.includes('REQ-IF') &&
+      truncReqif.status === 2 &&
+      `${truncReqif.stdout}${truncReqif.stderr}`.includes('SPEC-OBJECT') &&
+      emptyReqif.status === 0 &&
+      `${emptyReqif.stdout}${emptyReqif.stderr}`.includes('сгенерировано документов: 0') &&
+      badSdoc.status === 2 &&
+      `${badSdoc.stdout}${badSdoc.stderr}`.includes('StrictDoc') &&
+      badNeeds.status === 2 &&
+      `${badNeeds.stdout}${badNeeds.stderr}`.includes('sphinx-needs') &&
+      emptyDoorstop.status === 2 &&
+      exportRun.status === 0 &&
+      roundTrip.status === 0 &&
+      existsSync(join(badImportProj, 'spec2', 'FR-001.md')),
+    `bad=${badReqif.status} trunc=${truncReqif.status} empty=${emptyReqif.status} sdoc=${badSdoc.status} needs=${badNeeds.status} door=${emptyDoorstop.status} export=${exportRun.status} rt=${roundTrip.status}`,
+  );
+
   // F-15: --fix-ai показывает diff без записи; --fix-ai-apply применяет и пересчитывает отчёт
   const aiProj = join(tmp, 'fixai-proj');
   mkdirSync(join(aiProj, 'spec'), { recursive: true });
@@ -2637,6 +2685,76 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
+
+  // P2-98: доменный профиль одного воркспейса не применяется в другом (нет утечки через глобальный реестр)
+  try {
+    const domB = join(tmp, 'domain-B');
+    const domA = join(tmp, 'domain-A');
+    mkdirSync(domB, { recursive: true });
+    mkdirSync(domA, { recursive: true });
+    writeFileSync(
+      join(domB, 'secret.json'),
+      JSON.stringify({
+        name: 'secret-domain',
+        dictionariesExtra: ['LEAKEDTERM'],
+        rules: {},
+        customRules: [],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(domB, 'sa-kit.config.json'),
+      JSON.stringify({ domainProfiles: ['secret.json'] }),
+      'utf8',
+    );
+    writeFileSync(join(domA, 'sa-kit.config.json'), '{}', 'utf8');
+    const initA = await runCli(['init', '--domain-template', 'secret-domain'], domA);
+    const initB = await runCli(['init', '--domain-template', 'secret-domain'], domB);
+    const lintA = await runCli(['lint', '--domain', 'secret-domain'], domA);
+    const lintB = await runCli(['lint', '--domain', 'secret-domain'], domB);
+    check(
+      'P2-98: внешний доменный профиль изолирован по воркспейсам (нет утечки, нет пустого каталога при ошибке)',
+      initA.status === 2 &&
+        `${initA.stdout}${initA.stderr}`.includes('Неизвестный домен') &&
+        !existsSync(join(domA, 'spec')) &&
+        initB.status === 0 &&
+        existsSync(join(domB, 'spec', 'secret-domain.md')) &&
+        lintA.status === 2 &&
+        lintB.status === 0,
+      `initA=${initA.status} initB=${initB.status} lintA=${lintA.status} lintB=${lintB.status}`,
+    );
+  } catch (err) {
+    check(`P2-98: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-99: AsciiDoc (.adoc) находится при lint каталога и дефолтном include
+  try {
+    const adocProj = join(tmp, 'adoc-proj');
+    mkdirSync(join(adocProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(adocProj, 'spec', 'US-001.adoc'),
+      '---\nid: US-001\ntitle: Название\nstatus: approved\ntype: user-story\n---\n\n= US-001 Название\n\nКак пользователь, я хочу вход, чтобы работать.\n\n== Критерии\n\n* При ошибке входа система показывает сообщение за 1 секунду.\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(adocProj, 'sa-kit.config.json'),
+      JSON.stringify({ ids: { pathConvention: true } }),
+      'utf8',
+    );
+    const adocDir = await runCli(['lint', 'spec'], adocProj);
+    const adocDefault = await runCli(['lint'], adocProj);
+    const out = `${adocDir.stdout}${adocDir.stderr}${adocDefault.stdout}${adocDefault.stderr}`;
+    check(
+      'P2-99: .adoc собирается при lint каталога и дефолтном include, без SA-STR-015',
+      adocDir.status === 0 &&
+        adocDefault.status === 0 &&
+        out.includes('US-001.adoc') &&
+        !out.includes('SA-STR-015'),
+      `dir=${adocDir.status} default=${adocDefault.status}`,
+    );
+  } catch (err) {
+    check(`P2-99: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

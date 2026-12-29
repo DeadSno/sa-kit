@@ -21,6 +21,42 @@ import {
 import type { DocCollector } from '../collect.js';
 import type { CliIo } from '../io.js';
 
+/**
+ * P2-102: маркерная валидация входов импорта. Толерантные парсеры на мусоре
+ * возвращают 0 документов, и import завершался exit 0 «успешно» — теперь
+ * не похожий на формат вход — явная ошибка (exit 2), а валидный пустой
+ * (ReqIF с корнем без SPEC-OBJECT, needs.json с versions) остаётся 0 документов.
+ */
+function parseReqifChecked(source: string, file: string): ReturnType<typeof parseReqif> {
+  if (!/<(?:[A-Za-z_][\w.-]*:)?REQ-IF[\s>]/.test(source)) {
+    throw new Error(`Файл ${file} не похож на ReqIF: отсутствует корневой элемент REQ-IF`);
+  }
+  const items = parseReqif(source);
+  if (items.length === 0 && /<SPEC-OBJECT(?=[\s>])/.test(source)) {
+    throw new Error(
+      `Файл ${file}: не разобран ни один SPEC-OBJECT — вероятно, битый или оборванный XML`,
+    );
+  }
+  return items;
+}
+
+function assertStrictDocLike(source: string, file: string): void {
+  if (!/^\s*\[[A-Z_-]+\]\s*$/m.test(source)) {
+    throw new Error(
+      `Файл ${file} не похож на StrictDoc: нет блоков [DOCUMENT]/[REQUIREMENT] (или файл пуст)`,
+    );
+  }
+}
+
+function assertSphinxNeedsLike(raw: unknown, file: string): void {
+  const root = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as object) : null;
+  if (!root || !('versions' in root || 'needs' in root)) {
+    throw new Error(
+      `Файл ${file} не похож на sphinx-needs: ожидается объект с полями versions/needs (needs.json)`,
+    );
+  }
+}
+
 /** P2-70.3: команды `import` и `export` вынесены из cli/index.ts. */
 export function registerExchangeCommand(
   program: Command,
@@ -70,7 +106,16 @@ export function registerExchangeCommand(
         let docs: ReturnType<typeof importOpenApi>;
         if (format === 'doorstop') {
           const dir = existsSync(abs) && statSync(abs).isDirectory() ? abs : dirname(abs);
-          docs = importDoorstop(readYamlTree(dir));
+          const tree = readYamlTree(dir);
+          if (tree.length === 0) {
+            throw new Error(`Doorstop: в ${dir} не найдено YAML-файлов документов`);
+          }
+          docs = importDoorstop(tree);
+          if (docs.length === 0) {
+            throw new Error(
+              `Doorstop: документы не найдены в ${dir} (YAML есть, но ни один не разобран как документ)`,
+            );
+          }
         } else if (format === 'strictdoc') {
           let source: string;
           try {
@@ -81,6 +126,7 @@ export function registerExchangeCommand(
             );
             return;
           }
+          assertStrictDocLike(source, file);
           docs = importStrictDoc(source);
         } else if (format === 'sphinx-needs') {
           let parsed: unknown;
@@ -92,6 +138,7 @@ export function registerExchangeCommand(
             );
             return;
           }
+          assertSphinxNeedsLike(parsed, file);
           docs = importSphinxNeeds(parsed);
         } else if (format === 'reqif') {
           let source: string;
@@ -103,7 +150,7 @@ export function registerExchangeCommand(
             );
             return;
           }
-          docs = importReqif(parseReqif(source));
+          docs = importReqif(parseReqifChecked(source, file));
         } else if (format === 'docx' || format === 'xlsx' || format === 'pdf') {
           let buf: Buffer;
           try {

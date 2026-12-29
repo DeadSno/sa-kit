@@ -1,5 +1,5 @@
 {
-  "include": ["spec/**/*.md", "requirements/**/*.md"],
+  "include": ["spec/**/*.{md,adoc}", "requirements/**/*.{md,adoc}"],
   "exclude": ["node_modules/**", "dist/**", ".git/**", "coverage/**"],
   "dictionaries": { "languages": ["ru", "en"], "extra": [], "allow": [] },
   "glossary": { "terms": [], "requireDefinitions": false },

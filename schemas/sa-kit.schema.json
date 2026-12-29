@@ -4,9 +4,9 @@
   "properties": {
     "include": {
       "default": [
-        "spec/**/*.md",
-        "requirements/**/*.md",
-        "docs/requirements/**/*.md"
+        "spec/**/*.{md,adoc}",
+        "requirements/**/*.{md,adoc}",
+        "docs/requirements/**/*.{md,adoc}"
       ],
       "type": "array",
       "items": {

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
 import {
   CORE_VERSION,
+  externalDomainProfileCount,
   findConfigFile,
   idPatternCacheSize,
   listRuleDefinitions,
@@ -63,11 +64,11 @@ export function registerDoctorCommand(program: Command, io: CliIo, collector: Do
           true,
           `найдено=${collector.collectFiles([], config, cwd).length}`,
         );
-        // P2-82: размеры долгоживущих кэшей (лимиты — 256 у каждого).
+        // P2-82/P2-98: размеры долгоживущих кэшей и реестра доменных профилей (кап 256 у каждого).
         check(
           'Кэши',
           true,
-          `parse=${parseCacheSize()} regex=${regexCacheSize()} idPatterns=${idPatternCacheSize()} (кап 256)`,
+          `parse=${parseCacheSize()} regex=${regexCacheSize()} idPatterns=${idPatternCacheSize()} domainProfiles=${externalDomainProfileCount()} (кап 256)`,
         );
       } catch (err) {
         check('Конфиг', false, err instanceof Error ? err.message : String(err));

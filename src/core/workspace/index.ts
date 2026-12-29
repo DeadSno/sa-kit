@@ -146,7 +146,8 @@ export class WorkspaceContext {
           found.add(absArg);
           matched = 1;
         } else {
-          matched = addGlob('**/*.md', absArg);
+          // P2-99: каталог разворачивается в Markdown и AsciiDoc (как дефолтный include).
+          matched = addGlob('**/*.{md,adoc}', absArg);
         }
       } else {
         matched = addGlob(arg, cwd);

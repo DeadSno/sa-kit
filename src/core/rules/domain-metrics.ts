@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { applyDomainProfile, DEFAULT_CONFIG } from '../config/index.js';
+import { applyDomainProfile, DEFAULT_CONFIG, type SaKitConfig } from '../config/index.js';
 import { runStructural } from '../validator/index.js';
 
 /**
@@ -32,7 +32,16 @@ interface DomainCase {
   text: string;
 }
 
-export function buildDomainMetrics(labeledJsonl: string): DomainMetricsReport {
+/**
+ * P2-98: `baseConfig` — рабочий конфиг вызывающего (с его внешними манифестами);
+ * раньше метрики применяли профиль к DEFAULT_CONFIG и опирались на глобальный
+ * реестр, что в долгоживущем процессе смешивало профили разных воркспейсов.
+ * Без baseConfig — встроенные домены на дефолтном конфиге.
+ */
+export function buildDomainMetrics(
+  labeledJsonl: string,
+  baseConfig?: SaKitConfig,
+): DomainMetricsReport {
   const byDomain = new Map<string, DomainMetricsRow>();
   let skippedLines = 0;
   for (const rawLine of labeledJsonl.split(/\r?\n/)) {
@@ -62,7 +71,7 @@ export function buildDomainMetrics(labeledJsonl: string): DomainMetricsReport {
       byDomain.set(row.domain, entry);
     }
     entry.cases++;
-    const config = applyDomainProfile(structuredClone(DEFAULT_CONFIG), row.domain);
+    const config = applyDomainProfile(structuredClone(baseConfig ?? DEFAULT_CONFIG), row.domain);
     const report = runStructural([{ path: 'domain.md', source: row.text }], config);
     const predicted = new Set(
       (report.files[0]?.diagnostics ?? [])
@@ -104,6 +113,6 @@ export function formatDomainMetrics(report: DomainMetricsReport): string {
 }
 
 /** Загрузить размеченный доменный корпус из файла (для CLI). */
-export function loadDomainMetrics(path: string): DomainMetricsReport {
-  return buildDomainMetrics(readFileSync(path, 'utf8'));
+export function loadDomainMetrics(path: string, baseConfig?: SaKitConfig): DomainMetricsReport {
+  return buildDomainMetrics(readFileSync(path, 'utf8'), baseConfig);
 }

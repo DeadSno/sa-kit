@@ -520,7 +520,13 @@ function resolveExtends(
 export const SaKitConfigSchema = z.strictObject({
   include: z
     .array(z.string())
-    .default(['spec/**/*.md', 'requirements/**/*.md', 'docs/requirements/**/*.md']),
+    // P2-99: AsciiDoc (.adoc) парсится ядром, поэтому дефолтный сбор включает его
+    // наряду с Markdown (явный include пользователя полностью заменяет дефолт).
+    .default([
+      'spec/**/*.{md,adoc}',
+      'requirements/**/*.{md,adoc}',
+      'docs/requirements/**/*.{md,adoc}',
+    ]),
   exclude: z
     .array(z.string())
     .default(['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**']),
@@ -1205,15 +1211,22 @@ export const DOMAIN_PROFILES: Record<
 
 /** F-31.1: внешние доменные профили, загруженные из манифестов (`domainProfiles`). */
 export const EXTERNAL_DOMAIN_PROFILES = new Map<string, DomainProfileManifest>();
+/** P2-98: кап глобального реестра (как у прочих долгоживущих кэшей — 256, LRU-эвикция). */
+export const EXTERNAL_DOMAIN_PROFILES_MAX = 256;
+export function externalDomainProfileCount(): number {
+  return EXTERNAL_DOMAIN_PROFILES.size;
+}
 
 /**
- * F-31.1/P2-82: регистрация внешнего манифеста; имя не должно совпадать со встроенным.
- * Реестр глобальный (fallback для domainTemplateDoc и прямых вызовов API), но
- * loadConfig дополнительно крепит манифесты к конкретному конфигу —
- * applyDomainProfile ищет сначала там (изоляция воркспейсов в одном процессе).
+ * F-31.1/P2-82/P2-98: регистрация внешнего манифеста; имя не должно совпадать со встроенным.
+ * Реестр глобальный и служит только fallback'ом для domainTemplateDoc без явных
+ * манифестов (публичный API); loadConfig крепит манифесты к конкретному конфигу,
+ * а applyDomainProfile ищет только там и во встроенных — иначе профиль одного
+ * воркспейса применялся в другом в том же процессе (утечка P2-98).
  * Повторная регистрация с другим содержимым заменяет прежнюю: иначе отредактированный
  * на диске манифест в долгоживущем LSP/MCP навсегда падал бы ошибкой до рестарта.
  * Дубль с разным содержимым внутри одного вызова загрузки — ошибка в loadDomainProfileManifests.
+ * Рост ограничен LRU-капом EXTERNAL_DOMAIN_PROFILES_MAX (как REGEX_CACHE).
  */
 export function registerDomainProfile(manifest: DomainProfileManifest, sourcePath?: string): void {
   if ((SA_KIT_DOMAINS as readonly string[]).includes(manifest.name)) {
@@ -1223,8 +1236,19 @@ export function registerDomainProfile(manifest: DomainProfileManifest, sourcePat
   }
   validateCustomRules(manifest.customRules, sourcePath ?? manifest.name);
   const existing = EXTERNAL_DOMAIN_PROFILES.get(manifest.name);
-  if (existing && JSON.stringify(existing) === JSON.stringify(manifest)) return;
+  if (existing && JSON.stringify(existing) === JSON.stringify(manifest)) {
+    // Освежить LRU-позицию повторной регистрацией того же манифеста.
+    EXTERNAL_DOMAIN_PROFILES.delete(manifest.name);
+    EXTERNAL_DOMAIN_PROFILES.set(manifest.name, existing);
+    return;
+  }
+  EXTERNAL_DOMAIN_PROFILES.delete(manifest.name);
   EXTERNAL_DOMAIN_PROFILES.set(manifest.name, manifest);
+  while (EXTERNAL_DOMAIN_PROFILES.size > EXTERNAL_DOMAIN_PROFILES_MAX) {
+    const oldest = EXTERNAL_DOMAIN_PROFILES.keys().next().value;
+    if (oldest === undefined) break;
+    EXTERNAL_DOMAIN_PROFILES.delete(oldest);
+  }
 }
 
 /** F-31.1: загрузка внешних манифестов доменных профилей из `config.domainProfiles`. */
@@ -1277,22 +1301,33 @@ export function loadDomainProfileManifests(
     if (!inCall) loaded.push(manifest);
   }
   if (loaded.length > 0) {
-    // P2-82: per-config скоуп — applyDomainProfile найдёт профиль в этом конфиге,
-    // даже если другой воркспейс в том же процессе позже загрузит своё (глобальный реестр — fallback).
+    // P2-82/P2-98: per-config скоуп — applyDomainProfile ищет только здесь и во
+    // встроенных; глобальный реестр — лишь fallback публичного domainTemplateDoc.
     config.externalDomainProfiles = loaded;
   }
   return loaded;
 }
 
 /**
- * F-31.1: скелет документа доменного профиля, генерируемый из манифеста:
+ * F-31.1/P2-98: скелет документа доменного профиля, генерируемый из манифеста:
  * реквизиты required-field — полями frontmatter, обязательные разделы —
- * заголовками по required-section правилам профиля.
+ * заголовками по required-section правилам профиля. Если переданы `manifests`
+ * (манифесты загруженного конфига вызывающего), поиск идёт только по ним и
+ * встроенным; без них — легаси-fallback в глобальный реестр публичного API
+ * (без воркспейс-семантики; CLI init всегда передаёт манифесты своего конфига).
  */
-export function domainTemplateDoc(domain: string): string {
-  const profile = DOMAIN_PROFILES[domain as SaKitDomain] ?? EXTERNAL_DOMAIN_PROFILES.get(domain);
+export function domainTemplateDoc(
+  domain: string,
+  manifests?: readonly DomainProfileManifest[],
+): string {
+  const profile =
+    DOMAIN_PROFILES[domain as SaKitDomain] ??
+    (manifests ? manifests.find((m) => m.name === domain) : EXTERNAL_DOMAIN_PROFILES.get(domain));
   if (!profile) {
-    const known = [...SA_KIT_DOMAINS, ...EXTERNAL_DOMAIN_PROFILES.keys()].join(', ');
+    const known = [
+      ...SA_KIT_DOMAINS,
+      ...(manifests ? manifests.map((m) => m.name) : EXTERNAL_DOMAIN_PROFILES.keys()),
+    ].join(', ');
     throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
   }
   const fieldLines = profile.customRules
@@ -1326,13 +1361,16 @@ ${sectionTitles.map((title) => `## ${title}\n\nТребования и пров�
 }
 
 export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {
-  // P2-82: сначала манифесты, загруженные для этого конфига; глобальный реестр — fallback.
+  // P2-98: только встроенные и манифесты этого конфига — глобальный fallback
+  // позволял профилю чужого воркспейса применяться в долгоживущем процессе.
   const profile =
     DOMAIN_PROFILES[domain as SaKitDomain] ??
-    config.externalDomainProfiles?.find((m) => m.name === domain) ??
-    EXTERNAL_DOMAIN_PROFILES.get(domain);
+    config.externalDomainProfiles?.find((m) => m.name === domain);
   if (!profile) {
-    const known = [...SA_KIT_DOMAINS, ...EXTERNAL_DOMAIN_PROFILES.keys()].join(', ');
+    const known = [
+      ...SA_KIT_DOMAINS,
+      ...(config.externalDomainProfiles?.map((m) => m.name) ?? []),
+    ].join(', ');
     throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
   }
   const next: SaKitConfig = structuredClone(config);

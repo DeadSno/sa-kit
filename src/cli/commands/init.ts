@@ -73,7 +73,6 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
             process.cwd(),
             (opts.dir as string | undefined) ?? (domainTemplate ? 'spec' : 'spec/artifacts'),
           );
-          mkdirSync(dir, { recursive: true });
           const target = join(
             dir,
             (opts.name as string | undefined) ??
@@ -81,20 +80,23 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
                 ? `${domainTemplate}.md`
                 : ARTIFACT_TEMPLATE_FILES[artifact as ArtifactTemplate]),
           );
+          const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
+          const content = domainTemplate
+            ? domainTemplateDoc(domainTemplate, config.externalDomainProfiles)
+            : ARTIFACT_TEMPLATE_DOCS[artifact as ArtifactTemplate];
+          // P2-98: каталог создаём только после валидации конфига/домена —
+          // при ошибке не оставляем пустую папку spec/ в воркспейсе.
           if (existsSync(target) && !opts.force) {
             io.fail(`Файл уже существует: ${target} (используйте --force)`);
             return;
           }
-          const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
-          const content = domainTemplate
-            ? domainTemplateDoc(domainTemplate)
-            : ARTIFACT_TEMPLATE_DOCS[artifact as ArtifactTemplate];
+          mkdirSync(dir, { recursive: true });
           // Свободный ID для артефакта (как init): не дублировать занятый US-001.
           const templateId = content.match(/^id:\s*"?([\w.-]+)"?/m)?.[1];
           let finalContent = content;
           if (templateId) {
             const corpus = readInputs(
-              collectFiles(['**/*.md'], config, process.cwd()),
+              collectFiles(['**/*.{md,adoc}'], config, process.cwd()),
               process.cwd(),
             );
             const [gen] = planFixes(
@@ -154,7 +156,7 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
         const corpusPaths = new Set([
           ...collectFiles([], config, process.cwd()),
           // Уже созданные init-шаблоны вне config.include тоже не должны дублировать ID.
-          ...collectFiles(['**/*.md'], config, process.cwd()),
+          ...collectFiles(['**/*.{md,adoc}'], config, process.cwd()),
         ]);
         const corpus = readInputs([...corpusPaths], process.cwd());
         // P1-53: шаблон со своим id (ears/gost — FR-01, обычные шаблоны) получает следующий

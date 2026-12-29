@@ -1,5 +1,6 @@
 import { fingerprintDiagnostic } from '../baseline/index.js';
 import type { SaKitConfig } from '../config/index.js';
+import { csvCell } from '../csv/index.js';
 import { listRuleDefinitions } from '../rules/index.js';
 import { SEMANTIC_RULES } from '../semantic/index.js';
 import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
@@ -850,14 +851,7 @@ export function formatBadge(report: Report): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="20" role="img" aria-label="${label}: ${value}"><rect width="${labelW}" height="20" fill="#555"/><rect x="${labelW}" width="${valueW}" height="20" fill="${color}"/><text x="${labelW / 2}" y="14" fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">${label}</text><text x="${labelW + valueW / 2}" y="14" fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">${value}</text></svg>`;
 }
 
-function csvCell(v: string | number): string {
-  const s = String(v);
-  // Формульная инъекция (P2-22): ячейка, начинающаяся с =, +, -, @ (после ведущих
-  // пробелов/таба), в spreadsheet становится формулой — нейтрализуем префиксом.
-  const dangerous = /^[ \t]*[=+\-@]/.test(s) || s.startsWith('\t') || s.startsWith('\r');
-  const safe = dangerous ? `'${s}` : s;
-  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-}
+// csvCell вынесен в core/csv (P2-101): единый эскейпинг reporter и tracer.
 
 /** CSV-диагностики для spreadsheet-обработки (F-13.1). */
 export function formatCsv(report: Report, locale: 'ru' | 'en' = 'ru'): string {

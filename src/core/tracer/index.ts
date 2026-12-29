@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
+import { csvCell } from '../csv/index.js';
 import { parseReqif, parseReqifRelations } from '../exporter/index.js';
 import { findGraphCycles, type RequirementGraph } from '../graph/index.js';
 import { baseId, type IdPrefixMap, idTokenRegex, TC_HEADING_RE } from '../ids/index.js';
@@ -613,7 +614,8 @@ ${acRows ? `<h2>AC × TC</h2>\n<table><thead><tr><th>AC</th><th>Покрыт</th
 
 /** F-30.3: CSV-экспорт трассировки (требование → покрытие → упоминания). */
 export function formatTraceCsv(report: TraceReport): string {
-  const esc = (s: string): string => (/[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
+  // P2-101: единый csvCell с формульной нейтрализацией — имя файла в refs/mentions
+  // или id, начинающиеся с =, +, -, @, не должны становиться формулами в spreadsheet.
   const lines = ['id,covered,passed,refs,mentions'];
   for (const r of report.requirements) {
     const covered = r.refs.some((x) => x.status !== 'skipped');
@@ -624,7 +626,15 @@ export function formatTraceCsv(report: TraceReport): string {
       .map((x) => `${x.file}:${x.line}${x.status ? `[${x.status}]` : ''}`)
       .join(';');
     const mentions = r.mentions.map((x) => `${x.file}:${x.line}`).join(';');
-    lines.push([r.id, covered ? '1' : '0', passed ? '1' : '0', esc(refs), esc(mentions)].join(','));
+    lines.push(
+      [
+        csvCell(r.id),
+        covered ? '1' : '0',
+        passed ? '1' : '0',
+        csvCell(refs),
+        csvCell(mentions),
+      ].join(','),
+    );
   }
   return `${lines.join('\n')}\n`;
 }

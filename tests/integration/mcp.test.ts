@@ -83,6 +83,23 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     expect(structured(result).exitCode).toBe(1);
   });
 
+  it('P2-100: лимит content-режима считается в байтах UTF-8, а не в символах', async () => {
+    // 400 000 кириллических символов = 800 000 байт > 512 000: раньше проходил по .length.
+    const oversized = await client.callTool({
+      name: 'sa_lint_structural',
+      arguments: { content: 'Ж'.repeat(400_000), path: 'probe.md' },
+    });
+    expect(oversized.isError).toBe(true);
+    const errText = (oversized.content?.[0] as { text?: string } | undefined)?.text ?? '';
+    expect(errText).toContain('512KB');
+    // Ровно 512 000 байт (256 000 символов «Ж») — принимается (ошибка не про размер).
+    const atLimit = await client.callTool({
+      name: 'sa_lint_structural',
+      arguments: { content: 'Ж'.repeat(256_000), path: 'ok.md' },
+    });
+    expect(atLimit.isError).toBeFalsy();
+  });
+
   it('host-flow: start → submit валидирует цитаты, replacement становится suggestion', async () => {
     const start = await client.callTool({
       name: 'sa_semantic_start',

@@ -34,6 +34,7 @@ import {
   isTemplateType,
   listRuleDefinitions,
   loadBaseline,
+  MAX_DOC_BYTES,
   mergeDiagnostics,
   normalizeWorkspacePath,
   oidcConfigured,
@@ -51,8 +52,6 @@ import {
   validateFindings,
   workspaceFor,
 } from '../core/index.js';
-
-const MAX_DOC_BYTES = 512_000;
 
 /**
  * P1-54: Jira Cloud REST v3 описывает description как ADF (объект), а не строку.
@@ -214,7 +213,10 @@ interface DocInput {
 
 function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
   if (typeof args.content === 'string') {
-    if (args.content.length > MAX_DOC_BYTES) throw new Error('Документ превышает лимит 512KB');
+    // P2-100: лимит в байтах UTF-8, как в ядре и LSP (раньше — .length в UTF-16 units:
+    // кириллический документ на 800 КБ проходил под лимит 512 000).
+    if (Buffer.byteLength(args.content, 'utf8') > MAX_DOC_BYTES)
+      throw new Error('Документ превышает лимит 512KB');
     if (typeof args.path === 'string' && args.path !== '') {
       // content-режим не читает файл, но путь всё равно обязан быть внутри воркспейса.
       const abs = resolveConfined(root, args.path);

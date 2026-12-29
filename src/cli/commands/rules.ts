@@ -98,8 +98,11 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
           io.fail('--provenance и --domain-metrics взаимоисключающие: укажите один режим');
           return;
         }
-        const locale = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig()
-          .locale;
+        const workspaceConfig = workspaceFor(
+          process.cwd(),
+          opts.config as string | undefined,
+        ).getConfig();
+        const locale = workspaceConfig.locale;
         const all = [
           ...listRuleDefinitions().map((r) => ({
             ...r,
@@ -124,7 +127,8 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
             io.fail(`Доменный корпус метрик не найден: ${corpusPath}`);
             return;
           }
-          const report = loadDomainMetrics(corpusPath);
+          // P2-98: манифесты доменных профилей рабочего конфига — без глобального реестра.
+          const report = loadDomainMetrics(corpusPath, workspaceConfig);
           if (report.skippedLines > 0) {
             io.err(
               `sa-kit: предупреждение: пропущено битых строк доменного корпуса: ${report.skippedLines}`,
