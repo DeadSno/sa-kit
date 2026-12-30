@@ -23,6 +23,21 @@ Host/Origin-валидация транспорта защищает тольк�
 например `SA_KIT_MCP_ALLOWED_HOSTS=mcp.example.com,192.0.2.10`: запросы с Host
 вне loopback и этого списка получат 403, даже с верным токеном.
 
+### Инструменты, промпты и ресурсы MCP
+
+Сервер регистрирует **18 инструментов `sa_*`** (полная таблица с описаниями — в
+[README → Семантика и MCP](../README.md#семантика-и-mcp) и в [STABILITY](STABILITY.md)):
+
+- линт и семантика: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`, `sa_semantic_submit_batch`;
+- черновики: `sa_draft_start`, `sa_draft_submit`; правила: `sa_list_rules`;
+- трассировка и граф: `sa_trace_requirements`, `sa_trace_impact`, `sa_trace_gaps`, `sa_trace_matrix`, `sa_graph_query`;
+- исправления и baseline: `sa_plan_fixes`, `sa_apply_fix`, `sa_baseline`;
+- трекеры и шаблоны: `sa_sync_jira`, `sa_init_template`.
+
+Промпты: `review-requirement`, `analyst-interview` и 21 доменный (`<domain>-{elicitation|review|interview}`
+для 7 профилей). Ресурсы: `sa-kit://rules`, `sa-kit://templates/{user-story,use-case,prd}`,
+`sa-kit://config/schema`, `sa-kit://domains`, `sa-kit://domains/{name}`.
+
 ## OpenCode (`opencode.json` в корне вашего проекта)
 
 ```json
@@ -141,7 +156,7 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 
 ## Импорт/экспорт остальных форматов, черновики и doctor
 
-`sa-kit import <file|dir> [--format openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf] [--output <dir>] [--force]`:
+`sa-kit import <file|dir> [--format openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian] [--ocr-cmd <cmd>] [--output <dir>] [--force]`:
 формат определяется по `--format` или расширению; OpenAPI-операции становятся use-case
 документами, Doorstop/StrictDoc/sphinx-needs/ReqIF — markdown-требованиями с сохранением
 ID/статусов и провенанса в теле. Экспорт: `sa-kit export [paths...] --format reqif|jira
@@ -160,6 +175,37 @@ ID/статусов и провенанса в теле. Экспорт: `sa-kit
 и доменных профилей: `sa-kit rules --provenance [--external-metrics]` и
 `sa-kit rules --domain-metrics` (см. `docs/BENCHMARK.md` и `docs/PACKS.md`).
 
+### Прочие команды и флаги CLI
+
+Помимо основных `lint` / `trace` / `init` / `review` / `doctor` / `graph` / `dashboard` /
+`gate` / `import` / `export`, в CLI есть:
+
+| Команда | Назначение |
+|---|---|
+| `explain <rule>` | Справка по правилу: описание, конфиг-ключи, примеры Bad/Good (RU/EN) |
+| `packs` | Управление rule-паками (`install` / `list` / `new`; см. `sa-kit packs --help` и [PACKS](PACKS.md)) |
+| `generate-tests` | Скелеты тест-кейсов из AC (`--framework pytest\|jest`) |
+| `export-tests` | Экспорт AC/TC в TestIT / Allure TestOps |
+| `interview` / `elicitation` | Вопросы аналитика и elicitation-киты (воркшоп / RACI / журнал конфликтов) |
+| `semantic-diff` | Снимок семантики и сравнение (`--save` / `--against`) |
+| `draft-apply` | Применить подтверждённые черновики (`--yes`) |
+| `nfr-report` | Пробелы NFR по атрибутам качества |
+| `volatility` | Churn/volatility требований из git и дефекты на требование |
+| `showcase` | Страница Confluence/Notion или SVG-бейдж со score |
+| `openapi-drift` | Расхождение OpenAPI-спецификации и требований |
+| `review-status` / `review-notify` | Approval/DoR/DoD и тексты уведомлений Telegram / GitHub PR / SARIF |
+| `kata` | Тренажёр требований: испорченные документы для поиска нарушений |
+| `fp-fn-report` | Локальная очередь FP/FN для разметки корпуса |
+| `ears-compile` | Компиляция EARS-формулировок в таблицу решений и тест-кейсы |
+
+Полезные флаги `lint` для CI и локальной работы: `--watch [ms]` (инкрементальный перезапуск),
+`--changed [ref]` (только файлы, изменённые относительно merge-base), `--incremental-state <file>`,
+`--no-cache`, `--fix-semantic` с `--dry-run`, `--fix-ai` / `--fix-ai-apply`,
+`--agent-command <cmd>` и повторяемый `--agent-arg <arg>`. У `trace`: повторяемый
+`--junit <report.xml>` (реальный прогон тестов), `--fail-under-coverage <n>`, `--include-docs`,
+графовый diff `--baseline` / `--baseline-update <graph.json>` и `--preset`.
+Полный список — `sa-kit --help` и `sa-kit <command> --help`.
+
 ## Дашборд качества
 
 `sa-kit lint --history history.jsonl` пишет JSONL-историю прогонов; метки прогона
@@ -169,7 +215,8 @@ ID/статусов и провенанса в теле. Экспорт: `sa-kit
 блокеры (`error`-диагностики из `--report`), владельцы и сроки реестров из воркспейса
 (`--config`, frontmatter `registry`: owner/due/status, просроченные), худшие файлы из
 `--report report.json` и блок baseline↔current при `--baseline .sa-kit-baseline.json`
-(новые/устранённые/подавленные диагностики).
+(новые/устранённые/подавленные диагностики). У `dashboard` опция `--baseline` работает только
+вместе с `--report` (без него команда завершается ошибкой).
 
 MCP prompt `analyst-interview` (path/content) возвращает детерминированные вопросы владельцу
 требования: по диагностикам (`SA-STR-*`), по непокрытым AC (`[TRACE] ID.ACn`) и по реестровым
@@ -242,6 +289,12 @@ steps:
 ```
 
 SARIF по умолчанию загружается в code scanning, нарушения видны аннотациями в PR.
+Дополнительные каналы Action: `checks: 'true'` создаёт GitHub Check Run с аннотациями из SARIF
+(батчи ≤50; нужны права `checks: write`; сбой Checks API не валит lint-гейт),
+`comment-on-pr: 'true'` обновляет комментарий с итогом в PR (нужны `pull-requests: write`),
+`post-to-slack: 'true'` с `slack-webhook-url` шлёт итог в Slack; входы `baseline`, `format`,
+`collections`, `fail-under`, `version`, `tarball` описаны в
+[`action/README.md`](../action/README.md).
 
 ### GitLab CI и Azure Pipelines (F-35.3)
 
@@ -273,6 +326,11 @@ sa-kit lint spec --format sonar             > sonar-issues.json
 - `sonar` — SonarQube Generic Issue Import (`issues[]` с `engineId: "sa-kit"` и `primaryLocation.textRange`); путь к файлу передаётся через `sonar.externalIssuesReportPaths`.
 
 Severity маппится из уровней sa-kit: `error → major/critical`, `warn → minor/MAJOR`, `info → info/INFO`; виртуальные пути коллекций (`file.md#FR-01`) в `location.path`/`filePath` не попадают. Примеры описателей кастомного линтера: `ci/trunk-sa-kit.example.yaml` (trunk.io) и `ci/megalinter-sa-kit.example.yml` (MegaLinter).
+
+> **Версия:** форматы `gitlab-codequality` / `codeclimate` / `sonar`, флаги `--watch` / `--changed`
+> и вход Action `checks` появились в ветке `dev` после релиза `0.0.5` и войдут в `0.0.6`.
+> В npm `latest` сейчас `0.0.5`: для этих возможностей соберите CLI из `dev` (`pnpm build`
+> и `node dist/cli/index.js …`) или дождитесь `0.0.6`; остальные примеры раздела работают на `0.0.5`.
 
 ## Spec Kit и OpenSpec
 
@@ -329,7 +387,7 @@ Neovim (набросок под `vim.lsp.config`):
 ```lua
 vim.lsp.config["sa-kit"] = {
   cmd = { "sa-kit-lsp" },
-  filetypes = { "markdown" },
+  filetypes = { "markdown", "asciidoc" },
   root_markers = { "sa-kit.config.json", ".git" },
   init_options = { preset = "zooticket" }, -- опционально
 }
@@ -478,7 +536,7 @@ QAS-сценария из полей `qas: {stimulus, environment, artifact, res
 
 ```yaml
 nfr:
-  attribute: performance      # performance|security|reliability|usability|maintainability|portability|compliance
+  attribute: performance      # performance|security|reliability|usability|maintainability|portability|compatibility|compliance
   metric: p95 времени ответа API
   target: "не более 200 ms"
   measurement: нагрузочный тест JMeter, 100 RPS, профиль production
@@ -486,9 +544,10 @@ nfr:
   window: 5 минут непрерывной нагрузки
 ```
 
-Если схема объявлена (задано хотя бы одно из полей `metric/measurement/conditions/window`),
-SA-STR-044 требует все четыре поля (`metric`, `measurement`, `conditions`, `window`) и
-известный атрибут (или выводит атрибут из текста); без объявленной схемы правило молчит.
+Правило включается, если задан объект `nfr:` (хотя бы с одним полем, включая `attribute`/`target`)
+или одно из полей `metric/measurement/conditions/window`; тогда SA-STR-044 требует все четыре
+поля (`metric`, `measurement`, `conditions`, `window`) и известный атрибут (или выводит атрибут
+из текста). Без блока `nfr` и этих полей правило молчит.
 `sa-kit init --artifact nfr` создаёт готовый NFR-документ с этой схемой.
 
 Отчёт пробелов: `sa-kit nfr-report [paths...] [--format text|json]` — сводка по каждому
@@ -706,8 +765,8 @@ frontmatter-поле `designConstraints` подавляют правило (allo
   понимают RU/EN/de/fr; SA-STR-018/019, EARS (026/027/028),
   глоссарий с морфологией (029/038), реестровые статусы и диаграммы — RU/EN. Для де/f/r-NFR
   пороговые проверки (030/034) используют числовые/символьные шаблоны без привязки к языку.
-- `ids.patterns` — форматы ID допустимы только со встроенными префиксами `US|UC|FR|NFR|TC`
-  (иначе ссылки, граф, трейсер и навигация не видят такие ID — конфиг отклоняется с ошибкой).
+- `ids.patterns` — дополнительные regex-форматы ID: наряду со встроенными префиксами `US|UC|FR|NFR|TC`
+  допускаются префиксы, объявленные в `ids.prefixes` (P2-94; иначе ссылки, граф, трейсер и навигация не видят такой ID — конфиг отклоняется с ошибкой).
 - Неизвестные ключи конфига, неизвестные ID правил в `rules` и в `lint.disable` документа —
   ошибка конфига/документа, а не молчаливый игнор.
 
@@ -778,9 +837,13 @@ Strict-режим трассировки (P1-68, opt-in): флаг `trace --stri
 | Azure DevOps sync | `AZURE_DEVOPS_BASE_URL`, `AZURE_DEVOPS_TOKEN` | MCP `sa_sync_jira` (`tracker: "ado"` / `"azure-devops"`, PAT Basic) |
 | Confluence sync | `CONFLUENCE_BASE_URL`, `CONFLUENCE_TOKEN` (+ опц. `CONFLUENCE_EMAIL`) | MCP `sa_sync_jira` (`tracker: "confluence"`, spaceKey; Basic email:token или Bearer PAT) |
 | Notion sync | `NOTION_TOKEN` (+ опц. `NOTION_BASE_URL`, по умолчанию `https://api.notion.com`) | MCP `sa_sync_jira` (`tracker: "notion"`, database_id; Bearer + `Notion-Version: 2022-06-28`) |
+| Yandex Tracker sync | `YANDEX_TRACKER_TOKEN` (+ опц. `YANDEX_TRACKER_BASE_URL`, `YANDEX_TRACKER_ORG_ID`) | MCP `sa_sync_jira` (`tracker: "yandex"` / `"yandex-tracker"`) |
+| Kaiten sync | `KAITEN_TOKEN` (+ опц. `KAITEN_BASE_URL`) | MCP `sa_sync_jira` (`tracker: "kaiten"`) |
 | OIDC (опционально для всех трекеров) | `SA_KIT_OIDC_TOKEN` **или** `SA_KIT_OIDC_TOKEN_URL` + `SA_KIT_OIDC_CLIENT_ID` + `SA_KIT_OIDC_CLIENT_SECRET` (+ опц. `SA_KIT_OIDC_SCOPE`) | `fetchOidcAccessToken` (client_credentials, кэш до `expires_in-30с`, egress-контур); применяется, когда токен трекера не задан |
 | Семантика direct | `SA_KIT_LLM_API_KEY` (или `semantic.apiKeyEnv`), `SA_KIT_LLM_BASE_URL`, `SA_KIT_LLM_MODEL` | `lint --semantic direct` |
+| Режим семантики | `SA_KIT_SEMANTIC_MODE` (`off` / `host` / `direct` / `agent`) | переопределяет `semantic.mode` для CLI |
 | MCP HTTP | `SA_KIT_MCP_TOKEN` | сетевой транспорт MCP (требуется при не-loopback bind) |
+| Корень MCP | `SA_KIT_ROOT_DIR` | корень воркспейса для `sa-kit-mcp` (по умолчанию — текущий каталог) |
 | Release VSIX | `VSCE_PAT`, `OVSX_TOKEN`, `GITHUB_TOKEN` | `.github/workflows/release.yml` только при заданных секретах |
 | npm publish | OIDC Trusted Publishing (без токена в репозитории) | `.github/workflows/release.yml` |
 
@@ -791,7 +854,7 @@ CI-шаблоны `ci/*.example.yml` и composite-action не содержат �
 
 ## Синхронизация с трекерами (сетевой MCP-инструмент)
 
-`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "confluence" | "notion"`, `syncMode: "push" | "pull" | "bidirectional"`,
+`sa_sync_jira` (`tracker: "jira" | "youtrack" | "gitlab" | "ado" | "azure-devops" | "confluence" | "notion" | "yandex" | "yandex-tracker" | "kaiten"`, `syncMode: "push" | "pull" | "bidirectional"`,
 `conflictPolicy: "report" | "skip" | "source-wins"`, `sourceOfTruth: "tracker" | "local"` — при расхождении статуса документа с локальным по заголовку возвращается `conflicts[]`, `skip` исключает конфликтные документы из pull, `sourceOfTruth=local` подставляет локальный статус; по умолчанию `report` + `tracker`),
 `dryRun: true` — читать, но не писать в трекер) выполняет внешние REST-вызовы через тот же
 egress-контур, что и семантика: таймаут, лимит ответа 2 МБ, запрет редиректов, только `https`

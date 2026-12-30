@@ -16,8 +16,8 @@ IO — конфиг, воркспейс, кэш, атомарная запись
 
 - **ADR-1** Node ≥22.12, ESM. Обоснование минимума (аудит P2-117.3, 2026-12-29): в собственном
   коде используются только долгоживущие API (`node:fs/path/crypto/zlib/http/child_process`,
-  `structuredClone` с Node 17), но **рантайм-зависимость** `@hono/node-server@2.2.0` (транзитивно
-  через `@modelcontextprotocol/server@2.6.0`) требует `engines.node >=22.12.0`, а dev-тулчейн
+  `structuredClone` с Node 17), но **рантайм-зависимость** `@hono/node-server@2.2.0` (через `@modelcontextprotocol/node@2.1.3` — peer-зависимость
+  `@modelcontextprotocol/server@2.6.0`) требует `engines.node >=22.12.0`, а dev-тулчейн
   `vitest@5.1.2` — `^22.12.0 || ^24.0.0 || >=26.0.0` (`vite@8.4.6`/`rolldown@1.6.0` —
   `^20.19.0 || >=22.12.0`). Снижение до Node 20 LTS без даунгрейда MCP-стека/Vitest сломало бы
   `npm install`/CI; поэтому порог 22.12 сохранён и проверен по `pnpm-lock.yaml`, CI-матрице 22/24.
@@ -87,7 +87,7 @@ ru|en) · `config` (Zod strict-схема, extends с перебазирован
 `sa_draft_start` возвращает промпт и детерминированный черновик, файлы не пишет);
 `sa_plan_fixes` (читает, возвращает план), `sa_apply_fix` (пишет файл — атомарно, с проверкой
 `docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ:
-Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion, push/pull/bidirectional, `dryRun`,
+Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion/Yandex Tracker/Kaiten, push/pull/bidirectional, `dryRun`,
 `conflictPolicy`/`sourceOfTruth` через egress-контур и OIDC), `sa_init_template` (читает шаблоны).
 Prompts: `review-requirement`, `analyst-interview` и 21 доменный `<domain>-{elicitation|review|interview}`
 (F-62.1: переиспользуют `DOMAIN_PROFILES`, ничего не пишут). Resources: `sa-kit://rules`,
@@ -103,7 +103,7 @@ Prompts: `review-requirement`, `analyst-interview` и 21 доменный `<doma
 `privacy: "local-only"` (дефолт): структурная проверка офлайн; прямой провайдер обязан быть
 loopback (Ollama и т.п.), не-loopback endpoint отклоняется. Режим `host` не делает сетевых
 вызовов из sa-kit, но модель хоста может быть облачной — это выбор клиента, документируется в tool-ответе.
-Сетевой MCP-инструмент `sa_sync_jira` (Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion)
+Сетевой MCP-инструмент `sa_sync_jira` (Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion/Yandex Tracker/Kaiten)
 проходит через тот же egress-контур
 (`assertTrackerUrl`/`fetchJsonGuarded`): при `local-only` только loopback, для облака —
 `privacy=standard`; редиректы запрещены, ответ ограничен 2 МБ и таймаутом.

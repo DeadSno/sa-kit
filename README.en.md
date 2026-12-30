@@ -379,6 +379,7 @@ across all channels; see [ARCHITECTURE](docs/ARCHITECTURE.md) and
 
 | Document | Contents |
 |---|---|
+| [docs/README.md](docs/README.md) | **Documentation hub and map** (audiences, links, conventions) |
 | [docs/RULES.md](docs/RULES.md) | Full catalog of 63 rules with Bad/Good examples and config keys |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP, LSP, editors, CI, import/export, trackers, configuration |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | core / CLI / MCP / LSP architecture and ADRs |
@@ -393,7 +394,8 @@ across all channels; see [ARCHITECTURE](docs/ARCHITECTURE.md) and
 ## Development
 
 You need Node.js ≥ 22.12 and [pnpm](https://pnpm.io/) 10 (the version is pinned in
-`packageManager`).
+`packageManager`). The full contributor checklist and how to add a rule live in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 pnpm install

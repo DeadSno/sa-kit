@@ -376,6 +376,7 @@ symbols, completion и CodeLens. Расширение VS Code даёт подм�
 
 | Документ | О чём |
 |---|---|
+| [docs/README.md](docs/README.md) | **Индекс и карта всей документации** (аудитории, ссылки, соглашения) |
 | [docs/RULES.md](docs/RULES.md) | Полный каталог 63 правил с примерами Bad/Good и конфиг-ключами |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP, LSP, редакторы, CI, импорт/экспорт, трекеры, конфиг |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Устройство core / CLI / MCP / LSP и архитектурные решения (ADR) |
@@ -390,6 +391,7 @@ symbols, completion и CodeLens. Расширение VS Code даёт подм�
 ## Разработка
 
 Нужны Node.js ≥ 22.12 и [pnpm](https://pnpm.io/) 10 (версия зафиксирована в `packageManager`).
+Полный контрибьюторский чеклист и правила добавления правил — в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 pnpm install
