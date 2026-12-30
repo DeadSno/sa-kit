@@ -511,6 +511,97 @@ const EN_PATTERNS: [RegExp, string][] = [
   ],
 ];
 
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * P2-134.1: фразовый слой одним проходом вместо 44 `replaceAll` на каждое сообщение.
+ * Длинные фразы первыми; единственное вложение («например» внутри длинной фразы)
+ * не конфликтует, так как в переводе длинной фразы уже есть «e.g.».
+ */
+const EN_PHRASE_MAP = new Map<string, string>();
+for (const [ru, en] of EN_PHRASES) {
+  if (!EN_PHRASE_MAP.has(ru)) EN_PHRASE_MAP.set(ru, en);
+}
+const EN_PHRASE_RE = new RegExp(
+  [...EN_PHRASE_MAP.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|'),
+  'g',
+);
+
+interface IndexedPattern {
+  re: RegExp;
+  repl: string;
+  index: number;
+}
+
+/** Первое слово литерального префикса anchored-regex после `^`; null — шаблон начинается с метасимвола. */
+function leadingLiteralWord(source: string): string | null {
+  if (source[0] !== '^') return null;
+  let literal = '';
+  for (let i = 1; i < source.length; i++) {
+    const ch = source[i] ?? '';
+    if (ch === '\\') {
+      const next = source[i + 1] ?? '';
+      if (/[dDsSwWbBux]/.test(next)) break;
+      literal += next;
+      i++;
+      continue;
+    }
+    if ('.*+?()[]{}|$^'.includes(ch)) break;
+    literal += ch;
+  }
+  const word = literal.trim().split(/\s+/)[0] ?? '';
+  return word === '' ? null : word;
+}
+
+const EN_PATTERN_BUCKETS = new Map<string, IndexedPattern[]>();
+const EN_PATTERN_FALLBACK: IndexedPattern[] = [];
+for (const [index, [re, repl]] of EN_PATTERNS.entries()) {
+  const word = leadingLiteralWord(re.source);
+  const entry: IndexedPattern = { re, repl, index };
+  if (word === null) {
+    EN_PATTERN_FALLBACK.push(entry);
+  } else {
+    const bucket = EN_PATTERN_BUCKETS.get(word);
+    if (bucket) bucket.push(entry);
+    else EN_PATTERN_BUCKETS.set(word, [entry]);
+  }
+}
+
+/** Первый токен сообщения до пробельного символа — ключ индекса EN-шаблонов. */
+function firstWordOf(message: string): string {
+  let i = 0;
+  while (i < message.length && message.charCodeAt(i) > 32) i++;
+  return message.slice(0, i);
+}
+
+/** P2-134.1: применяет первый подходящий шаблон из корзины по первому слову (порядок EN_PATTERNS сохранён). */
+function translateByPatterns(message: string): string {
+  let best: IndexedPattern | undefined;
+  for (const entry of EN_PATTERN_BUCKETS.get(firstWordOf(message)) ?? []) {
+    if (entry.re.test(message)) {
+      best = entry;
+      break;
+    }
+  }
+  if (EN_PATTERN_FALLBACK.length > 0) {
+    for (const entry of EN_PATTERN_FALLBACK) {
+      if (best && entry.index > best.index) break;
+      if (entry.re.test(message)) {
+        best = entry;
+        break;
+      }
+    }
+  }
+  return best ? message.replace(best.re, best.repl) : message;
+}
+
 /** EN-названия правил для SARIF/CLI при locale=en (F-19.2a). */
 const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-001': 'Identifier is required (id field in frontmatter)',
@@ -594,15 +685,10 @@ export function translateRuleTitle(ruleId: string, title: string, locale: 'ru' |
 
 export function translateMessage(message: string, locale: 'ru' | 'en'): string {
   if (locale !== 'en') return message;
-  let out = message;
-  for (const [re, repl] of EN_PATTERNS) {
-    if (re.test(out)) {
-      out = out.replace(re, repl);
-      break;
-    }
-  }
-  for (const [ru, en] of EN_PHRASES) out = out.replaceAll(ru, en);
-  return out;
+  // P2-134.1: сообщения без кириллицы не меняются (единственный шаблон без кириллицы — identity).
+  if (!CYRILLIC_RE.test(message)) return message;
+  const out = translateByPatterns(message);
+  return out.replace(EN_PHRASE_RE, (m) => EN_PHRASE_MAP.get(m) ?? m);
 }
 
 const ANSI: Record<Severity, string> = { error: '31', warn: '33', info: '36' };

@@ -74,4 +74,17 @@ describe('F-19.2: EN-каталог CLI-строк', () => {
     const en = 'spec/FR-001.md [FR-001] — score 73\n  warn SA-STR-006 Vague word';
     expect(cliTranslate(en, 'en')).toBe(en);
   });
+
+  // P2-134.1: одиночный alternation-regex сохраняет whitespace-независимость,
+  // хвостовой пробел фразы и порядок нескольких замен в одной строке.
+  it('P2-134.1: объединённый matcher переводит несколько фраз и переносы', () => {
+    expect(cliTranslate('Создан 2026-12-30', 'en')).toBe('Created 2026-12-30');
+    expect(cliTranslate('Файл\n  a.md существует', 'en')).toContain('File a.md');
+    expect(
+      cliTranslate(
+        'Неизвестный формат "x": ожидается text|json; Неизвестный формат "y": ожидается html|json',
+        'en',
+      ),
+    ).toBe('Unknown format "x": expected text|json; Unknown format "y": expected html|json');
+  });
 });

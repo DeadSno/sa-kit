@@ -971,40 +971,49 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Экранирование `$` в строке замены, чтобы она трактовалась буквально. */
-function escapeReplacement(s: string): string {
-  return s.replace(/\$/g, '$$$$');
+/** Пробельные серии в фразе (включая хвостовые) становятся `\s+` — переносы справки допустимы. */
+function phrasePatternSource(phrase: string): string {
+  return phrase
+    .split(/(\s+)/)
+    .filter((part) => part !== '')
+    .map((part) => (/^\s+$/.test(part) ? '\\s+' : escapeRegExp(part)))
+    .join('');
+}
+
+function normalizeWhitespace(s: string): string {
+  return s.replace(/\s+/g, ' ');
 }
 
 interface CompiledPhrase {
-  re: RegExp;
+  /** Нормализованная RU-фраза (пробельные серии → один пробел) для дешёвой проверки `includes`. */
+  key: string;
+  /** Исходник regex с `\s+` вместо пробельных серий (хвостовые пробелы фразы сохраняются). */
+  source: string;
   en: string;
+  /** Компилируется лениво — только для фразы, реально найденной в тексте. */
+  re?: RegExp;
 }
 
-let compiledPatterns: readonly CompiledPhrase[] | undefined;
+let compiledPhrases: readonly CompiledPhrase[] | undefined;
 
 /**
- * P2-127.2: фразовый fallback сортируется и компилируется один раз на модуль
- * (лениво — при первом EN-переводе). Длинные фразы первыми; пробелы/переносы
- * строки в справке commander трактуем как разделитель, чтобы фраза находилась
- * и после переноса. Раньше cliTranslate делал это на каждый вызов.
+ * P2-127.2/P2-134.1: фразовый fallback сортируется один раз на модуль (лениво — при
+ * первом EN-переводе), длинные фразы первыми. Вместо 451 `replace` подряд текст
+ * нормализуется и проверяется дешёвым `includes`; regex компилируется и применяется
+ * только для реально найденных фраз. Один общий alternation-regex давал холодную
+ * компиляцию ~50 мс на процесс и был медленнее на 180 строках с кириллицей.
  */
-function getCompiledPatterns(): readonly CompiledPhrase[] {
-  if (!compiledPatterns) {
-    compiledPatterns = [...CLI_EN_PHRASES]
+function getCompiledPhrases(): readonly CompiledPhrase[] {
+  if (!compiledPhrases) {
+    compiledPhrases = [...CLI_EN_PHRASES]
       .sort((a, b) => b[0].length - a[0].length)
       .map(([ru, en]) => ({
-        re: new RegExp(
-          ru
-            .split(/\s+/)
-            .map((part) => escapeRegExp(part))
-            .join('\\s+'),
-          'g',
-        ),
-        en: escapeReplacement(en),
+        key: normalizeWhitespace(ru),
+        source: phrasePatternSource(ru),
+        en,
       }));
   }
-  return compiledPatterns;
+  return compiledPhrases;
 }
 
 const CYRILLIC_RE = /[А-Яа-яЁё]/;
@@ -1013,10 +1022,13 @@ export function cliTranslate(text: string, locale: CliLocale): string {
   if (locale !== 'en') return text;
   // Быстрый путь: в уже локализованном EN-выводе фразовому слою нечего менять.
   if (!CYRILLIC_RE.test(text)) return text;
+  const normalized = normalizeWhitespace(text);
   let out = text;
-  for (const { re, en } of getCompiledPatterns()) {
-    // replace с /g сам сбрасывает lastIndex — regex безопасно переиспользуется.
-    out = out.replace(re, en);
+  for (const phrase of getCompiledPhrases()) {
+    if (!normalized.includes(phrase.key)) continue;
+    if (!phrase.re) phrase.re = new RegExp(phrase.source, 'g');
+    // Callback-замена трактует возвращённую строку буквально (включая `$`).
+    out = out.replace(phrase.re, () => phrase.en);
   }
   return out;
 }
