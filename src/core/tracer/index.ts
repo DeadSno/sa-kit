@@ -80,6 +80,12 @@ export interface TraceOptions {
   junitFiles?: string[];
   /** P2-94: кастомные префиксы ID воркспейса (prefix → тип). */
   prefixes?: IdPrefixMap;
+  /**
+   * P1-68: strict-режим — покрытием считаются только структурированные связи
+   * (@covers/@verifies, pytest-маркер, verifies: во frontmatter TC, JUnit);
+   * упоминания ID в комментариях/строках тестовых файлов идут в mentions.
+   */
+  strict?: boolean;
 }
 
 export interface JUnitCase {
@@ -268,11 +274,44 @@ function acOf(token: string): string | undefined {
   return m?.[1] ? `AC${m[1]}` : undefined;
 }
 
+/**
+ * P1-68: явные структурированные ссылки на ID в строке кода/теста:
+ * `@covers US-001`, `@verifies US-001`, `@pytest.mark.covers("US-001")`,
+ * `// covers US-001.AC1`. В strict-режиме только они дают покрытие.
+ */
+function explicitCoversOf(line: string, prefixes?: IdPrefixMap): string[] {
+  const idSrc = idTokenRegex(prefixes).source;
+  const re = new RegExp(
+    `(?:@covers|@verifies|@pytest\\.mark\\.(?:covers|requires|verifies)|\\b(?:covers|verifies)\\s*:?)\\s*\\(?\\s*['"\`]?(${idSrc})`,
+    'gi',
+  );
+  const out: string[] = [];
+  for (const m of line.matchAll(re)) if (m[1]) out.push(m[1]);
+  return out;
+}
+
+/** P1-68: связи verifies:/covers: во frontmatter TC-документа. */
+function frontmatterCoversOf(text: string, prefixes?: IdPrefixMap): string[] {
+  const lines = text.split('\n');
+  if (lines[0]?.trim() !== '---') return [];
+  const re = idTokenRegex(prefixes);
+  const out: string[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]?.trim() === '---') break;
+    const m = /^\s*(?:-\s*)?(?:verifies|covers)\s*:\s*(.+)$/.exec(lines[i] ?? '');
+    if (!m?.[1]) continue;
+    re.lastIndex = 0;
+    for (const tok of m[1].matchAll(re)) out.push(tok[0]);
+  }
+  return out;
+}
+
 function scanMdTestDoc(
   rel: string,
   text: string,
   addRef: (id: string, ref: TraceRef, kind?: 'covers' | 'mention') => void,
   prefixes?: IdPrefixMap,
+  strict?: boolean,
 ): void {
   const lines = text.split('\n');
   const tcHeadings: string[] = [];
@@ -300,6 +339,27 @@ function scanMdTestDoc(
   });
   // Markdown без TC-разделов — не тест-кейсы: упоминания ID в прозе покрытием не считаем.
   if (tcHeadings.length === 0) return;
+  if (strict) {
+    // P1-68: в strict-режиме связь обязана быть объявлена во frontmatter TC.
+    const declared = frontmatterCoversOf(text, prefixes);
+    for (const token of declared) {
+      const base = baseId(token);
+      const ac = acOf(token);
+      addRef(
+        base,
+        {
+          file: rel,
+          line: 1,
+          testName: tcHeadings[0],
+          ...(ac ? { ac } : {}),
+        },
+        'covers',
+      );
+    }
+    for (const p of pending) addRef(p.id, p.ref, 'mention');
+    for (const [base, line] of docLevel) addRef(base, { file: rel, line }, 'mention');
+    return;
+  }
   for (const p of pending) addRef(p.id, p.ref, 'covers');
   // F-30.5: упоминания в шапке документа — mentions (не покрытие и не по каждому TC).
   for (const [base, line] of docLevel) addRef(base, { file: rel, line }, 'mention');
@@ -423,7 +483,7 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
       }
       const text = await readTextCached(abs, st);
       if (isMd) {
-        scanMdTestDoc(rel, text, addRef, opts.prefixes);
+        scanMdTestDoc(rel, text, addRef, opts.prefixes, opts.strict);
         continue;
       }
       const state: ScanState = { pendingAnnotation: false };
@@ -434,12 +494,20 @@ export async function traceRequirements(opts: TraceOptions): Promise<TraceReport
         const testName = detectTestName(line, ext, state);
         // F-30.5: тест-контекст — обнаруженное имя теста или тестовый файл; вне его
         // упоминание ID (комментарий/продакшн-код) — mention, а не покрытие.
-        const kind: 'covers' | 'mention' =
-          testName !== undefined || testFile ? 'covers' : 'mention';
+        // P1-68: strict-режим ужесточает контур — только явные аннотации/@covers.
+        const explicit = opts.strict ? explicitCoversOf(line, opts.prefixes) : undefined;
+        const explicitBases = explicit ? new Set(explicit.map(baseId)) : undefined;
         re.lastIndex = 0;
         for (const m of line.matchAll(re)) {
           // TC-токены — идентификаторы тест-кейсов, а не требований: не попадают в orphans.
           if (baseId(m[0]).startsWith('TC-')) continue;
+          const kind: 'covers' | 'mention' = opts.strict
+            ? explicitBases?.has(baseId(m[0]))
+              ? 'covers'
+              : 'mention'
+            : testName !== undefined || testFile
+              ? 'covers'
+              : 'mention';
           const ref: TraceRef = { file: rel, line: i + 1 };
           if (testName) ref.testName = testName;
           const ac = acOf(m[0]);

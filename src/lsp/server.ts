@@ -1043,6 +1043,7 @@ export function createLspServer() {
         requirementIds: [...index.keys()],
         exclude: cfg.exclude,
         prefixes: cfg.ids.prefixes,
+        strict: cfg.trace.strict,
       });
       // P2-58: покрытие в CodeLens не учитывает пропущенные по размеру файлы — озвучиваем.
       if (report.skippedLarge && report.skippedLarge.length > 0) {

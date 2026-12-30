@@ -346,6 +346,22 @@
       ],
       "additionalProperties": false
     },
+    "trace": {
+      "default": {
+        "strict": false
+      },
+      "type": "object",
+      "properties": {
+        "strict": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "strict"
+      ],
+      "additionalProperties": false
+    },
     "semantic": {
       "default": {
         "mode": "off",
@@ -670,6 +686,7 @@
     "thresholds",
     "statuses",
     "ears",
+    "trace",
     "semantic",
     "privacy",
     "cache",

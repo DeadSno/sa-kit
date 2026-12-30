@@ -966,6 +966,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['· пресеты:', '· presets:'],
   ['найдено=', 'found='],
   ['doctor: конфиг невалиден', 'doctor: config is invalid'],
+  [
+    'P1-68: покрытие только по явным связям (@covers, verifies:, JUnit)',
+    'P1-68: coverage from explicit links only (@covers, verifies:, JUnit)',
+  ],
   ['исчерпан бюджет времени', 'time budget exhausted'],
 ];
 

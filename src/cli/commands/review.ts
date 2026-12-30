@@ -61,6 +61,7 @@ export function registerReviewCommand(program: Command, io: CliIo, collector: Do
           ],
           exclude: config.exclude,
           prefixes: config.ids.prefixes,
+          strict: config.trace.strict,
         });
         const coveredIds = new Set(
           traceReport.requirements.filter((r) => r.refs.length > 0).map((r) => baseId(r.id)),

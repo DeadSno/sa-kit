@@ -530,6 +530,7 @@ export async function callTool(
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
         prefixes: config.ids.prefixes,
+        strict: config.trace.strict,
       });
       // P2-58: пропущенные по размеру — и документы требований (512 КБ), и код/тесты (1 МБ).
       const skippedLarge = [...(trace.skippedLarge ?? []), ...ctx.lastSkippedLarge];
@@ -565,6 +566,7 @@ export async function callTool(
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
         prefixes: config.ids.prefixes,
+        strict: config.trace.strict,
       });
       return {
         coverage: trace.coverage,
@@ -600,6 +602,7 @@ export async function callTool(
         excludeDocs: includeDocs ? config.include : undefined,
         junitFiles,
         prefixes: config.ids.prefixes,
+        strict: config.trace.strict,
       });
       const graph = buildRequirementGraph(docs);
       return { gaps: computeTraceGaps(trace, docs, graph), coverage: trace.coverage };
@@ -725,6 +728,7 @@ export async function getInterviewMessages(args: Record<string, unknown>, root: 
       requirementIds: [reqId],
       exclude: config.exclude,
       prefixes: config.ids.prefixes,
+      strict: config.trace.strict,
     });
     coveredAc = new Set(
       (trace.requirements[0]?.refs ?? [])

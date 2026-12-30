@@ -512,6 +512,61 @@ describe('traceRequirements', () => {
     }
   });
 
+  it('P1-68: strict-режим отделяет комментарий в тесте от явной аннотации @covers', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-strict-'));
+    mkdirSync(join(root, 'tests'), { recursive: true });
+    try {
+      writeFileSync(join(root, 'tests', 'a.test.ts'), '// comment mentioning US-001\n');
+      writeFileSync(
+        join(root, 'tests', 'b.test.ts'),
+        '/** @covers US-002.AC1 */\nit("ok", () => {});\n',
+      );
+      writeFileSync(join(root, 'tests', 'c.test.ts'), '@pytest.mark.covers("US-003")\n');
+      const legacy = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002', 'US-003'],
+      });
+      expect(legacy.coverage.percent).toBe(100);
+      const strict = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002', 'US-003'],
+        strict: true,
+      });
+      expect(strict.requirements.find((r) => r.id === 'US-001')?.refs).toEqual([]);
+      expect(strict.requirements.find((r) => r.id === 'US-001')?.mentions).toHaveLength(1);
+      const r2 = strict.requirements.find((r) => r.id === 'US-002');
+      expect(r2?.refs[0]?.ac).toBe('AC1');
+      expect(strict.requirements.find((r) => r.id === 'US-003')?.refs).toHaveLength(1);
+      expect(strict.coverage).toEqual({ covered: 2, passed: 2, total: 3, percent: 67 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('P1-68: strict-режим TC-документа требует verifies: во frontmatter', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-strict-md-'));
+    try {
+      writeFileSync(
+        join(root, 'tc.md'),
+        '---\nid: TC-001\ntype: prd\ntitle: TC\nstatus: draft\nrelations:\n  - verifies: US-001\n---\n\n# TC-001\n\n## TC-001\n\nПроверяет US-002.\n',
+        'utf8',
+      );
+      const strict = await traceRequirements({
+        rootDir: root,
+        requirementIds: ['US-001', 'US-002'],
+        includeDocs: true,
+        strict: true,
+      });
+      expect(strict.requirements.find((r) => r.id === 'US-001')?.refs).toHaveLength(1);
+      expect(strict.requirements.find((r) => r.id === 'US-002')?.refs).toEqual([]);
+      expect(strict.requirements.find((r) => r.id === 'US-002')?.mentions.length).toBeGreaterThan(
+        0,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('P2-67.1: vendor/build игнорируются по умолчанию; config.exclude пробрасывается в trace', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-ignore-'));
     mkdirSync(join(root, 'vendor'), { recursive: true });

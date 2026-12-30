@@ -326,6 +326,7 @@ export function registerLintCommand(
             requirementIds: traceIds,
             exclude: config.exclude,
             prefixes: config.ids.prefixes,
+            strict: config.trace.strict,
           });
           traceRequirementIds = traceReport.requirements
             .filter((r) => r.refs.length > 0)

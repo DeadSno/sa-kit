@@ -58,6 +58,7 @@ export function registerTraceCommand(
       parseFailUnder,
     )
     .option('--include-docs', 'учитывать markdown тест-кейсы (TC-разделы) как источники трасс')
+    .option('--strict-trace', 'P1-68: покрытие только по явным связям (@covers, verifies:, JUnit)')
     .option(
       '--gaps',
       'пробелы покрытия: без тестов, AC без TC, orphan-тесты, циклы связей (F-30.3)',
@@ -141,6 +142,7 @@ export function registerTraceCommand(
           excludeDocs: includeDocs ? config.include : undefined,
           junitFiles: ((opts.junit as string[]) ?? []).map((p) => resolve(cwd, p)),
           prefixes: config.ids.prefixes,
+          strict: opts.strictTrace === true || config.trace.strict,
         });
         const coverageThreshold = opts.failUnderCoverage as number | undefined;
         // F-30.3: gaps/impact/matrix поверх типизированного графа и trace-отчёта.

@@ -310,6 +310,8 @@ export const SaKitConfigSchema = z.strictObject({
   // F-21: EARS-режим (правило SA-STR-026) включается только явно — существующие
   // корпуса не ломаются; шаблон доступен через init --target ears.
   ears: z.strictObject({ enabled: z.boolean().default(false) }).default(() => ({ enabled: false })),
+  // P1-68:(opt-in) strict-трассировка — покрытием считаются только структурированные связи.
+  trace: z.strictObject({ strict: z.boolean().default(false) }).default(() => ({ strict: false })),
   semantic: z
     .strictObject({
       mode: SemanticMode.default('off'),
