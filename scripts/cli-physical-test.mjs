@@ -183,6 +183,22 @@ try {
       typeof sarifResults[0]?.partialFingerprints?.['sa-kit/v2'] === 'string',
     `rules=${sarifRules.length} uri=${uri}`,
   );
+  // P2-126.2: helpUri каждого встроенного правила ведёт на существующий якорь docs/RULES.md
+  const rulesDoc = readFileSync(join(repoRoot, 'docs', 'RULES.md'), 'utf8');
+  const builtinSarifRules = sarifRules.filter(
+    (r) => r.id.startsWith('SA-STR-') || r.id.startsWith('SA-SEM-'),
+  );
+  const badHelpUri = builtinSarifRules.filter(
+    (r) =>
+      r.helpUri !==
+        `https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md#${r.id.toLowerCase()}` ||
+      !rulesDoc.includes(`<a id="${r.id.toLowerCase()}"></a>`),
+  );
+  check(
+    'P2-126.2: SARIF helpUri встроенных правил ведёт в docs/RULES.md с якорем',
+    builtinSarifRules.length === 63 && badHelpUri.length === 0,
+    `rules=${builtinSarifRules.length} bad=${badHelpUri.map((r) => r.id).join(',') || 'нет'}`,
+  );
 
   // P1-7: baseline v2 с ordinal для двух одинаковых нарушений
   const blV2 = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--baseline-update', join(proj, 'bl-v2.json')], proj);

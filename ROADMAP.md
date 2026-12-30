@@ -44,11 +44,6 @@
 Подтверждено: Stryker-конфигурации и прогонов нет.
 - Подзадача P2-122.1: `scripts/stryker-run.mjs` + конфиг на `src/core/rules/**` и parser; запуск ручной/ежемесячный, не блокирует CI; mutation score и top-10 выживших мутаций → в `docs/BENCHMARK.md` и отдельные задачи на добор тестов.
 
-### Задача P2-126: per-rule helpUri в SARIF и генерируемый каталог правил
-Подтверждено: `helpUri` захардкожен на корень README (`src/core/reporter/index.ts:702`), `docs/RULES.md` и `explain` отсутствуют; реестр содержит 56 правил, максимальный ID `SA-STR-056` (диапазон `SA-STR-057…061` свободен).
-- Подзадача P2-126.1: генератор `scripts/generate-rules-doc.mjs` из реестра + размеченных фикстур корпуса (`docs/RULES.md`: описание, good/bad, конфиг-ключ, якорь); docs-check гейт на актуальность.
-- Подзадача P2-126.2: `helpUri = …/docs/RULES.md#sa-str-021` в SARIF; юнит «каждое правило имеет секцию и якорь» + физический SARIF-прогон.
-
 ### Задача P2-129: вендоринг внешних корпусов и внешний harness в CI
 Подтверждено: `spec/corpus/` содержит только `labeled.jsonl`, `external-labeled.jsonl`, `domain-labeled.jsonl`; ReqEval/INCOSE/PROMISE отсутствуют, `corpus-eval --reqeval-dir/--incose-csv/--promise-csv` проверен лишь на синтетических мини-фикстурах (`scripts/holdout-physical-test.mjs`), а цифры в `docs/BENCHMARK.md` не воспроизводятся из клона. Это главная дыра доказательности; лицензии CC BY 4.0 позволяют вендоринг с атрибуцией.
 - Подзадача P2-129.1: `spec/corpus/external/` — вендоренные ReqEval (212 разметок), INCOSE GtWR v4 CSV (Zenodo 18771450), PROMISE_exp CSV + `ATTRIBUTION.md` (источник, лицензия, дата, SHA256).
@@ -199,8 +194,8 @@
 
 
 ### Задача F-83: `sa-kit explain <rule>` + per-rule справка
-Подтверждено: `explain` и `docs/RULES.md` отсутствуют, `helpUri` ведёт в корень README (P2-126); 56 правил размечены в корпусе.
-- Подзадача F-83.1: описание правила, good/bad примеры из размеченных фикстур, конфиг-ключи и ссылка на якорь `docs/RULES.md`; RU/EN, `--format json`.
+Подтверждено: `docs/RULES.md` (63 правила, якоря, good/bad, конфиг-ключи) и per-rule `helpUri` в SARIF закрыты в P2-126; остаётся сама команда `explain` (её нет в CLI).
+- Подзадача F-83.1: команда `sa-kit explain <rule>` поверх данных `scripts/generate-rules-doc.mjs` / `docs/RULES.md`: описание правила, good/bad примеры, конфиг-ключи и ссылка на якорь; RU/EN, `--format json`.
 - Подзадача F-83.2: физический прогон `explain` для каждого из 56 правил — не пустой вывод и оба примера присутствуют.
 
 ### Задача F-84: `lint --changed` и `lint --watch`

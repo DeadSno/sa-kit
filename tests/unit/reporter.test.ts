@@ -5,6 +5,7 @@ import {
   formatReport,
   formatSarif,
   formatText,
+  RULES_DOC_BASE,
   runStructural,
   translateMessage,
 } from '../../src/core/index.js';
@@ -135,6 +136,62 @@ describe('formatSarif', () => {
     expect(en).toContain('Total:');
     expect(ru).toContain('Нет идентификатора');
     expect(ru).toContain('Итого:');
+  });
+});
+
+describe('P2-126.2: per-rule helpUri в SARIF', () => {
+  it('встроенные правила ведут на якорь docs/RULES.md, кастомные — на README', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.customRules = [
+      {
+        id: 'SA-CUS-001',
+        title: 'Запрет',
+        kind: 'pattern',
+        pattern: 'TODO',
+        message: 'Нельзя',
+        severity: 'warn',
+      },
+    ];
+    const report: Report = {
+      schemaVersion: 1,
+      files: [
+        {
+          path: 'a.md',
+          id: 'US-001',
+          score: 90,
+          diagnostics: [
+            {
+              ruleId: 'SA-STR-021',
+              severity: 'warn',
+              message: 'AC без измеримого критерия',
+              range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+              source: 'structural',
+            },
+            {
+              ruleId: 'SA-CUS-001',
+              severity: 'warn',
+              message: 'Нельзя',
+              range: { start: { line: 2, column: 1 }, end: { line: 2, column: 1 } },
+              source: 'structural',
+            },
+          ],
+        },
+      ],
+      summary: { errors: 0, warnings: 2, infos: 0, score: 90 },
+      exitCode: 0,
+    };
+    const sarif = formatSarif(report, config) as {
+      runs: { tool: { driver: { rules: { id: string; helpUri: string }[] } } }[];
+    };
+    const rules = sarif.runs[0]?.tool.driver.rules ?? [];
+    expect(rules.length).toBeGreaterThan(50);
+    for (const r of rules) {
+      expect(r.helpUri, r.id).toBe(
+        r.id.startsWith('SA-CUS-')
+          ? 'https://github.com/DeadSno/sa-kit#readme'
+          : `${RULES_DOC_BASE}#${r.id.toLowerCase()}`,
+      );
+    }
   });
 });
 

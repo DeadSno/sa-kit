@@ -759,6 +759,9 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   return lines.join('\n');
 }
 
+/** P2-126.2: базовый URL генерируемого каталога правил для per-rule `helpUri` в SARIF. */
+export const RULES_DOC_BASE = 'https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md';
+
 export function formatSarif(report: Report, config?: SaKitConfig): unknown {
   const allRules = [
     ...listRuleDefinitions(),
@@ -782,7 +785,10 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
       shortDescription: { text: translateRuleTitle(r.id, r.title, config?.locale ?? 'ru') },
       fullDescription: { text: translateRuleTitle(r.id, r.title, config?.locale ?? 'ru') },
       defaultConfiguration: { level: r.defaultSeverity === 'error' ? 'error' : 'warning' },
-      helpUri: 'https://github.com/DeadSno/sa-kit#readme',
+      // P2-126.2: встроенные правила ведут в каталог по якорю, кастомные — на корень README.
+      helpUri: r.id.startsWith('SA-CUS-')
+        ? 'https://github.com/DeadSno/sa-kit#readme'
+        : `${RULES_DOC_BASE}#${r.id.toLowerCase()}`,
     }));
   // SARIF artifactLocation.uri не допускает фрагмент (#FR-01); диапазон строки
   // сохраняется через region/partialFingerprints.

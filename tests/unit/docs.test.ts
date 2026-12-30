@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { listRuleDefinitions } from '../../src/core/index.js';
+import { listRuleDefinitions, RULES_DOC_BASE, SEMANTIC_RULES } from '../../src/core/index.js';
 
 /** P2-51.2: дешёвый docs-check — диапазоны правил и размер корпуса не расходятся с кодом. */
 describe('docs drift check (P2-51)', () => {
@@ -76,5 +76,25 @@ describe('docs drift check (P2-51)', () => {
     const benchmark = read('docs/BENCHMARK.md');
     expect(benchmark).toContain(`расширен с 53 до ${corpusLines} кейсов`);
     expect(benchmark).not.toContain('расширен до 437 кейсов — см.');
+  });
+
+  // P2-126.1/126.2: генерируемый каталог правил и якоря для SARIF helpUri не расходятся с реестром.
+  it('P2-126: docs/RULES.md содержит секцию, якорь, конфиг-ключ и good/bad для каждого правила', () => {
+    const rulesMd = read('docs/RULES.md');
+    const allIds = [...listRuleDefinitions().map((r) => r.id), ...SEMANTIC_RULES.map((r) => r.id)];
+    expect((rulesMd.match(/<a id="/g) ?? []).length).toBe(allIds.length);
+    for (const id of allIds) {
+      const anchor = `<a id="${id.toLowerCase()}"></a>`;
+      expect(rulesMd, `${id}: якорь`).toContain(anchor);
+      const start = rulesMd.indexOf(anchor);
+      const next = rulesMd.indexOf('<a id="', start + anchor.length);
+      const section = rulesMd.slice(start, next < 0 ? undefined : next);
+      expect(section, `${id}: заголовок`).toContain(`### ${id} —`);
+      expect(section, `${id}: конфиг-ключ`).toContain('**Конфиг-ключ:**');
+      expect(section, `${id}: bad`).toContain('**Bad');
+      expect(section, `${id}: good`).toContain('**Good');
+      expect(section, `${id}: примеры`).toContain('```text');
+    }
+    expect(rulesMd).toContain(`${RULES_DOC_BASE}#sa-str-021`);
   });
 });
