@@ -423,6 +423,25 @@ export function splitLargeDocument(
   }));
 }
 
+/** P1-69: форматы, которые при превышении лимита разрезаются на `#chunk-N`, а не пропускаются. */
+export function isSplittableDocPath(path: string): boolean {
+  return /\.(?:md|adoc)$/i.test(path.split('#')[0] ?? path);
+}
+
+/**
+ * P1-69: единое применение лимита размера документа во всех каналах (CLI/MCP/LSP).
+ * Возвращает части документа; `null` — формат не режется и должен быть пропущен с `skippedLarge`.
+ */
+export function splitDocForLimit(
+  path: string,
+  source: string,
+  maxBytes: number,
+): { path: string; source: string }[] | null {
+  if (Buffer.byteLength(source, 'utf8') <= maxBytes) return [{ path, source }];
+  if (!isSplittableDocPath(path)) return null;
+  return splitLargeDocument(path, source, maxBytes);
+}
+
 /** Кэш парсинга по хэшу содержимого (P2-3.1/F-02): LRU, не более 256 документов. */
 const PARSE_CACHE_MAX = 256;
 const parseCache = new Map<string, ParsedDocument>();

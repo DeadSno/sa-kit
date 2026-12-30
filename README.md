@@ -122,7 +122,7 @@ references и rename ID по всему корпусу (включая упом�
 Для VS Code доступны два независимых режима: встроенное расширение `vscode-extension/`
 (работает in-process при наличии `sa-kit.config.json`) и подключение `sa-kit-lsp` через
 LSP-клиент. Оба канала собирают входы по `config.include` через единый `WorkspaceContext`
-(файлы >512 КБ пропускаются с предупреждением в Output/логе); расширение даёт подмножество
+(.md/.adoc >512 КБ режутся на части `#chunk-N`; прочие файлы >512 КБ пропускаются с предупреждением в Output/логе); расширение даёт подмножество
 возможностей LSP: diagnostics/quick-fix (включая `suggestion` семантики), definition,
 hover, references, rename, CodeLens покрытия, Diagnostics Explorer и извлечение требования;
 `documentSymbol`/`foldingRange`/`completion`/`workspaceSymbol` доступны только через `sa-kit-lsp`.

@@ -2,10 +2,11 @@ import { readFileSync, statSync } from 'node:fs';
 import { relative } from 'node:path';
 import {
   docsOfInputs,
+  isSplittableDocPath,
   MAX_DOC_BYTES,
   normalizeWorkspacePath,
   type SaKitConfig,
-  splitLargeDocument,
+  splitDocForLimit,
   workspaceFor,
 } from '../core/index.js';
 import type { CliIo } from './io.js';
@@ -51,8 +52,8 @@ export function createDocCollector(io: CliIo) {
       try {
         const st = statSync(p);
         if (st.size > maxDocBytes) {
-          if (/\.(?:md|adoc)$/i.test(relPath)) {
-            const chunks = splitLargeDocument(relPath, readFileSync(p, 'utf8'), maxDocBytes);
+          if (isSplittableDocPath(relPath)) {
+            const chunks = splitDocForLimit(relPath, readFileSync(p, 'utf8'), maxDocBytes) ?? [];
             out.push(...chunks);
             continue;
           }

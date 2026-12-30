@@ -44,6 +44,7 @@ import {
   hoverForPosition,
   type IncrementalState,
   idTokenRegex,
+  isSplittableDocPath,
   MAX_DOC_BYTES,
   minimalTextEdit,
   parseDocument,
@@ -54,6 +55,7 @@ import {
   runStructural,
   type SaKitConfig,
   type SemanticProvider,
+  splitLargeDocument,
   tokenAtLine,
   traceRequirements,
   workspaceFor,
@@ -429,27 +431,45 @@ export function createLspServer() {
 
   function allInputs(): LspInput[] {
     const merged = new Map<string, string>(scanned);
+    const maxBytes = buildConfig().thresholds.maxDocBytes ?? MAX_DOC_BYTES;
+    const baseOf = (p: string): string => p.split('#')[0] ?? p;
+    const deleteBase = (base: string): void => {
+      for (const key of [...merged.keys()]) {
+        if (baseOf(key) === base) merged.delete(key);
+      }
+    };
     for (const doc of documents.all()) {
       const path = relPathForUri(doc.uri);
       const text = doc.getText();
+      deleteBase(path);
       // P2-44: кап 512 КБ применяется и к открытому документу (раньше он обходил кап).
-      if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) {
-        merged.delete(path);
+      // P1-69: .md/.adoc сверх лимита режутся на #chunk-N, как в CLI; прочие — пропуск.
+      if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+        if (isSplittableDocPath(path)) {
+          for (const chunk of splitLargeDocument(path, text, maxBytes)) {
+            merged.set(chunk.path, chunk.source);
+          }
+          continue;
+        }
         if (!reportedLargeOpen.has(doc.uri)) {
           reportedLargeOpen.add(doc.uri);
           connection.console.log(
-            `SA-Kit LSP: файл ${path} превышает лимит ${MAX_DOC_BYTES} байт и пропущен`,
+            `SA-Kit LSP: файл ${path} превышает лимит ${maxBytes} байт и пропущен`,
           );
         }
         continue;
       }
       merged.set(path, text);
     }
-    return [...merged.entries()].map(([path, source]) => ({
-      uri: isAbsolute(path) ? pathToFileURL(path).href : pathToFileURL(join(rootPath, path)).href,
-      path,
-      source,
-    }));
+    return [...merged.entries()].map(([path, source]) => {
+      // Части #chunk-N относятся к исходному файлу — ссылки/переходы ведут на него.
+      const base = baseOf(path);
+      return {
+        uri: isAbsolute(base) ? pathToFileURL(base).href : pathToFileURL(join(rootPath, base)).href,
+        path,
+        source,
+      };
+    });
   }
 
   function inputsSignature(inputs: { path: string; source: string }[]): string {
@@ -515,6 +535,8 @@ export function createLspServer() {
 
   function validateAll(): void {
     const inputs = allInputs();
+    const config = buildConfig();
+    const maxBytes = config.thresholds.maxDocBytes ?? MAX_DOC_BYTES;
     const openUris = documents
       .all()
       .map((d) => d.uri)
@@ -524,7 +546,7 @@ export function createLspServer() {
     if (sig === lastValidateSig) return;
     lastValidateSig = sig;
     // P2-68.1: инкрементальный пересчёт вместо полного прогона на каждое изменение.
-    const byPath = computeDiagnosticsByPathIncremental(inputs, buildConfig(), rootPath, diagState);
+    const byPath = computeDiagnosticsByPathIncremental(inputs, config, rootPath, diagState);
     for (const doc of documents.all()) {
       const rel = relPathForUri(doc.uri);
       const diagnostics = [
@@ -532,7 +554,9 @@ export function createLspServer() {
         ...(semanticDiagsByUri.get(doc.uri) ?? []),
       ].map(toLspDiagnostic);
       // P1-52.2: открытый файл за капом размера не линтуется молча — видимая диагностика.
-      if (Buffer.byteLength(doc.getText(), 'utf8') > MAX_DOC_BYTES) {
+      // P1-69: .md/.adoc теперь проверяются частями (#chunk-N), остальные — пропускаются.
+      if (Buffer.byteLength(doc.getText(), 'utf8') > maxBytes) {
+        const splittable = isSplittableDocPath(rel);
         diagnostics.push({
           range: {
             start: { line: 0, character: 0 },
@@ -541,7 +565,9 @@ export function createLspServer() {
           severity: DiagnosticSeverity.Warning,
           code: 'SA-KIT-LARGE',
           source: 'sa-kit',
-          message: `Файл пропущен по лимиту размера ${MAX_DOC_BYTES} байт — проверки по нему не выполнялись`,
+          message: splittable
+            ? `Файл превышает лимит размера ${maxBytes} байт — проверен по частям (#chunk-N)`
+            : `Файл пропущен по лимиту размера ${maxBytes} байт — проверки по нему не выполнялись`,
         });
       }
       connection.sendDiagnostics({ uri: doc.uri, diagnostics });
@@ -563,7 +589,7 @@ export function createLspServer() {
             severity: DiagnosticSeverity.Warning,
             code: 'SA-KIT-LARGE',
             source: 'sa-kit',
-            message: `Файл пропущен по лимиту размера ${MAX_DOC_BYTES} байт — проверки по нему не выполнялись`,
+            message: `Файл пропущен по лимиту размера ${maxBytes} байт — проверки по нему не выполнялись`,
           },
         ],
       });

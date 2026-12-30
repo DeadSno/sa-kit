@@ -62,7 +62,7 @@ references, hover, rename, document links) · `reporter` (text/json/sarif/html/b
 ru|en) · `config` (Zod strict-схема, extends с перебазированием путей, паки, env-оверрайды;
 реестры ролей `ROLE_PROFILES`, lifecycle-гейтов `LIFECYCLE_GATES` и доменных профилей
 `DOMAIN_PROFILES` bank/insurance/telecom/aspice/iec62304/gost/ecommerce) ·
-`workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с озвучиванием, кэш конфига по
+`workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с нарезкой `.md`/`.adoc` на `#chunk-N` и озвучиванием пропусков, кэш конфига по
 зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira) ·
 `importer` (openapi/doorstop/strictdoc/sphinx-needs/reqif + docx/xlsx/pdf в `office.ts`/`pdf.ts`) ·
 `openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json, AC-узлы, diff baseline) ·

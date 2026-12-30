@@ -30,6 +30,7 @@ import {
   graphImpact,
   graphTestSelection,
   graphWhatIfRemove,
+  isSplittableDocPath,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -213,16 +214,30 @@ interface DocInput {
   source: string;
 }
 
+function docLimitError(maxBytes: number): Error {
+  return new Error(
+    `Документ превышает лимит ${maxBytes === MAX_DOC_BYTES ? '512KB' : `${maxBytes} байт`}`,
+  );
+}
+
 export function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
+  const maxBytes = loadConfigCached(root).thresholds.maxDocBytes ?? MAX_DOC_BYTES;
   if (typeof args.content === 'string') {
+    const rawPath = typeof args.path === 'string' && args.path !== '' ? args.path : '<mcp>';
     // P2-100: лимит в байтах UTF-8, как в ядре и LSP (раньше — .length в UTF-16 units:
     // кириллический документ на 800 КБ проходил под лимит 512 000).
-    if (Buffer.byteLength(args.content, 'utf8') > MAX_DOC_BYTES)
-      throw new Error('Документ превышает лимит 512KB');
+    // P1-69: .md/.adoc сверх лимита не отклоняются, а режутся на #chunk-N в workspace ниже.
+    if (Buffer.byteLength(args.content, 'utf8') > maxBytes && !isSplittableDocPath(rawPath)) {
+      throw docLimitError(maxBytes);
+    }
     if (typeof args.path === 'string' && args.path !== '') {
       // content-режим не читает файл, но путь всё равно обязан быть внутри воркспейса.
       const abs = resolveConfined(root, args.path);
-      return { path: relative(realRoot(root), abs).replaceAll('\\', '/'), source: args.content };
+      const rel = relative(realRoot(root), abs).replaceAll('\\', '/');
+      if (Buffer.byteLength(args.content, 'utf8') > maxBytes && !isSplittableDocPath(rel)) {
+        throw docLimitError(maxBytes);
+      }
+      return { path: rel, source: args.content };
     }
     return { path: '<mcp>', source: args.content };
   }
@@ -230,13 +245,12 @@ export function resolveDoc(root: string, args: Record<string, unknown>): DocInpu
     const abs = resolveConfined(root, args.path);
     const st = statSync(abs);
     if (!st.isFile()) throw new Error(`Не файл: ${args.path}`);
-    if (st.size > MAX_DOC_BYTES) throw new Error('Документ превышает лимит 512KB');
     // P1-37: канонический относительный POSIX-путь (как в content-режиме выше),
     // иначе `./a.md`/`sub/../a.md` дублируют файл в индексе → ложный SA-STR-003.
-    return {
-      path: relative(realRoot(root), abs).replaceAll('\\', '/'),
-      source: readFileSync(abs, 'utf8'),
-    };
+    const rel = relative(realRoot(root), abs).replaceAll('\\', '/');
+    // P1-69: .md/.adoc сверх лимита разрезаются в WorkspaceContext, прочие — ошибка лимита.
+    if (st.size > maxBytes && !isSplittableDocPath(rel)) throw docLimitError(maxBytes);
+    return { path: rel, source: readFileSync(abs, 'utf8') };
   }
   throw new Error('Укажите content или path');
 }

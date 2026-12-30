@@ -661,11 +661,15 @@ frontmatter-поле `designConstraints` подавляют правило (allo
   в JSON и stderr: они печатаются в `text`/`html`, выносятся в SARIF `runs[].properties.notices` и
   в CSV info-строками; при `locale: "en"` переводятся (`P2-92`).
 - Файлы `.md`/`.adoc` больше капа (`MAX_DOC_BYTES=512000` или `thresholds.maxDocBytes`,
-  P2-116) не пропускаются целиком: CLI разрезает их по заголовкам на части до капа
-  (frontmatter сохраняется в каждой, путь parts получает суффикс `#chunk-N`). Прочие форматы
-  сверх капа по-прежнему пропускаются с предупреждением; в lint-отчёте они перечислены в поле
+  P2-116/P1-69) не пропускаются целиком и разрезаются одинаково во всех каналах
+  (CLI, MCP, LSP, `WorkspaceContext`): по заголовкам на части до капа, frontmatter
+  сохраняется в каждой, путь части получает суффикс `#chunk-N`; `sa_lint_structural` в
+  MCP и `didOpen` в LSP проверяют тот же набор частей, что и `sa-kit lint` (паритет
+  ruleId подтверждён `scripts/parity-physical-test.mjs`). Прочие форматы сверх капа
+  по-прежнему пропускаются с предупреждением; в lint-отчёте они перечислены в поле
   `skippedLarge` и в `notices` (CLI/MCP/LSP), а для неоткрытых в редакторе файлов LSP публикует
-  диагностику `SA-KIT-LARGE` (`P2-92`). Команда `rules --provenance`/`--domain-metrics` считает
+  диагностику `SA-KIT-LARGE` (`P2-92`); открытый `.md`/`.adoc` сверх капа тоже получает
+  `SA-KIT-LARGE` с пометкой «проверен по частям». Команда `rules --provenance`/`--domain-metrics` считает
   битые строки JSONL в поле `skippedLines` и предупреждает в stderr (`P2-93`).
 - `ids.prefixes` (P2-94) — карта кастомных префиксов ID → тип документа, например
   `{"REQ":"prd","STORY":"user-story"}`. Префикс: 2–6 заглавных латинских букв, не должен

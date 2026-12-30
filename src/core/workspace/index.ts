@@ -4,7 +4,7 @@ import { posix, relative, resolve } from 'node:path';
 import fg from 'fast-glob';
 import { findConfigFile, loadConfig, type SaKitConfig } from '../config/index.js';
 import { buildWorkspaceIndex, type WorkspaceIndex } from '../ids/index.js';
-import { docsOfInputs } from '../parser/index.js';
+import { docsOfInputs, isSplittableDocPath, splitLargeDocument } from '../parser/index.js';
 import type { Report } from '../types/index.js';
 import type { InputFile } from '../validator/index.js';
 import { computeQualityMetrics, runStructural, scoreBreakdownOf } from '../validator/index.js';
@@ -162,6 +162,7 @@ export class WorkspaceContext {
   /** Все входы корпуса по config.include; replacements подменяют/добавляют целевые документы. */
   listInputs(replacements: WorkspaceDocInput[] = []): InputFile[] {
     const config = this.getConfig();
+    const maxBytes = config.thresholds.maxDocBytes ?? MAX_DOC_BYTES;
     const paths = fg.sync(config.include, {
       cwd: this.rootDir,
       ignore: config.exclude,
@@ -171,34 +172,62 @@ export class WorkspaceContext {
     const norm = normalizeWorkspacePath;
     const byRel = new Map<string, InputFile>();
     const skipped: { path: string; size: number }[] = [];
+    const readCached = (abs: string, st: { mtimeMs: number; size: number }): string => {
+      const cachedText = this.textCache.get(abs);
+      if (cachedText && cachedText.mtimeMs === st.mtimeMs && cachedText.size === st.size) {
+        return cachedText.source;
+      }
+      const fresh = readFileSync(abs, 'utf8');
+      this.textCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, source: fresh });
+      if (this.textCache.size > 1024) this.textCache.clear();
+      return fresh;
+    };
+    const deleteBase = (base: string): void => {
+      for (const key of [...byRel.keys()]) {
+        if ((key.split('#')[0] ?? key) === base) byRel.delete(key);
+      }
+    };
     for (const abs of paths) {
       try {
         const st = statSync(abs);
         if (!st.isFile()) continue;
         const rel = norm(relative(this.rootDir, abs));
-        if (st.size > (this.getConfig().thresholds.maxDocBytes ?? MAX_DOC_BYTES)) {
-          // P2-18.5: кап размера един для CLI/MCP/LSP/расширения и озвучивается.
+        if (st.size > maxBytes) {
+          // P1-69: .md/.adoc режутся на #chunk-N одинаково в CLI/MCP/LSP;
+          // прочие форматы пропускаются и озвучиваются через skippedLarge.
+          if (isSplittableDocPath(rel)) {
+            for (const chunk of splitLargeDocument(rel, readCached(abs, st), maxBytes)) {
+              byRel.set(chunk.path, chunk);
+            }
+            continue;
+          }
           skipped.push({ path: rel, size: st.size });
           continue;
         }
-        const cachedText = this.textCache.get(abs);
-        const source =
-          cachedText && cachedText.mtimeMs === st.mtimeMs && cachedText.size === st.size
-            ? cachedText.source
-            : (() => {
-                const fresh = readFileSync(abs, 'utf8');
-                this.textCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, source: fresh });
-                if (this.textCache.size > 1024) this.textCache.clear();
-                return fresh;
-              })();
-        byRel.set(rel, { path: rel, source });
+        byRel.set(rel, { path: rel, source: readCached(abs, st) });
       } catch {
         // недоступный файл пропускаем
       }
     }
     this.lastSkippedLarge = skipped;
     for (const doc of replacements) {
-      const key = norm(doc.path);
+      const rawKey = norm(doc.path);
+      const key = rawKey.split('#')[0] ?? rawKey;
+      // P1-69: замена (открытый буфер/MCP-цель) проходит те же правила капа и нарезки.
+      if (Buffer.byteLength(doc.source, 'utf8') > maxBytes) {
+        deleteBase(key);
+        if (isSplittableDocPath(key)) {
+          for (const chunk of splitLargeDocument(key, doc.source, maxBytes)) {
+            byRel.set(chunk.path, chunk);
+          }
+        }
+        continue;
+      }
+      if (rawKey.includes('#')) {
+        byRel.set(rawKey, { path: rawKey, source: doc.source });
+        continue;
+      }
+      deleteBase(key);
       byRel.set(key, { path: key, source: doc.source });
     }
     return [...byRel.values()];
@@ -235,8 +264,13 @@ export class WorkspaceContext {
           const base = f.path.split('#')[0] ?? f.path;
           return base === doc.path || base === targetKey;
         });
+    // P1-69: цель может состоять из #chunk-N частей — метрики собираем по всем частям.
     const targetDocs = inputs
-      .filter((i) => files.some((f) => (f.path.split('#')[0] ?? f.path) === i.path))
+      .filter((i) => {
+        if (doc.path.includes('#')) return i.path === doc.path || i.path === targetKey;
+        const base = i.path.split('#')[0] ?? i.path;
+        return base === doc.path || base === targetKey;
+      })
       .flatMap((i) => docsOfInputs([i], config));
     const errors = files.reduce(
       (s, f) => s + f.diagnostics.filter((d) => d.severity === 'error').length,

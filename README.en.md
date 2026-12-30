@@ -117,7 +117,7 @@ is the project's `sa-kit.config.json`; preset/collection mode can be passed via
 For VS Code there are two independent modes: the bundled `vscode-extension/` extension
 (runs in-process when `sa-kit.config.json` is present) and connecting `sa-kit-lsp` through
 an LSP client. Both channels collect inputs via `config.include` through the shared
-`WorkspaceContext` (files >512 KB are skipped with a warning in Output/log); the extension
+`WorkspaceContext` (.md/.adoc >512 KB are split into `#chunk-N` parts; other files >512 KB are skipped with a warning in Output/log); the extension
 provides a subset of LSP features: diagnostics/quick-fix (including semantic `suggestion`),
 definition, hover, references, rename, coverage CodeLens, the Diagnostics Explorer and
 requirement extraction; `documentSymbol`/`foldingRange`/`completion`/`workspaceSymbol`

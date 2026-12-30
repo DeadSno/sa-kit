@@ -83,11 +83,12 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     expect(structured(result).exitCode).toBe(1);
   });
 
-  it('P2-100: лимит content-режима считается в байтах UTF-8, а не в символах', async () => {
+  it('P2-100/P1-69: лимит content-режима в байтах UTF-8; .md сверх лимита режется, .txt — ошибка', async () => {
     // 400 000 кириллических символов = 800 000 байт > 512 000: раньше проходил по .length.
+    // P1-69: .txt не режется — лимит остаётся ошибкой (для .md теперь нарезка на #chunk-N).
     const oversized = await client.callTool({
       name: 'sa_lint_structural',
-      arguments: { content: 'Ж'.repeat(400_000), path: 'probe.md' },
+      arguments: { content: 'Ж'.repeat(400_000), path: 'probe.txt' },
     });
     expect(oversized.isError).toBe(true);
     const errText = (oversized.content?.[0] as { text?: string } | undefined)?.text ?? '';
@@ -98,6 +99,18 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
       arguments: { content: 'Ж'.repeat(256_000), path: 'ok.md' },
     });
     expect(atLimit.isError).toBeFalsy();
+    // P1-69: .md сверх лимита в content-режиме режется на части, а не отклоняется.
+    const splitMd = await client.callTool({
+      name: 'sa_lint_structural',
+      arguments: {
+        content: `${'# T\n\n'}\n${'x'.repeat(520_000)}`,
+        path: 'big-content.md',
+      },
+    });
+    expect(splitMd.isError).toBeFalsy();
+    const splitPayload = structured(splitMd) as { files: { path: string }[] };
+    expect(splitPayload.files.length).toBeGreaterThan(0);
+    expect(splitPayload.files.every((f) => f.path.startsWith('big-content.md#chunk-'))).toBe(true);
   });
 
   it('host-flow: start → submit валидирует цитаты, replacement становится suggestion', async () => {
@@ -604,24 +617,26 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     }
   });
 
-  it('P2-44: sa_trace_requirements берёт входы через WorkspaceContext и кап 512 КБ', async () => {
+  it('P2-44/P1-69: sa_trace_requirements берёт входы через WorkspaceContext; .md >512 КБ режется, .txt пропускается', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-trace-cap-'));
     try {
       const doc = (id: string): string =>
         `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
       writeFileSync(
         join(root, 'sa-kit.config.json'),
-        JSON.stringify({ include: ['*.md'] }),
+        JSON.stringify({ include: ['*.md', '*.txt'] }),
         'utf8',
       );
       writeFileSync(join(root, 'small.md'), doc('US-001'), 'utf8');
       writeFileSync(join(root, 'big.md'), `${doc('US-002')}\n${'x'.repeat(520_000)}`, 'utf8');
+      writeFileSync(join(root, 'big.txt'), 'x'.repeat(520_000), 'utf8');
       const result = (await callTool('sa_trace_requirements', {}, root)) as {
         requirements: { id: string }[];
         skippedLarge?: { path: string }[];
       };
-      expect(result.requirements.map((r) => r.id)).toEqual(['US-001']);
-      expect(result.skippedLarge?.map((s) => s.path)).toEqual(['big.md']);
+      // P1-69: .md > капа нарезается и его требование US-002 находится; .txt пропущен.
+      expect(result.requirements.map((r) => r.id)).toEqual(['US-001', 'US-002']);
+      expect(result.skippedLarge?.map((s) => s.path)).toEqual(['big.txt']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

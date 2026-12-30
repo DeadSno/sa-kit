@@ -254,24 +254,26 @@ describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера
   const doc = (id: string): string =>
     `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
 
-  it('LSP/контекст берут config.include, большой файл пропускается и озвучивается, открытый файл вне include видит дубликат', async () => {
+  it('P1-69: .md >512 КБ режется на #chunk-N в WorkspaceContext/MCP, прочие форматы пропускаются; include и дубликат вне include', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-ctx-'));
     try {
       mkdirSync(join(root, 'spec'), { recursive: true });
       mkdirSync(join(root, 'docs'), { recursive: true });
       writeFileSync(
         join(root, 'sa-kit.config.json'),
-        JSON.stringify({ include: ['spec/**/*.md'] }),
+        JSON.stringify({ include: ['spec/**/*.md', 'spec/**/*.txt'] }),
         'utf8',
       );
       writeFileSync(join(root, 'spec', 'a.md'), doc('US-001'), 'utf8');
       writeFileSync(join(root, 'spec', 'b.md'), doc('US-002'), 'utf8');
-      // Большой файл с тем же ID, что b.md — пропускается с озвучиванием
+      // P1-69: .md сверх капа режется на части, frontmatter/id сохраняются в каждой.
       writeFileSync(
         join(root, 'spec', 'big.md'),
-        `${doc('US-002')}\n${'x'.repeat(520_000)}`,
+        `${doc('US-003')}\n${'x'.repeat(520_000)}`,
         'utf8',
       );
+      // Не-.md формат сверх капа по-прежнему пропускается и озвучивается.
+      writeFileSync(join(root, 'spec', 'big.txt'), `${'x'.repeat(520_000)}`, 'utf8');
       // Файл вне include с дублирующимся ID
       writeFileSync(join(root, 'docs', 'dup.md'), doc('US-001'), 'utf8');
 
@@ -279,25 +281,39 @@ describe('F-01.2/P2-18.5: единый WorkspaceContext и кап размера
       const inputs = ctx
         .listInputs()
         .map((i) => ({ uri: `file:///${i.path}`, path: i.path, source: i.source }));
-      expect(inputs.map((i) => i.path).sort()).toEqual(['spec/a.md', 'spec/b.md']);
-      expect(ctx.lastSkippedLarge.map((f) => f.path)).toEqual(['spec/big.md']);
+      const basePaths = inputs.map((i) => i.path.split('#')[0]).sort();
+      expect(new Set(basePaths)).toEqual(new Set(['spec/a.md', 'spec/b.md', 'spec/big.md']));
+      const bigChunks = inputs.filter((i) => i.path.startsWith('spec/big.md#chunk-'));
+      expect(bigChunks.length).toBeGreaterThan(1);
+      expect(ctx.lastSkippedLarge.map((f) => f.path)).toEqual(['spec/big.txt']);
       const byPath = computeDiagnosticsByPath(inputs, ctx.getConfig());
       expect((byPath.get('spec/b.md') ?? []).map((d) => d.ruleId)).not.toContain('SA-STR-003');
 
-      // MCP по path-режиму: тот же набор входов (include + кап) — тоже без ложного дубликата с big.md
+      // MCP по path-режиму: тот же набор входов (include + нарезка/пропуск).
       const mcpReport = (await callTool('sa_lint_structural', { path: 'spec/b.md' }, root)) as {
         files: { path: string; diagnostics: { ruleId: string }[] }[];
         skippedLarge?: { path: string }[];
       };
       expect(mcpReport.files.map((f) => f.path).sort()).toEqual(['spec/b.md']);
       // P2-92: пропуск по размеру виден MCP-потребителю в lint-отчёте, а не только в trace.
-      expect(mcpReport.skippedLarge?.map((f) => f.path)).toEqual(['spec/big.md']);
+      expect(mcpReport.skippedLarge?.map((f) => f.path)).toEqual(['spec/big.txt']);
       expect(mcpReport.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
         'SA-STR-003',
       );
+      // P1-69: MCP-цель >512 КБ (.md) проверяется частями #chunk-N, а не отклоняется лимитом.
+      const bigReport = (await callTool('sa_lint_structural', { path: 'spec/big.md' }, root)) as {
+        files: { path: string }[];
+      };
+      expect(bigReport.files.length).toBeGreaterThan(1);
+      expect(bigReport.files.every((f) => f.path.startsWith('spec/big.md#chunk-'))).toBe(true);
       // P1-37 (ядро): replacement с `./` не дублирует уже отсканированный файл.
       const replaced = ctx.listInputs([{ path: './spec/a.md', source: doc('US-001') }]);
-      expect(replaced.map((i) => i.path).sort()).toEqual(['spec/a.md', 'spec/b.md']);
+      expect(
+        replaced
+          .map((i) => i.path)
+          .filter((p) => !p.includes('#'))
+          .sort(),
+      ).toEqual(['spec/a.md', 'spec/b.md']);
       // Открытый документ вне include (как открытый в LSP/редакторе) линтуется против корпуса
       // и видит дубликат с US-001 из include.
       const outsideReport = (await callTool(

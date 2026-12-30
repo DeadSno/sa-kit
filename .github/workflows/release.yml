@@ -64,6 +64,7 @@ jobs:
           node scripts/rootdir-physical-test.mjs
           node scripts/browser-physical-test.mjs
           node scripts/holdout-physical-test.mjs
+          node scripts/parity-physical-test.mjs
           node scripts/sync-conflict-physical-test.mjs
       - name: Pack smoke
         run: |

@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (173): закрытие P1-69 (единый кап 512 КБ во всех каналах)
+
+- **P1-69.1**: в ядро вынесены `isSplittableDocPath` и `splitDocForLimit` (`src/core/parser/index.ts`); `WorkspaceContext.listInputs` (включая replacements), `resolveDoc` (MCP path/content), LSP `allInputs`/`validateAll` и CLI `readInputs` применяют один лимит (`thresholds.maxDocBytes`/512000): `.md`/`.adoc` режутся на `#chunk-N` во всех каналах, прочие форматы пропускаются с `skippedLarge`/`SA-KIT-LARGE`. Исправлен сбор `targetDocs` в `lintDocument` для целей из частей; LSP-переходы по частям ведут на исходный файл; неверный комментарий о «едином капе» заменён, README/ARCHITECTURE/INTEGRATION обновлены.
+- **P1-69.2**: новый физический скрипт `scripts/parity-physical-test.mjs` (добавлен в `ci.yml` и `release.yml`): документ >512 КБ через настоящие CLI, MCP stdio и LSP stdio даёт одинаковый набор ruleId (`SA-STR-005/006/007/009/014`) и пути `big.md#chunk-*`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (611), `npm run build`, все 10 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%; обновлены тесты P2-100/P2-44/lsp под новое поведение.
+
 ### Проход 2026-12-30 (172): закрытие P2-132 (браузерная сборка в CI)
 
 - **P2-132.1**: `npm run build` теперь всегда синхронизирует `docs/site/assets/sa-kit-browser.global.js` (`tsup && node scripts/sync-browser-bundle.mjs`), `build:playground` — алиас; `browser-physical-test.mjs` добавлен в `ci.yml` и `release.yml` (все 9 физических скриптов в CI).
