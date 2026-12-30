@@ -120,4 +120,42 @@ describe('docs drift check (P2-51)', () => {
     expect(read('README.md')).toContain('docs/STABILITY.md');
     expect(read('README.en.md')).toContain('docs/STABILITY.md');
   });
+
+  // Актуализация роадмапа: только открытые подзадачи, единый формат, без закрытых блоков.
+  it('ROADMAP.md содержит только нереализованные задачи в едином формате', () => {
+    const roadmap = read('ROADMAP.md');
+    expect(roadmap).not.toMatch(/qwen/i);
+    expect(roadmap).not.toMatch(/^[-*] (?:Подзадача )?Закрыто\b/m);
+    expect(roadmap).not.toContain('- Подзадача ');
+    expect(roadmap).not.toMatch(/603\/603|HEAD `4bf577c`|9 `scripts\/\*-physical-test/);
+
+    const lines = [...roadmap.split(/\r?\n/), '#'];
+    let detail = '';
+    let detailHasTask = false;
+    const emptyDetails: string[] = [];
+    let task = '';
+    let taskHasSub = false;
+    const emptyTasks: string[] = [];
+    for (const line of lines) {
+      if (/^## /.test(line)) {
+        if (detail && !detailHasTask) emptyDetails.push(detail);
+        detail = line.startsWith('## Деталь:') ? line : '';
+        detailHasTask = false;
+      } else if (/^### Задача /.test(line)) {
+        if (task && !taskHasSub) emptyTasks.push(task);
+        task = line;
+        taskHasSub = false;
+      } else if (/^- \*\*(?:P2|F)-\d/.test(line)) {
+        detailHasTask = true;
+        taskHasSub = true;
+      }
+    }
+    expect(emptyDetails, 'пустые детали').toEqual([]);
+    expect(emptyTasks, 'задачи без подзадач').toEqual([]);
+    const ids = [...roadmap.matchAll(/^- \*\*((?:P2|F)-\d{1,3}(?:\.\d+)?)\*\*:/gm)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBeGreaterThan(40);
+  });
 });
