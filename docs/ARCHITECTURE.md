@@ -1,4 +1,8 @@
-# SA-Kit — Архитектура v4 (релиз 0.0.5)
+# SA-Kit — Архитектура v4
+
+> [← README](../README.md) · [Индекс документации](README.md)
+
+Актуально для ветки `dev` (готовится релиз `0.0.6`); стабильный релиз — `0.0.5`.
 
 ## Суть
 
@@ -50,7 +54,7 @@ ID правил не переиспользуются. `summary.scoreBreakdown.b
 `parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы, сплит коллекций по `### FR-01`,
 AsciiDoc-заголовки) · `ids` (паттерны только со встроенными префиксами US|UC|FR|NFR|TC, индекс с
 heading-ID, ссылки) · `rules` (правила SA-STR-001…056: встроенные + декларативные кастомные
-`SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr/es/pt/uk/pl в `src/core/rules/dictionaries.ts` (F-42.3)) ·
+`SA-CUS-NNN` из конфига/паков; словари RU/EN/DE/FR/ES/PT/UK/PL в `src/core/rules/dictionaries.ts` (F-42.3; активный набор задаётся `dictionaries.languages`, дефолт — `ru`/`en`)) ·
 `validator` (structural runner, `runStructural`, метрики качества, `rebuildReport`/`mergeDiagnostics`) ·
 `semantic` (порт `SemanticProvider`: openai-compatible/anthropic fetch-адаптеры, agent-cli
 сабпроцесс, кэш, egress-контур `assertEgressAllowed`/`fetchJsonGuarded`, промпты
@@ -58,13 +62,13 @@ heading-ID, ссылки) · `rules` (правила SA-STR-001…056: встр�
 запись, semantic replacements) · `baseline` · `incremental` · `cache` (FileCache TTL/LRU) ·
 `tracer` (код + JUnit XML: CDATA, message, сущности, лимит; типизированные узлы/рёбра графа,
 impact/gaps/матрица AC×TC, baseline-diff, экспорт CSV/HTML/XLSX/ReqIF) · `navigation` (индекс, definition,
-references, hover, rename, document links) · `reporter` (text/json/sarif/html/badge/csv, локаль
+references, hover, rename, document links) · `reporter` (text/json/sarif/html/badge/csv + CI-форматы gitlab-codequality/codeclimate/sonar, локаль
 ru|en) · `config` (Zod strict-схема, extends с перебазированием путей, паки, env-оверрайды;
 реестры ролей `ROLE_PROFILES`, lifecycle-гейтов `LIFECYCLE_GATES` и доменных профилей
 `DOMAIN_PROFILES` bank/insurance/telecom/aspice/iec62304/gost/ecommerce) ·
 `workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с нарезкой `.md`/`.adoc` на `#chunk-N` и озвучиванием пропусков, кэш конфига по
 зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira) ·
-`importer` (openapi/doorstop/strictdoc/sphinx-needs/reqif + docx/xlsx/pdf в `office.ts`/`pdf.ts`) ·
+`importer` (openapi/doorstop/strictdoc/sphinx-needs/reqif/docx/xlsx/pdf/html/rst/org/typ/rtf/odt/obsidian; офисные форматы — в `office.ts`/`pdf.ts`) ·
 `openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json, AC-узлы, diff baseline) ·
 `draft` (черновики AC/TC, PII-редакция, валидация по источнику) · `gate` (декларативные политики) ·
 `dashboard` (тренды по истории, блокеры, владельцы реестров) · `nfr` (структурированная схема и
@@ -76,10 +80,10 @@ ru|en) · `config` (Zod strict-схема, extends с перебазирован
 
 Фабрика `createServer(deps)` без side effects при импорте; отдельный bin `sa-kit-mcp` (stdio по
 умолчанию, `--http` — Streamable HTTP с токеном и Host-allowlist; корень воркспейса можно задать
-`SA_KIT_ROOT_DIR`). Инструменты (17):
+`SA_KIT_ROOT_DIR`). Инструменты (18):
 `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`,
 `sa_semantic_submit_batch`, `sa_draft_start`, `sa_draft_submit`, `sa_list_rules`,
-`sa_trace_requirements`, `sa_trace_impact`, `sa_trace_gaps`, `sa_trace_matrix` (читающие;
+`sa_trace_requirements`, `sa_trace_impact`, `sa_trace_gaps`, `sa_trace_matrix`, `sa_graph_query` (читающие;
 `sa_draft_start` возвращает промпт и детерминированный черновик, файлы не пишет);
 `sa_plan_fixes` (читает, возвращает план), `sa_apply_fix` (пишет файл — атомарно, с проверкой
 `docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ:

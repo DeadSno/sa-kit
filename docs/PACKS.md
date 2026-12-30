@@ -1,5 +1,7 @@
 # Каталог rule-паков (F-18.1)
 
+> [← README](../README.md) · [Индекс документации](README.md) · [Контракт стабильности](STABILITY.md)
+
 Rule-пак — JSON-файл `{ name?, version?, coreVersion?, rules: [...] }` по схеме `PackFileSchema`
 (`src/core/config/index.ts`). Подключение — через `packs: ["..."]` в
 `sa-kit.config.json` (пути относительно конфига) или общие настройки через `extends`.

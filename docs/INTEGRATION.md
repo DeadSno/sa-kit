@@ -1,5 +1,7 @@
 # Подключение SA-Kit к AI-клиентам
 
+> [← README](../README.md) · [Индекс документации](README.md) · [Каталог правил](RULES.md) · [Конфиг и паки](PACKS.md)
+
 Общее: MCP-сервер запускается как bin `sa-kit-mcp` внутри пакета `sa-kit` (stdio).
 После публикации в npm — `npx -y --package sa-kit sa-kit-mcp` (отдельного пакета
 `sa-kit-mcp` в npm нет); из исходников и из каталога самого репозитория `sa-kit` —

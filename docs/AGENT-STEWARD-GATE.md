@@ -1,5 +1,7 @@
 # Objective gate для agent-steward (F-17, контракт F-60.1)
 
+> [← README](../README.md) · [Индекс документации](README.md) · [INTEGRATION](INTEGRATION.md)
+
 SA-Kit выступает **объективным гейтом качества требований** для coding-агентов:
 агент не закрывает story, пока `sa-kit lint` не зелёный для файлов этой истории,
 а steward-гейт принимает `scan`-результаты SA-Kit как критерий допуска к закрытию.

@@ -1,5 +1,7 @@
 # Контракт стабильности SA-Kit
 
+> [← README](../README.md) · [Индекс документации](README.md)
+
 Документ фиксирует обязательства по обратной совместимости между версиями ядра
 (`CORE_VERSION`, сейчас `0.0.5` — `src/core/types/index.ts:3`, совпадает с `package.json`)
 и публичными контрактами: правила, отчёты, конфиг, паки, exit-коды CLI, MCP и LSP.
@@ -36,7 +38,8 @@
   и файлах отчётов поле обязательно. Новые поля добавляются аддитивно; изменение
   существующих полей или удаление обязательных полей требует бампа `schemaVersion`
   и явной миграции.
-- Форматы CLI `--format text|json|sarif|html|badge|csv`; в `json`/`sarif` сообщения
+- Форматы CLI `--format text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar`
+  (последние три — аддитивные issue-форматы для CI); в `json`/`sarif` сообщения
   диагностик локализуются по `locale`, структура полей от локали не зависит.
 - В SARIF (`src/core/reporter/index.ts`, `formatSarif`) `tool.driver.rules` содержит
   встроенные правила с `helpUri` на якорь `docs/RULES.md`; кастомные `SA-CUS-*`

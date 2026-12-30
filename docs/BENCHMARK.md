@@ -1,5 +1,7 @@
 # Бенчмарк SA-Kit на живых корпусах
 
+> [← README](../README.md) · [Индекс документации](README.md) · [ARCHITECTURE](ARCHITECTURE.md)
+
 Дата: 2026-12-29. Версия: 0.0.5 (код ветки `dev`), `DeadSno/sa-portfolio` на HEAD `9777663`.
 
 ## Методика
