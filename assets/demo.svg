@@ -8,23 +8,20 @@
     text.warn{fill:#d29922}
     text.plus{fill:#3fb950}
     text.minus{fill:#f85149}
-  </style>
+    </style>
   <rect class="bg" x="0.5" y="0.5" width="719" height="299" rx="10"/>
   <circle cx="20" cy="18" r="5" fill="#f85149"/><circle cx="38" cy="18" r="5" fill="#d29922"/><circle cx="56" cy="18" r="5" fill="#3fb950"/>
   <text x="72" y="22" class="title">sa-kit · bash</text>
   <line x1="1" y1="34" x2="719" y2="34" stroke="#30363d"/>
-
   <text x="16" y="52" class="cmd">$ npx sa-kit lint spec/us-042.md</text>
   <text x="16" y="71" class="dim">spec/us-042.md [US-042] — score 94</text>
   <text x="16" y="90" class="warn">  15:1   warn  SA-STR-021  AC без измеримого критерия</text>
   <text x="16" y="109" class="warn">  15:23  warn  SA-STR-006  Слово-туман «быстро»</text>
   <text x="16" y="128" class="dim">Метрики: completeness=100 clarity=98 testability=50</text>
   <text x="16" y="147" class="dim">Итого: errors=0 warnings=2 infos=0 score=94 exit=0</text>
-
   <text x="16" y="174" class="cmd">$ npx sa-kit lint spec/us-042.md --fix-ai --semantic agent</text>
   <text x="16" y="193" class="minus">- AC1: Поиск работает быстро.</text>
   <text x="16" y="212" class="plus">+ AC1: P95 ответа ≤ 200 мс при 50 запросах/с.</text>
-
   <text x="16" y="239" class="cmd">$ npx sa-kit trace .</text>
   <text x="16" y="258" class="plus">US-042 → TC-042-1, TC-042-2 · покрытие 100% (2/2)</text>
   <text x="16" y="277" class="dim">Матрица AC×TC: все критерии покрыты</text>

@@ -123,7 +123,9 @@ Privacy by default: `privacy: "local-only"` in the config forbids network calls 
 override with `SA_KIT_PRIVACY=standard`. External-provider keys are supplied only through
 `SA_KIT_LLM_API_KEY` (or a custom `apiKeyEnv`), never stored in the config. Report language:
 `locale: "ru"` by default; `locale: "en"` translates built-in messages across `text` / `csv` /
-`html` / `json` / `sarif` formats.
+`html` / `json` / `sarif` formats. Vague-word dictionaries ship for 8 languages
+(RU/EN/DE/FR/ES/PT/UK/PL), but the active set is `dictionaries.languages` (default `ru` and
+`en`; add `de`, `fr`, … as needed); the story triad and some heuristics cover RU/EN/DE/FR.
 
 ## Features
 
