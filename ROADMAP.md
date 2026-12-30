@@ -73,11 +73,6 @@
 Уточнение: утверждение ревью «ADR-7 блокирует browser-core» опровергнуто — F-57.1/F-57.2 закрыты (браузерный бандл + playground, ADR-7 пересмотрен). Осталось: `engines.node >=22.12.0` (`package.json:67`, ADR-1) из-за MCP SDK и отсутствие standalone/Docker для аналитика без Node.
 - Подзадача P2-131.1: измеримый spike: (a) tsup-бандл CLI с runtime-зависимостями внутрь + engines ≥20 для CLI-бинаря, MCP-bin проверяет Node при старте; (b) Node SEA / bun compile; (c) таблица «цена/риск/что ломает» → ADR-9 (draft) в `docs/ARCHITECTURE.md`; прототип бандла физически запускается на Node 20.
 
-### Задача P2-132: browser-physical-test не в CI и рассинхрон ассета playground
-Подтверждено физически: после `npm run build` (без `build:playground`) `dist/browser/sa-kit-browser.global.js` отличается от `docs/site/assets/sa-kit-browser.global.js` (911538 vs 911456 байт), и `node scripts/browser-physical-test.mjs` падает на проверке «ассет playground синхронизирован». При этом скрипт не вызывается ни в `ci.yml`, ни в `release.yml` (там только 8 физических скриптов), т.е. рассинхрон в CI не ловится, а пользователь получает устаревший playground.
-- Подзадача P2-132.1: добавить `browser-physical-test.mjs` в CI и release; сделать синхронизацию ассета частью `npm run build` (или явной проверкой в сборке), чтобы `build` и `build:playground` не расходились.
-- Подзадача P2-132.2: убрать предупреждение esbuild `empty-import-meta` для IIFE (`src/core/rules/pos-adapter.ts:54` — `createRequire(import.meta.url)` в браузере падает в catch и сообщает «wink-nlp не установлен» вместо «в браузере недоступен»); в браузерном шве передавать явный `requireFn`.
-
 ---
 
 # Новые функции (открытые)

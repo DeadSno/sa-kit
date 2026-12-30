@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (172): закрытие P2-132 (браузерная сборка в CI)
+
+- **P2-132.1**: `npm run build` теперь всегда синхронизирует `docs/site/assets/sa-kit-browser.global.js` (`tsup && node scripts/sync-browser-bundle.mjs`), `build:playground` — алиас; `browser-physical-test.mjs` добавлен в `ci.yml` и `release.yml` (все 9 физических скриптов в CI).
+- **P2-132.2**: убрано предупреждение esbuild `empty-import-meta` в IIFE — `defaultRequire` в `src/core/rules/pos-adapter.ts` больше не использует `import.meta.url` (резолвит от `process.cwd()` в Node, честно сообщает о недоступности вне Node); сборка проходит без warning.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (611), `npm run build` (без warning, ассет синхронизирован), `browser-physical-test.mjs` и `action-physical-test.mjs` PASS.
+
 ### Проход 2026-12-30 (171): закрытие P1-68 (strict trace)
 
 - **P1-68**: добавлен opt-in режим `trace --strict-trace` / `"trace": { "strict": true }` (действует во всех каналах: CLI/`--with-trace`, MCP, LSP, review/interview). Покрытием признаются только структурированные связи (`@covers`/`@verifies`, `covers US-042.AC1`, `@pytest.mark.covers(...)`, `verifies:`/`covers:` во frontmatter TC, JUnit); комментарии и строки в тестовых файлах уходят в `mentions`. Дефолт не изменён (миграционный флаг). Перегенерирована JSON-схема, добавлены EN-фразы, раздел в `docs/INTEGRATION.md` и воспроизводимый замер в `docs/BENCHMARK.md`: на собственном корпусе legacy 10/11 (91%) vs strict 4/11 (36%).

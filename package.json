@@ -31,8 +31,8 @@
     "spec/packs"
   ],
   "scripts": {
-    "build": "tsup",
-    "build:playground": "npm run build && node scripts/sync-browser-bundle.mjs",
+    "build": "tsup && node scripts/sync-browser-bundle.mjs",
+    "build:playground": "npm run build",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

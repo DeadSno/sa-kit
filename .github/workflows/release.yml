@@ -62,6 +62,7 @@ jobs:
           node scripts/action-physical-test.mjs
           node scripts/mcp-http-physical-test.mjs
           node scripts/rootdir-physical-test.mjs
+          node scripts/browser-physical-test.mjs
           node scripts/holdout-physical-test.mjs
           node scripts/sync-conflict-physical-test.mjs
       - name: Pack smoke

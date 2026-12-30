@@ -49,9 +49,20 @@ type WinkFactory = () => {
   processDocument?: (text: string) => { tokens: Iterable<{ text?: () => string; pos?: string }> };
 };
 
+/**
+ * P2-132.2: без `import.meta.url` — браузерный IIFE не получает предупреждение
+ * esbuild empty-import-meta; в Node модуль ищется от cwd воркспейса.
+ */
+function defaultRequire(id: string): unknown {
+  const cwd =
+    typeof process !== 'undefined' ? (process as { cwd?: () => string }).cwd?.() : undefined;
+  if (!cwd) throw new Error('внешние POS-адаптеры недоступны вне Node');
+  return createRequire(`${cwd}/`)(id);
+}
+
 export function loadPosAdapter(
   name: PosAdapterName,
-  requireFn: (id: string) => unknown = (id) => createRequire(import.meta.url)(id),
+  requireFn: (id: string) => unknown = defaultRequire,
 ): LoadedPosAdapter {
   if (name === 'builtin') {
     return {
@@ -86,7 +97,7 @@ export function loadPosAdapter(
       name,
       available: false,
       adapter: FALLBACK_ADAPTER,
-      note: 'wink-nlp не установлен — fallback на builtin-эвристики',
+      note: 'внешний POS-адаптер недоступен — fallback на builtin-эвристики',
     };
   }
 }
