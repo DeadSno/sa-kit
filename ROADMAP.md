@@ -10,17 +10,11 @@
 
 ---
 
-# Подтверждённые дефекты (аудит Qwen ветки dev перепроверен по коду и физическим прогонам на собранном `dist`, 2026-12-29, HEAD `4bf577c`; повторная перепроверка внешнего ревью 2026-12-30, HEAD `9d10a3d` + незакоммиченные правки P1-64…P1-67; ранее — аудит 2026-12-29, HEAD `a0d0099`/`77a274a`, и перепроверка 2026-12-28, HEAD `77d9882`). База перепроверки 2026-12-30: `npm run typecheck` PASS, `npm test` 603/603, `npm run build` PASS (с предупреждением esbuild про `import.meta` в IIFE), `npm run coverage` lines 92.85 / branches 75.45 / functions 92.77 / statements 89.74, `corpus-eval` (dev, stemmed=true) 100%/100%; из 9 `scripts/*-physical-test.mjs` PASS 7, FAIL `cli-physical-test.mjs` (P0-22) и `browser-physical-test.mjs` (P2-132), `npm run lint` — 2 ошибки (P0-22); внешние ReqEval/INCOSE/PROMISE-корпуса в репозитории отсутствуют, их цифры — по `docs/BENCHMARK.md` (2026-12-27), не перемерены.
+# Подтверждённые дефекты (аудит Qwen ветки dev перепроверен по коду и физическим прогонам на собранном `dist`, 2026-12-29, HEAD `4bf577c`; повторная перепроверка внешнего ревью 2026-12-30, HEAD `9d10a3d` + незакоммиченные правки P1-64…P1-67; ранее — аудит 2026-12-29, HEAD `a0d0099`/`77a274a`, и перепроверка 2026-12-28, HEAD `77d9882`). База перепроверки 2026-12-30 (проход 168): `npm run typecheck` PASS, `npm run lint` 0 ошибок, `npm test` 603/603, `npm run build` PASS (с предупреждением esbuild про `import.meta` в IIFE), `npm run coverage` lines 92.85 / branches 75.45 / functions 92.77 / statements 89.74, `corpus-eval` (dev, stemmed=true) 100%/100%, все 9 `scripts/*-physical-test.mjs` PASS; внешние ReqEval/INCOSE/PROMISE-корпуса в репозитории отсутствуют, их цифры — по `docs/BENCHMARK.md` (2026-12-27), не перемерены.
 
 ## Деталь: Кастомные правила и паки
 
 ## Деталь: Импорт PDF
-
-### Задача P1-67: RTF-импорт искажает кириллицу `\uN`
-Подтверждено физическим прогоном `import req.rtf` на RTF с `\u1055?\u1080?…`: сгенерировано «П?и?с?ф?е?м?а?» вместо «Система». `rtfToText` (`src/core/importer/markup.ts:251-255`) добавляет Unicode-символ, но не пропускает обязательный по спецификации RTF запасной ANSI-символ (`?` или `\'xx`) после `\uN`.
-- Подзадача P1-67.1: пропускать один fallback-символ (включая `\'xx`) после `\uN`; unit- и физический прогон на кириллическом RTF.
-
-
 
 ## Деталь: Архитектура ядра
 
@@ -28,16 +22,6 @@
 Подтверждено физически на документе 630 КБ: `lint` (`src/cli/collect.ts:49-57`, `splitLargeDocument` в `src/core/parser/index.ts:349-423`) режет `.md`/`.adoc` на `#chunk-N` и выдаёт диагностики, тогда как `sa_lint_structural` через MCP отвечает «Документ превышает лимит 512KB» (`src/mcp/tools.ts:220-233`), `WorkspaceContext.collectInputs` (`src/core/workspace/index.ts:179-183`) и LSP (`src/lsp/server.ts:436-441`) вообще пропускают файл. Комментарий `src/core/workspace/index.ts:180` о «едином капе для CLI/MCP/LSP/расширения» не соответствует поведению: IDE/host-канал может быть зелёным там, где CLI падает. Утверждение внешнего ревью «кап 512 КБ пропускает большие коллекции целиком» опровергнуто для `.md`/`.adoc` (P2-116), но подтверждено для остальных форматов и для MCP/LSP.
 - Подзадача P1-69.1: перенести `splitLargeDocument` в общий слой (`WorkspaceContext` + `resolveDoc` + LSP) с общим лимитом и `#chunk-N`-путями; убрать неверный комментарий о едином капе либо явно зафиксировать и документировать разницу.
 - Подзадача P1-69.2: физический паритет-тест: один документ >512 КБ → одинаковый набор ruleId в CLI, MCP и LSP (или явный общий `skippedLarge` во всех трёх каналах).
-
-### Задача P2-118: кэш нормализации источника для evidenceQuote
-Подтверждено по коду и замеру: `findQuoteOccurrences` (`src/core/semantic/index.ts:69-97`) при промахе точного поиска вызывает `normalizeWithMap(sourceText)` (`:85`) на каждую находку; `validateFindings` (`:123`) и `diagnosticsFromFindings` (`:154`) вызывают его повторно. Микробенч на 200 КБ × 30 находок с переносом в цитате: 467 мс против 3,8 мс при точном совпадении (~123×).
-- Подзадача P2-118.1: кэшировать нормализованный текст + spans один раз на документ (WeakMap по `sourceText` или prepared-контекст в `validateFindings`), позиции UTF-16 и поведение поиска не меняются.
-- Подзадача P2-118.2: микробенч в `scripts/benchmark.mjs`, числа до/после в `docs/BENCHMARK.md`; критерий — ≥5× ускорение и регрессия на переносах/неразрывных пробелах.
-
-### Задача P2-119: устойчивость extractJson к прозе со скобками
-Подтверждено физически: `extractJson` (`src/core/semantic/index.ts:170-197`) берёт срез `min(indexOf('{','[')) … max(lastIndexOf('}'), lastIndexOf(']'))`; из 4 кейсов («проза с {скобками} до JSON», «два JSON-объекта», «```json», «проза после JSON») падают 3, проходит только fenced-блок.
-- Подзадача P2-119.1: прогрессивный brace-matching от каждого кандидата с учётом строк/экранирования, первый валидный JSON побеждает; текущий срез — fallback.
-- Подзадача P2-119.2: 4 юнит-кейса выше + физический `--semantic direct` на болтливом ответе стаба.
 
 ### Задача P2-133: мёртвый конфиг thresholds.dedupMaxDocs и недостижимая notice
 Подтверждено по коду: `dedupMaxDocs` всё ещё принимается схемой (`src/core/config/index.ts:283,300`), но после P2-112.1 (инвертированный индекс + prefix-filter в `src/core/rules/helpers.ts:528-573`) дубликаты ищутся на корпусе любого размера, `notice` в `src/core/validator/index.ts:314-317` всегда `undefined`, а переводы в `src/core/reporter/index.ts:378-379` и `src/cli/i18n.ts:842` описывают никогда не возникающее сообщение. Утверждение ревью «SA-STR-025 молча ограничивается 500 документами, O(N²)» опровергнуто; MinHash/LSH не нужен (точный prefix-filter + opt-in hash-эмбеддинги F-45.2 уже есть).
@@ -58,11 +42,6 @@
 - Подзадача P2-127.2: предкомпилировать regex фразового fallback один раз на модуль (до перехода на ключевой каталог); проверить, что EN-вывод не замедляется на большом корпусе.
 
 ## Деталь: GitHub Action, CI и Release
-
-### Задача P0-22: незакоммиченные правки ломают CI (SyntaxError в cli-physical и 2 ошибки biome)
-Подтверждено физически: (1) `node scripts/cli-physical-test.mjs` падает до первого check с `SyntaxError: Invalid Unicode escape sequence` — в строке `'P1-67: RTF \uN …'` (`scripts/cli-physical-test.mjs:4347`) не экранизован бэкслеш перед `uN`; (2) `npm run lint` (biome) возвращает 2 ошибки форматирования из тех же правок: `src/cli/commands/exchange.ts:334` и `tests/unit/importer.test.ts:673`, плюс 2 warnings/2 infos в `src/core/importer/markup.ts:109,143` и `src/core/importer/pdf.ts:872,895`. Без исправления падают `ci.yml:31,57` и `release.yml:54,61`, а `npm test` (603/603) и `npm run typecheck` при этом зелёные.
-- Подзадача P0-22.1: экранировать `\uN` в строке проверки (или использовать `String.raw`), прогнать `node scripts/cli-physical-test.mjs` до PASS вместе со сценарием P1-67 и проверить, что RTF-импорт кириллицы реально работает.
-- Подзадача P0-22.2: `npm run lint:fix` на затронутых файлах рабочего дерева, повторить `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` и все 9 физических скриптов.
 
 ### Задача P2-9 (остаток): Выполнить публикацию VSIX
 Закрыто кодом: корневой `action.yml` для Marketplace (идентичен `action/action.yml`, проверка в action-physical), шаг публикации VSIX в release при заданном `VSCE_PAT`, пути скриптов через `GITHUB_ACTION_PATH`.

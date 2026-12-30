@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (170): закрытие P2-118 (кэш нормализации evidenceQuote)
+
+- **P2-118**: в `src/core/semantic/index.ts` добавлен LRU-кэш нормализованного источника (не более 2 документов, с учётом объёма spans) — `findQuoteOccurrences` больше не перестраивает `normalizeWithMap(sourceText)` на каждую находку. Микробенч 200 КБ × 30 находок: 467,2 мс → 34,4 мс (**13,6×**), числа записаны в `docs/BENCHMARK.md`; регрессии на переносах/пробелах и смешивании документов в `tests/unit/semantic.test.ts`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (609), `npm run build`, `scripts/semantic-physical-test.mjs` PASS.
+
+### Проход 2026-12-30 (169): закрытие P2-119 (устойчивость extractJson)
+
+- **P2-119**: `extractJson` (`src/core/semantic/index.ts`) теперь перебирает сбалансированные срезы от каждой `{`/`[` с учётом строк и экранирования (гард 128 стартов), первый валидный JSON побеждает; прежний срез оставлен fallback. 5 новых unit-кейсов; физический прогон 4 кейсов с прозой/скобками до и после правки: было 1/4 OK → стало 4/4 OK.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (608), `npm run build`, `scripts/semantic-physical-test.mjs` PASS.
+
+### Проход 2026-12-30 (168): закрытие P0-22 и P1-67, перепроверка внешнего аудита dev
+
+- **P0-22**: исправлен `SyntaxError: Invalid Unicode escape sequence` в `scripts/cli-physical-test.mjs:4347` (экранирован `\uN` в строке проверки P1-67) и 2 ошибки форматирования biome в `src/cli/commands/exchange.ts` / `tests/unit/importer.test.ts`; синхронизирован ассет `docs/site/assets/sa-kit-browser.global.js` со сборкой.
+- **P1-67**: `rtfToText` пропускает запасной ANSI-символ (`?` или `\'xx`) после `\uN`; физический сценарий `import req.rtf` на кириллическом RTF даёт «Система» без лишних «?», CLI-физический прогон PASS.
+- Перепроверены выводы внешнего ревью dev по коду и исполнению: опровергнуты/уточнены устаревшие утверждения (SA-STR-025 кап 500, browser-core, «ID в комментарии = покрытие», кап 512 КБ для md/adoc, число команд/тестов/скриптов); подтверждённые открытые находки и отобранный пакет задач занесены в `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (603), `npm run build:playground`; все 9 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (167): закрытие P1-66 (ложные дубликаты ID при сплите большого файла)
 
 - **P1-66**: воспроизведено на `lint` файла > `thresholds.maxDocBytes` (`src/core/parser/index.ts:349-423` сохраняет frontmatter в каждом `#chunk-N`, а SA-STR-003 в `src/core/rules/families/basic.ts:90-112` не различал физические файлы) → ложный error «Дубликат ID …» на каждой части. SA-STR-003 теперь игнорирует участников с тем же `path.split('#')[0]`; дубли между разными файлами по-прежнему ловятся. Unit- и физический сценарий на 6 чанках.

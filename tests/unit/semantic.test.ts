@@ -597,6 +597,22 @@ describe('P1-11: цитаты и нормализация пробелов', () 
     const diags = diagnosticsFromFindings(validated.findings, source);
     expect(diags[0]?.range.start.line).toBe(3);
     expect(diags[0]?.range.end.line).toBe(5);
+    // P2-118: повторный вызов на том же источнике (кэш) даёт те же позиции UTF-16
+    expect(findQuoteOccurrences(source, quote)).toEqual(occ);
+  });
+
+  it('P2-118: кэш нормализации не смешивает позиции разных документов', () => {
+    const docs = [
+      '# A\n\nсистема\nдолжно быстро\nработать.\n',
+      '# B\n\n  система   должно\nбыстро работать.\n',
+      '# C\n\nсистема должно быстро работать.\n',
+    ];
+    const quote = 'система должно быстро работать';
+    for (const source of docs) {
+      const occ = findQuoteOccurrences(source, quote);
+      expect(occ).toHaveLength(1);
+      expect(source.slice(occ[0]?.start, occ[0]?.end)).toContain('система');
+    }
   });
 
   it('находит все вхождения цитаты, а diagnosticsFromFindings не перекрывает диапазоны', () => {
@@ -697,5 +713,30 @@ describe('P1-20: retry, лимиты, extractJson', () => {
 describe('extractJson', () => {
   it('парсит fenced JSON', () => {
     expect(extractJson('текст ```json\n{"findings": []}\n``` ещё')).toEqual({ findings: [] });
+  });
+
+  it('P2-119: пропускает прозу с фигурными скобками до JSON', () => {
+    expect(extractJson('В отчёте {по правилам} найдено: {"findings": []}')).toEqual({
+      findings: [],
+    });
+  });
+
+  it('P2-119: берёт первый валидный JSON при двух объектах', () => {
+    expect(extractJson('{"findings": [1]} {"findings": [2]}')).toEqual({ findings: [1] });
+  });
+
+  it('P2-119: игнорирует скобки в прозе после JSON', () => {
+    expect(extractJson('{"findings": []} и {комментарий}')).toEqual({ findings: [] });
+  });
+
+  it('P2-119: не ломается на скобках внутри строк JSON', () => {
+    expect(extractJson('проза {x} {"message": "скобка } и [ внутри", "findings": []}')).toEqual({
+      message: 'скобка } и [ внутри',
+      findings: [],
+    });
+  });
+
+  it('P2-119: парсит массив с прозой вокруг', () => {
+    expect(extractJson('Список {тут} [{"a": 1}] конец {тут}')).toEqual([{ a: 1 }]);
   });
 });

@@ -63,6 +63,31 @@ function normalizeWithMap(text: string): { text: string; spans: QuoteOccurrence[
 }
 
 /**
+ * P2-118: кэш нормализованного источника (не более 2 документов LRU) —
+ * validateFindings и diagnosticsFromFindings вызывают поиск по одному и тому же
+ * тексту на каждую находку, а spans занимают ~1 объект на символ.
+ */
+const NORMALIZED_SOURCE_CACHE_MAX = 2;
+const normalizedSourceCache = new Map<string, { text: string; spans: QuoteOccurrence[] }>();
+
+function normalizedSource(sourceText: string): { text: string; spans: QuoteOccurrence[] } {
+  const hit = normalizedSourceCache.get(sourceText);
+  if (hit) {
+    normalizedSourceCache.delete(sourceText);
+    normalizedSourceCache.set(sourceText, hit);
+    return hit;
+  }
+  const normalized = normalizeWithMap(sourceText);
+  normalizedSourceCache.set(sourceText, normalized);
+  while (normalizedSourceCache.size > NORMALIZED_SOURCE_CACHE_MAX) {
+    const oldest = normalizedSourceCache.keys().next().value;
+    if (oldest === undefined) break;
+    normalizedSourceCache.delete(oldest);
+  }
+  return normalized;
+}
+
+/**
  * Все вхождения цитаты в источнике: сначала точные, затем с нормализацией
  * пробелов (переносы/табы/схлопнутые пробелы) с маппингом обратно на оригинал.
  */
@@ -82,7 +107,7 @@ export function findQuoteOccurrences(sourceText: string, quote: string): QuoteOc
   if (exact.length > 0) return exact;
   const normalizedQuote = normalizeWithMap(quote).text.trim();
   if (!normalizedQuote) return [];
-  const normalized = normalizeWithMap(sourceText);
+  const normalized = normalizedSource(sourceText);
   const occurrences: QuoteOccurrence[] = [];
   let pos = 0;
   for (;;) {
@@ -167,12 +192,60 @@ export function diagnosticsFromFindings(
   });
 }
 
+/**
+ * P2-119: сбалансированные срезы от каждой открывающей скобки с учётом строк
+ * и экранирования. Ограничение числа стартов защищает от квадратичного перебора
+ * на «болтливом» ответе модели со множеством одиночных скобок.
+ */
+function balancedJsonSlices(
+  text: string,
+  open: '{' | '[',
+  close: '}' | ']',
+  maxStarts = 128,
+): { index: number; slice: string }[] {
+  const out: { index: number; slice: string }[] = [];
+  let starts = 0;
+  for (let start = 0; start < text.length && starts < maxStarts; start++) {
+    if (text[start] !== open) continue;
+    starts++;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i] ?? '';
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === open) {
+        depth++;
+      } else if (ch === close) {
+        depth--;
+        if (depth === 0) {
+          out.push({ index: start, slice: text.slice(start, i + 1) });
+          break;
+        }
+        if (depth < 0) break;
+      }
+    }
+  }
+  return out;
+}
+
 export function extractJson(text: string): unknown {
   const trimmed = text.trim();
   try {
     return JSON.parse(trimmed) as unknown;
   } catch {
-    // не падаем: ищем fenced-блок или первый {..} / [..]
+    // не падаем: ищем fenced-блок или первый валидный сбалансированный JSON
   }
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence?.[1]) {
@@ -182,18 +255,31 @@ export function extractJson(text: string): unknown {
       /* fallthrough */
     }
   }
+  const candidates = [
+    ...balancedJsonSlices(trimmed, '{', '}'),
+    ...balancedJsonSlices(trimmed, '[', ']'),
+  ].sort((a, b) => a.index - b.index || b.slice.length - a.slice.length);
+  let lastErr: unknown;
+  for (const { slice } of candidates) {
+    try {
+      return JSON.parse(slice) as unknown;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  // fallback на прежний срез для совместимости с нестандартными ответами
   const start = Math.min(...[trimmed.indexOf('{'), trimmed.indexOf('[')].filter((i) => i >= 0));
   const end = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'));
   if (start >= 0 && end > start) {
     try {
       return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
     } catch (err) {
-      throw new Error(
-        `Не удалось извлечь JSON из ответа модели: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      lastErr = err;
     }
   }
-  throw new Error('Не удалось извлечь JSON из ответа модели');
+  throw new Error(
+    `Не удалось извлечь JSON из ответа модели: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`,
+  );
 }
 
 export interface SemanticProvider {
