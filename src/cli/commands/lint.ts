@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
@@ -45,6 +46,7 @@ import {
 import { changedFilesSinceMergeBase } from '../changed-files.js';
 import type { DocCollector } from '../collect.js';
 import { type CliIo, invalidArgument } from '../io.js';
+import { runWatchLoop } from '../watch.js';
 
 /** P2-70.3: команда `lint` вынесена из cli/index.ts. */
 export function registerLintCommand(
@@ -241,6 +243,10 @@ export function registerLintCommand(
       '--changed [ref]',
       'проверить только изменённые относительно merge-base файлы (по умолчанию main; F-84.1)',
     )
+    .option(
+      '--watch [ms]',
+      'следить за изменениями файлов и перепроверять инкрементально (debounce, мс; по умолчанию 300; F-84.2)',
+    )
     .option('--history <path>', 'JSONL-история score/metrics для тренда (F-14)')
     .option('--history-version <version>', 'метка версии для записи истории (тренды по версиям)')
     .option('--history-team <team>', 'метка команды для записи истории (тренды по командам)')
@@ -263,9 +269,21 @@ export function registerLintCommand(
       '--fix-ai-apply',
       'применить AI-правки после показа diff (--fix-ai подразумевает --semantic)',
     )
-    .action(async (paths: string[], opts) => {
+    .action(async function lintAction(
+      paths: string[],
+      // biome-ignore lint/suspicious/noExplicitAny: commander-опции используются как мешок полей
+      opts: any,
+    ) {
       try {
         const cwd = process.cwd();
+        // F-84.2: в watch-режиме без явного --incremental-state используем временный
+        // state-файл (общий для watch-сессий одного каталога).
+        if (opts.watch && !opts.incrementalState) {
+          opts.incrementalState = resolve(
+            tmpdir(),
+            `sa-kit-watch-${createHash('sha1').update(cwd).digest('hex').slice(0, 12)}.json`,
+          );
+        }
         let config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
         for (const preset of (opts.preset as string[]) ?? [])
           config = applySaKitPreset(config, preset);
@@ -887,6 +905,29 @@ export function registerLintCommand(
         }
         io.log(formatReport(report, parseFormat(opts.format as string), config));
         process.exitCode = report.exitCode;
+        // F-84.2: после первого прогона (и только первого) запускаем наблюдение;
+        // повторные прогоны вызывают lintAction с isWatchRerun=true и не плодят watcher'ы.
+        // Флаг повторного прогона кладём на opts (третий аргумент action commander
+        // занимает экземпляр Command — позиционный параметр для этого не подходит).
+        if (opts.watch && opts.__watchRerun !== true) {
+          const debounceMs =
+            typeof opts.watch === 'string' && /^\d+$/.test(opts.watch) ? Number(opts.watch) : 300;
+          io.err(
+            `sa-kit: watch включён (debounce ${debounceMs} мс, файлов: ${files.length}); Ctrl+C — выход`,
+          );
+          await runWatchLoop({
+            cwd,
+            files,
+            debounceMs,
+            rerun: async () => {
+              opts.__watchRerun = true;
+              await lintAction(paths, opts);
+            },
+            onShutdown: () => {
+              process.exitCode = 0;
+            },
+          });
+        }
       } catch (err) {
         io.fail(err instanceof Error ? err.message : String(err));
       }

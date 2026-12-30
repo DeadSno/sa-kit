@@ -989,6 +989,14 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['не найден базовый ref', 'no base ref found'],
   ['не удалось найти merge-base', 'could not find merge-base'],
   ['изменений в файлах требований нет', 'no changes in requirement files'],
+  // F-84.2: lint --watch
+  [
+    'следить за изменениями файлов и перепроверять инкрементально (debounce, мс; по умолчанию 300; F-84.2)',
+    'watch file changes and re-check incrementally (debounce, ms; default 300; F-84.2)',
+  ],
+  ['watch включён', 'watch enabled'],
+  ['мс, файлов:', 'ms, files:'],
+  ['Ctrl+C — выход', 'Ctrl+C to exit'],
 ];
 
 function escapeRegExp(s: string): string {

@@ -1047,6 +1047,7 @@ try {
     await runCli(['--help'], cliEnProj),
     await runCli(['lint', '--help'], cliEnProj),
     await runCli(['lint', '--changed', '--help'], cliEnProj),
+    await runCli(['lint', '--watch', '--help'], cliEnProj),
     await runCli(['trace', '--help'], cliEnProj),
     await runCli(['trace', 'migrate', '--help'], cliEnProj),
     await runCli(['dashboard', '--help'], cliEnProj),
@@ -4423,6 +4424,58 @@ try {
     );
   } catch (err) {
     check(`F-84.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-84.2: lint --watch — первый отчёт, перезапуск после правки, инкрементальный пересчёт.
+  try {
+    const watchProj = join(tmp, 'watch-proj');
+    mkdirSync(join(watchProj, 'spec'), { recursive: true });
+    writeFileSync(join(watchProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(watchProj, 'spec', 'a.md'),
+      '---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nСистема должна работать.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const watchChild = spawn(process.execPath, [cli, 'lint', '--watch', '150'], { cwd: watchProj });
+    let wOut = '';
+    let wErr = '';
+    watchChild.stdout.on('data', (d) => (wOut += d.toString('utf8')));
+    watchChild.stderr.on('data', (d) => (wErr += d.toString('utf8')));
+    const waitFor = async (predicate, timeoutMs) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < timeoutMs) {
+        if (predicate()) return true;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return false;
+    };
+    const first = await waitFor(() => (wOut.match(/Итого:/g) ?? []).length >= 1, 30000);
+    writeFileSync(
+      join(watchProj, 'spec', 'a.md'),
+      readFileSync(join(watchProj, 'spec', 'a.md'), 'utf8') +
+        '\nСистема работает быстро и удобно.\n',
+      'utf8',
+    );
+    const second = await waitFor(
+      () => (wOut.match(/Итого:/g) ?? []).length >= 2 && /incremental changed=1/.test(wErr),
+      30000,
+    );
+    try {
+      if (process.platform === 'win32') {
+        spawnSync('taskkill', ['/pid', String(watchChild.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        watchChild.kill('SIGKILL');
+      }
+    } catch {
+      /* процесс уже завершён */
+    }
+    check(
+      'F-84.2: lint --watch делает первый прогон и инкрементально перепроверяет после правки',
+      first && second && wErr.includes('watch включён'),
+      `first=${first} second=${second} reports=${(wOut.match(/Итого:/g) ?? []).length}`,
+    );
+  } catch (err) {
+    check(`F-84.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
   // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).
