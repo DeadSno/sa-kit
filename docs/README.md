@@ -17,7 +17,7 @@
 |---|---|
 | Поставить и запустить за 5 минут | [README → Быстрый старт](../README.md#быстрый-старт) |
 | Подключить к Cursor / OpenCode / Claude / другому MCP-клиенту | [INTEGRATION.md](INTEGRATION.md) |
-| Настроить CI (GitHub Actions, GitLab, Azure, SARIF) | [INTEGRATION.md → CI](INTEGRATION.md#непрерывная-интеграция) и [action/README.md](../action/README.md) |
+| Настроить CI (GitHub Actions, GitLab, Azure, SARIF) | [INTEGRATION.md → GitHub Action](INTEGRATION.md#github-action) и [action/README.md](../action/README.md) |
 | Пользоваться из редактора (VS Code, Neovim, Zed, JetBrains, Obsidian) | [README → Редакторы и IDE](../README.md#редакторы-и-ide) |
 | Понять конкретное правило и увидеть Bad/Good-пример | [RULES.md](RULES.md) или `sa-kit explain <SA-STR-NNN>` |
 
