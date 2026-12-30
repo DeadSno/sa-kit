@@ -504,6 +504,13 @@ NFR-документы без схемы и с неполной схемой. Я
 (`Given`/`Предусловие`) и постусловия (`Then`/`постусловие`). Отсутствующие группы перечисляются
 в одном warn по сценарию; без opt-in правило выключено.
 
+## EARS-компилятор и таблица решений (F-43.1)
+
+`sa-kit ears-compile [paths...] [--format text|json] [--write-tests <dir>] [--fail-on-gaps]`
+компилирует EARS-формулировки (ubiquitous/event/state/unwanted/optional, RU/EN)
+в таблицу решений с детерминированной проверкой полноты комбинаций условий
+и генерирует TC (`Given/When/Then`, `type: test-case`, связь `verifies:` на исходное требование).
+
 ## Граничные AC и given/when/then (SA-STR-056, opt-in)
 
 При `requirements.requireAcBoundaries: true` SA-STR-056 проверяет каждый пункт AC:

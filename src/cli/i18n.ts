@@ -495,6 +495,29 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['пройдена', 'passed'],
   ['нарушений', 'violations'],
 
+  // F-43.1: EARS-компилятор.
+  [
+    'пути требований (по умолчанию — include из конфига)',
+    'requirement paths (default: include from config)',
+  ],
+  [
+    'Скомпилировать EARS-формулировки в таблицу решений и тест-кейсы (F-43.1)',
+    'Compile EARS statements into a decision table and test cases (F-43.1)',
+  ],
+  [
+    'записать сгенерированные TC в каталог (атомарно)',
+    'write generated TCs to a directory (atomically)',
+  ],
+  [
+    'exit 1, если есть незаполненные комбинации условий',
+    'exit 1 when condition combinations are missing',
+  ],
+  ['EARS-формулировок:', 'EARS statements:'],
+  ['Таблица решений:', 'Decision table:'],
+  ['Незаполненных комбинаций:', 'Missing combinations:'],
+  ['Тест-кейсы:', 'Test cases:'],
+  ['сгенерировано TC:', 'generated TCs:'],
+
   // F-51.1: elicitation kits.
   [
     'Elicitation kit по домену: воркшоп, интервью, RACI или журнал конфликтов (F-51.1)',

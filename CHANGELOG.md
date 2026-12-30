@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (154): закрытие F-43.1 (EARS-компилятор)
+
+- **F-43.1**: ядро `src/core/ears/index.ts` — `compileEarsStatement` (ubiquitous/event-driven/state-driven/unwanted/optional, RU/EN, отрицание), `buildEarsDecisionTable` с детерминированными незаполненными комбинациями (кап 2×условий), `generateEarsTestCases` (Given/When/Then + негативная ветка); CLI `sa-kit ears-compile [--format text|json] [--write-tests <dir>] [--fail-on-gaps]` пишет TC с `verifies:`-связью на исходное требование. Задача F-43 закрыта целиком.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (153): закрытие F-58.2 (Telegram и GitHub PR-уведомления по SARIF/отчёту)
 
 - **F-58.2**: ядро `src/core/notifications/index.ts` (`formatTelegramReview` с экранированием MarkdownV2, `formatGitHubPrComment` GFM-таблица, `formatSarifReviewComment`), CLI `sa-kit review-notify --target telegram|github-pr|sarif [--report|--sarif] [--out]` и примеры `ci/telegram-notify.example.sh` / `ci/github-pr-comment.example.yml` (секреты только из env). Сеть из ядра/CLI не используется — отправку выполняет конвейер; живая установка GitHub App/Telegram-бота — действие мейнтейнера. Задача F-58 закрыта кодом.

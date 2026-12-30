@@ -4,6 +4,7 @@ export * from './config/index.js';
 export * from './csv/index.js';
 export * from './dashboard/index.js';
 export * from './draft/index.js';
+export * from './ears/index.js';
 export * from './elicitation/index.js';
 export * from './exporter/index.js';
 export * from './fixer/index.js';

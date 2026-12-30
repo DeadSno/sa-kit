@@ -1058,6 +1058,7 @@ try {
     await runCli(['elicitation', '--help'], cliEnProj),
     await runCli(['review-status', '--help'], cliEnProj),
     await runCli(['review-notify', '--help'], cliEnProj),
+    await runCli(['ears-compile', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),
     await runCli(['volatility', '--help'], cliEnProj),
     await runCli(['openapi-drift', '--help'], cliEnProj),
@@ -3982,6 +3983,37 @@ try {
     );
   } catch (err) {
     check(`F-58.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-43.1: ears-compile — таблица решений + генерация TC из EARS-формулировок.
+  try {
+    const earsProj = join(tmp, 'ears-compile-proj');
+    mkdirSync(join(earsProj, 'spec'), { recursive: true });
+    writeFileSync(join(earsProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(earsProj, 'spec', 'us.md'),
+      '---\nid: US-001\ntype: user-story\ntitle: Вход\nstatus: draft\n---\n\n# Вход\n\nКогда пользователь вводит пароль, система должна открыть главную страницу. Если ввод пустой, система не должна сохранять форму.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const earsRun = await runCli(
+      ['ears-compile', '--format', 'json', '--write-tests', 'tests'],
+      earsProj,
+    );
+    const earsJson = JSON.parse(earsRun.stdout);
+    const tc1 = existsSync(join(earsProj, 'tests', 'TC-EARS-001.md'))
+      ? readFileSync(join(earsProj, 'tests', 'TC-EARS-001.md'), 'utf8')
+      : '';
+    check(
+      'F-43.1: ears-compile собирает таблицу решений и пишет TC с verifies-связью',
+      earsRun.status === 0 &&
+        earsJson.statements.length === 2 &&
+        earsJson.table.rows.length === 2 &&
+        earsJson.tests.length === 2 &&
+        tc1.includes('verifies: US-001'),
+      `stmts=${earsJson.statements?.length} tests=${earsJson.tests?.length}`,
+    );
+  } catch (err) {
+    check(`F-43.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');

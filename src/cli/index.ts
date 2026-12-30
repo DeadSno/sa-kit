@@ -5,6 +5,7 @@ import { registerCorpusCommand } from './commands/corpus.js';
 import { registerDashboardCommand } from './commands/dashboard.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerDraftCommand } from './commands/draft.js';
+import { registerEarsCompileCommand } from './commands/ears-compile.js';
 import { registerElicitationCommand } from './commands/elicitation.js';
 import { registerExchangeCommand } from './commands/exchange.js';
 import { registerGraphCommand } from './commands/graph.js';
@@ -74,5 +75,6 @@ registerElicitationCommand(program, cliIo);
 registerReviewStatusCommand(program, cliIo, collector);
 registerReviewNotifyCommand(program, cliIo, collector);
 registerKataCommand(program, cliIo);
+registerEarsCompileCommand(program, cliIo, collector);
 
 await program.parseAsync(process.argv);
