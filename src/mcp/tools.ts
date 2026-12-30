@@ -29,7 +29,10 @@ import {
   fetchJsonGuarded,
   fetchOidcAccessToken,
   formatJira,
+  graphHotspots,
   graphImpact,
+  graphTestSelection,
+  graphWhatIfRemove,
   isTargetTemplateType,
   isTemplateType,
   listRuleDefinitions,
@@ -40,6 +43,7 @@ import {
   oidcConfigured,
   parseDocument,
   planFixes,
+  queryGraph,
   type Report,
   runStructural,
   type SaKitConfig,
@@ -52,6 +56,7 @@ import {
   validateFindings,
   workspaceFor,
 } from '../core/index.js';
+import { domainResourceContent } from './domain-prompts.js';
 
 /**
  * P1-54: Jira Cloud REST v3 описывает description как ADF (объект), а не строку.
@@ -211,7 +216,7 @@ interface DocInput {
   source: string;
 }
 
-function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
+export function resolveDoc(root: string, args: Record<string, unknown>): DocInput {
   if (typeof args.content === 'string') {
     // P2-100: лимит в байтах UTF-8, как в ядре и LSP (раньше — .length в UTF-16 units:
     // кириллический документ на 800 КБ проходил под лимит 512 000).
@@ -249,7 +254,7 @@ function normalizeDocPath(p: string): string {
 }
 
 /** Линтует целевой документ против полного индекса воркспейса (F-01). */
-function lintAgainstWorkspace(root: string, target: DocInput): Report {
+export function lintAgainstWorkspace(root: string, target: DocInput): Report {
   return workspaceFor(root).lintDocument(target);
 }
 /** Проверка docHash из sa_semantic_start/sa_plan_fixes: документ не изменился (TOCTOU). */
@@ -1500,6 +1505,21 @@ export async function callTool(
         report: applied.report,
       };
     }
+    case 'sa_graph_query': {
+      // F-47: GQL-lite запрос / what-if / hotspots / выбор тестов по графу воркспейса.
+      const graph = buildRequirementGraph(docsOfInputs(workspaceInputs(root), config));
+      if (typeof args.query === 'string' && args.query) return queryGraph(graph, args.query);
+      if (typeof args.whatIf === 'string' && args.whatIf)
+        return graphWhatIfRemove(graph, args.whatIf);
+      if (typeof args.selectTests === 'string' && args.selectTests)
+        return graphTestSelection(graph, args.selectTests);
+      if (args.hotspots !== undefined) {
+        const limit = args.hotspots === true ? 10 : Number(args.hotspots);
+        if (!Number.isInteger(limit) || limit < 1) throw new Error('hotspots: ожидается целое ≥1');
+        return { hotspots: graphHotspots(graph, limit) };
+      }
+      throw new Error('sa_graph_query: укажите query, whatIf, selectTests или hotspots');
+    }
     case 'sa_init_template': {
       const target = typeof args.target === 'string' ? args.target : undefined;
       if (target !== undefined) {
@@ -1605,6 +1625,9 @@ export interface ResourceContent {
 }
 
 export function readResourceContent(uri: string): ResourceContent {
+  // F-62.1: доменный каталог/профиль — общий источник с доменными промптами.
+  const domainContent = domainResourceContent(uri);
+  if (domainContent) return domainContent;
   if (uri === 'sa-kit://rules') {
     return {
       uri,

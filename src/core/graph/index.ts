@@ -223,10 +223,23 @@ function frontmatterRelations(doc: ParsedDocument): FrontmatterRelation[] {
     }
     if (entry && typeof entry === 'object') {
       const rec = entry as Record<string, unknown>;
-      const targetRaw = String(rec.target ?? rec.id ?? rec.to ?? '');
+      // P1-62: форма «метка связи — цель» одним объектом (`implements: FR-001`) —
+      // цель из строкового значения не мета-ключа, а не только target/id/to.
+      const labelled = Object.entries(rec).find(
+        ([key, value]) =>
+          !['relation', 'type', 'kind', 'mandatory', 'cardinality', 'target', 'id', 'to'].includes(
+            key,
+          ) &&
+          typeof value === 'string' &&
+          value.trim() !== '',
+      );
+      const targetRaw = String(rec.target ?? rec.id ?? rec.to ?? labelled?.[1] ?? '');
       if (!targetRaw) continue;
       out.push({
-        relation: normalizeRelation(String(rec.relation ?? rec.type ?? 'references')),
+        // F-41: объектная форма «метка: цель» — метка и есть тип связи.
+        relation: normalizeRelation(
+          String(rec.relation ?? rec.type ?? labelled?.[0] ?? 'references'),
+        ),
         target: baseId(targetRaw),
         ...(rec.mandatory === true ? { mandatory: true } : {}),
         ...(typeof rec.cardinality === 'string' && rec.cardinality.trim()
@@ -770,4 +783,223 @@ export function formatGraph(graph: RequirementGraph, format: GraphFormat): strin
     lines.push(`  "${dotString(edge.from)}" -> "${dotString(edge.to)}";`);
   lines.push('}');
   return lines.join('\n');
+}
+
+/**
+ * F-47.2: risk hotspots — узлы с наибольшей степенью (центральность по числу
+ * различных соседей in+out): изменения в них затрагивают больше всего связей.
+ */
+export function graphHotspots(
+  graph: RequirementGraph,
+  limit = 10,
+): { id: string; degree: number; inDegree: number; outDegree: number }[] {
+  const incoming = new Map<string, Set<string>>();
+  const outgoing = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, key: string, value: string): void => {
+    const set = m.get(key) ?? new Set<string>();
+    set.add(value);
+    m.set(key, set);
+  };
+  for (const e of graph.edges) {
+    add(outgoing, e.from, e.to);
+    add(incoming, e.to, e.from);
+  }
+  return graph.nodes
+    .map((n) => ({
+      id: n.id,
+      outDegree: outgoing.get(n.id)?.size ?? 0,
+      inDegree: incoming.get(n.id)?.size ?? 0,
+      degree: (outgoing.get(n.id)?.size ?? 0) + (incoming.get(n.id)?.size ?? 0),
+    }))
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, Math.max(1, limit));
+}
+
+/**
+ * F-47.2: what-if «удалить узел» — осиротевшие соседи (все их связи вели только
+ * через удаляемый узел) и затронутые зависимые/зависимости числом.
+ */
+export function graphWhatIfRemove(
+  graph: RequirementGraph,
+  id: string,
+): {
+  removed: string;
+  orphaned: string[];
+  affectedDependents: string[];
+  affectedDependencies: string[];
+} {
+  const base = graph.nodes.some((n) => n.id === id) ? id : baseId(id);
+  if (!graph.nodes.some((n) => n.id === base)) {
+    throw new Error(`Узел графа не найден: ${id}`);
+  }
+  const incomingFrom = new Map<string, Set<string>>();
+  const outgoingTo = new Map<string, Set<string>>();
+  for (const e of graph.edges) {
+    const inc = incomingFrom.get(e.to) ?? new Set<string>();
+    inc.add(e.from);
+    incomingFrom.set(e.to, inc);
+    const out = outgoingTo.get(e.from) ?? new Set<string>();
+    out.add(e.to);
+    outgoingTo.set(e.from, out);
+  }
+  const dependents = [...(incomingFrom.get(base) ?? [])].sort();
+  const dependencies = [...(outgoingTo.get(base) ?? [])].sort();
+  const orphaned = new Set<string>();
+  for (const dep of dependencies) {
+    const sources = incomingFrom.get(dep) ?? new Set<string>();
+    if ([...sources].every((s) => s === base)) orphaned.add(dep);
+  }
+  for (const dep of dependents) {
+    const targets = outgoingTo.get(dep) ?? new Set<string>();
+    if ([...targets].every((t) => t === base)) orphaned.add(dep);
+  }
+  orphaned.delete(base);
+  return {
+    removed: base,
+    orphaned: [...orphaned].sort(),
+    affectedDependents: dependents,
+    affectedDependencies: dependencies,
+  };
+}
+
+/**
+ * F-47.3: выбор тестов по impact — TC-узлы в транзитивном обратном конусе
+ * изменения плюс готовые команды pytest/jest.
+ */
+export function graphTestSelection(
+  graph: RequirementGraph,
+  id: string,
+): { forId: string; tests: string[]; pytest: string | null; jest: string | null } {
+  const impacted = graphImpact(graph, id);
+  const impactedIds = new Set(impacted.map((x) => x.id));
+  const testNodes = graph.nodes.filter((n) => n.kind === 'test-case' || /^TC-/.test(n.id));
+  const tests = testNodes
+    .filter((n) => impactedIds.has(n.id))
+    .map((n) => n.id)
+    .sort();
+  const pytest =
+    tests.length > 0 ? `pytest -k "${tests.map((t) => t.toLowerCase()).join(' or ')}"` : null;
+  const paths = [
+    ...new Set(
+      testNodes.filter((n) => impactedIds.has(n.id)).map((n) => n.path.split('#')[0] ?? n.path),
+    ),
+  ].sort();
+  const jest = paths.length > 0 ? `npx jest --findRelatedTests ${paths.join(' ')}` : null;
+  return { forId: id, tests, pytest, jest };
+}
+
+export type GraphQueryMode = 'impact' | 'deps' | 'without' | 'cycles' | 'orphans' | 'hotspots';
+
+export interface GraphQueryResult {
+  query: string;
+  mode: GraphQueryMode;
+  nodes: string[];
+  cycles?: string[][];
+  hotspots?: ReturnType<typeof graphHotspots>;
+}
+
+/**
+ * F-47.1: GQL-lite над графом. Формы:
+ * `impact <ID>` · `deps <ID>` · `without <PATTERN> <RELATION|any> <PATTERN>` ·
+ * `cycles [RELATION]` · `orphans` · `hotspots [N]`.
+ * PATTERN — регулярка по ID узла без пробелов (например `^FR-`).
+ */
+export function queryGraph(graph: RequirementGraph, query: string): GraphQueryResult {
+  const parts = query.trim().split(/\s+/).filter(Boolean);
+  const head = (parts[0] ?? '').toLowerCase();
+  const patternOf = (token: string): RegExp => {
+    try {
+      return new RegExp(token, 'u');
+    } catch (err) {
+      throw new Error(
+        `Некорректная регулярка «${token}» в запросе графа: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+  if (head === 'impact' && parts[1]) {
+    return {
+      query,
+      mode: 'impact',
+      nodes: graphImpact(graph, parts[1]).map((x) => x.id),
+    };
+  }
+  if (head === 'deps' && parts[1]) {
+    const base = graph.nodes.some((n) => n.id === parts[1])
+      ? (parts[1] as string)
+      : baseId(parts[1]);
+    const adj = new Map<string, string[]>();
+    for (const e of graph.edges) {
+      const list = adj.get(e.from) ?? [];
+      list.push(e.to);
+      adj.set(e.from, list);
+    }
+    const seen = new Set<string>([base]);
+    const queue = [base];
+    while (queue.length > 0) {
+      const cur = queue.shift() as string;
+      for (const next of adj.get(cur) ?? []) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    seen.delete(base);
+    return { query, mode: 'deps', nodes: [...seen].sort() };
+  }
+  if (head === 'without' && parts[1] && parts[2] && parts[3]) {
+    const sourceRe = patternOf(parts[1]);
+    const relation = parts[2];
+    const targetRe = patternOf(parts[3]);
+    const covered = new Set<string>();
+    for (const e of graph.edges) {
+      if (relation !== 'any' && e.relation !== relation) continue;
+      if (targetRe.test(e.to)) covered.add(e.from);
+      if (targetRe.test(e.from)) covered.add(e.to);
+    }
+    return {
+      query,
+      mode: 'without',
+      nodes: graph.nodes
+        .map((n) => n.id)
+        .filter((id) => sourceRe.test(id) && !covered.has(id))
+        .sort(),
+    };
+  }
+  if (head === 'cycles') {
+    const relations = parts[1] ? [parts[1] as GraphRelation] : undefined;
+    const cycles = findGraphCycles(graph, relations);
+    return {
+      query,
+      mode: 'cycles',
+      nodes: [...new Set(cycles.flat())].sort(),
+      cycles,
+    };
+  }
+  if (head === 'orphans') {
+    const touched = new Set<string>();
+    for (const e of graph.edges) {
+      touched.add(e.from);
+      touched.add(e.to);
+    }
+    return {
+      query,
+      mode: 'orphans',
+      nodes: graph.nodes
+        .map((n) => n.id)
+        .filter((id) => !touched.has(id))
+        .sort(),
+    };
+  }
+  if (head === 'hotspots') {
+    const limit = parts[1] !== undefined ? Number(parts[1]) : 10;
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error(`Некорректный лимит hotspots «${parts[1]}»: ожидается целое ≥1`);
+    }
+    const hotspots = graphHotspots(graph, limit);
+    return { query, mode: 'hotspots', nodes: hotspots.map((h) => h.id), hotspots };
+  }
+  throw new Error(
+    `Неподдерживаемый запрос графа «${query}»: ожидается impact <ID> | deps <ID> | without <PATTERN> <RELATION|any> <PATTERN> | cycles [RELATION] | orphans | hotspots [N]`,
+  );
 }

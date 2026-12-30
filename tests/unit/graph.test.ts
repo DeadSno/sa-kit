@@ -4,9 +4,13 @@ import {
   diffRequirementGraphs,
   findGraphCycles,
   formatGraph,
+  graphHotspots,
   graphImpact,
+  graphTestSelection,
+  graphWhatIfRemove,
   parseDocument,
   parseRequirementGraph,
+  queryGraph,
   suggestFrontmatterRelations,
 } from '../../src/core/index.js';
 
@@ -52,11 +56,12 @@ describe('requirement graph (F-11)', () => {
     const relDocs = [
       parseDocument(
         'us.md',
-        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nrelations:\n  - relation: depends-on\n    target: FR-01\n    mandatory: true\n  - implements:FR-02\nsupersedes: FR-03\n---\n\n# T\n\nТекст без ссылок.\n',
+        '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nrelations:\n  - relation: depends-on\n    target: FR-01\n    mandatory: true\n  - implements:FR-02\n  - verifies: FR-04\nsupersedes: FR-03\n---\n\n# T\n\nТекст без ссылок.\n',
       ),
       parseDocument('fr.md', wrap('FR-01', 'prd', 'Текст.')),
       parseDocument('fr2.md', wrap('FR-02', 'prd', 'Текст.')),
       parseDocument('fr3.md', wrap('FR-03', 'prd', 'Текст.')),
+      parseDocument('fr4.md', wrap('FR-04', 'prd', 'Текст.')),
     ];
     const graph = buildRequirementGraph(relDocs);
     expect(graph.edges).toContainEqual({
@@ -76,6 +81,14 @@ describe('requirement graph (F-11)', () => {
       from: 'US-001',
       to: 'FR-03',
       relation: 'supersedes',
+      source: 'frontmatter',
+    });
+    // F-41: объектная форма «метка: цель» (YAML с пробелом) — метка есть тип связи,
+    // а не 'references'.
+    expect(graph.edges).toContainEqual({
+      from: 'US-001',
+      to: 'FR-04',
+      relation: 'verifies',
       source: 'frontmatter',
     });
   });
@@ -331,5 +344,48 @@ describe('requirement graph (F-11)', () => {
     const json = JSON.parse(formatGraph(graph, 'json')) as { nodes: unknown[]; edges: unknown[] };
     expect(json.nodes).toHaveLength(3);
     expect(json.edges).toHaveLength(2);
+  });
+});
+
+// F-47: GQL-lite запросы, hotspots, what-if и выбор тестов по impact.
+describe('F-47: запросы графа, what-if, hotspots, test selection', () => {
+  const relDoc = (id: string, type: string, rel?: string): string =>
+    `---\nid: ${id}\ntype: ${type}\ntitle: ${id}\nstatus: draft\n${rel ? `relations:\n  - ${rel}\n` : ''}---\n\n# ${id}\n\nТекст.\n`;
+  const graph = buildRequirementGraph([
+    parseDocument('fr1.md', relDoc('FR-001', 'prd', 'depends-on: FR-002')),
+    parseDocument('fr2.md', relDoc('FR-002', 'prd')),
+    parseDocument('tc1.md', relDoc('TC-001', 'prd', 'verifies: FR-001')),
+    parseDocument('us1.md', relDoc('US-001', 'user-story', 'implements: FR-001')),
+  ]);
+
+  it('impact/deps/without/cycles/orphans/hotspots', () => {
+    expect(queryGraph(graph, 'impact FR-002').nodes).toEqual(
+      expect.arrayContaining(['FR-001', 'US-001']),
+    );
+    expect(queryGraph(graph, 'deps US-001').nodes).toEqual(['FR-001', 'FR-002']);
+    expect(queryGraph(graph, 'without ^FR- verifies ^TC-').nodes).toEqual(['FR-002']);
+    expect(queryGraph(graph, 'orphans').nodes).toEqual([]);
+    expect(queryGraph(graph, 'hotspots 1').hotspots?.[0]).toMatchObject({
+      id: 'FR-001',
+      degree: 3,
+    });
+    expect(() => queryGraph(graph, 'bogus x')).toThrow(/Неподдерживаемый запрос/);
+    expect(() => queryGraph(graph, 'without ^FR- verifies (')).toThrow(/Некорректная регулярка/);
+  });
+
+  it('whatIfRemove находит осиротевших; graphTestSelection даёт pytest/jest', () => {
+    const whatIf = graphWhatIfRemove(graph, 'FR-001');
+    expect(whatIf.affectedDependents).toEqual(['TC-001', 'US-001']);
+    expect(whatIf.affectedDependencies).toEqual(['FR-002']);
+    expect(whatIf.orphaned).toEqual(['FR-002', 'TC-001', 'US-001']);
+    expect(() => graphWhatIfRemove(graph, 'ZZ-404')).toThrow(/не найден/);
+
+    const selection = graphTestSelection(graph, 'FR-001');
+    expect(selection.tests).toEqual(['TC-001']);
+    expect(selection.pytest).toContain('tc-001');
+    expect(selection.jest).toContain('tc1.md');
+
+    // FR-002/TC-001/US-001 все степень 1 — тай-брейк по id.
+    expect(graphHotspots(graph, 2).map((h) => h.id)).toEqual(['FR-001', 'FR-002']);
   });
 });

@@ -5,6 +5,7 @@ import {
   parseDocument,
   runStructural,
   splitCollection,
+  splitLargeDocument,
   TARGET_TEMPLATES,
 } from '../../src/core/index.js';
 
@@ -238,6 +239,38 @@ TODO дописать чужой раздел.
       structuredClone(DEFAULT_CONFIG),
     );
     expect(report.files).toHaveLength(1);
+  });
+});
+
+describe('P2-116: разрезание большого документа по заголовкам до капа', () => {
+  it('каждая часть ≤ капа, frontmatter сохранён, нарушение в последней секции найдено', () => {
+    const fm = '---\nid: US-900\ntype: user-story\ntitle: Большой\nstatus: draft\n---\n';
+    const pad = 'Служебный текст секции для объёма. '.repeat(20);
+    const source = `${fm}\n# Большой документ\n\n## Секция 1\n\n${pad}\n\n## Секция 2\n\n${pad}\n\n## Секция 3\n\n${pad}\n\nОтвет занимает 999 с и работает быстро и удобно.\n`;
+    const maxBytes = 3000;
+    const parts = splitLargeDocument('big.md', source, maxBytes);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) {
+      expect(Buffer.byteLength(p.source, 'utf8')).toBeLessThanOrEqual(maxBytes);
+      expect(p.source.startsWith(fm)).toBe(true);
+      expect(p.path).toMatch(/^big\.md#chunk-\d+$/);
+    }
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.customRules = [
+      {
+        id: 'SA-CUS-201',
+        title: 'Задержка',
+        kind: 'value-range',
+        pattern: '1..500',
+        unit: 'мс',
+        message: '{match} вне {range}',
+        severity: 'warn',
+      },
+    ];
+    const report = runStructural(parts, cfg);
+    expect(report.files.flatMap((f) => f.diagnostics).some((d) => d.ruleId === 'SA-CUS-201')).toBe(
+      true,
+    );
   });
 });
 

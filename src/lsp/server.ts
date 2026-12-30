@@ -17,6 +17,7 @@ import {
   type InitializeParams,
   type Location,
   type Diagnostic as LspDiagnostic,
+  MessageType,
   type SymbolInformation,
   SymbolKind,
   TextDocumentSyncKind,
@@ -26,11 +27,16 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import {
   acSectionRanges,
   applySaKitPreset,
+  assessDocument,
   baseId,
   CORE_VERSION,
   computeDocumentLinks,
+  createAgentProvider,
+  createAnthropicProvider,
+  createOpenAiCompatibleProvider,
   DEFAULT_CONFIG,
   type Diagnostic,
+  diagnosticsFromFindings,
   findCodeReferences,
   findConfigFile,
   findDeclarationLocations as findDeclarationLocationsCore,
@@ -47,6 +53,7 @@ import {
   runIncremental,
   runStructural,
   type SaKitConfig,
+  type SemanticProvider,
   tokenAtLine,
   traceRequirements,
   workspaceFor,
@@ -56,6 +63,69 @@ export interface LspInput {
   uri: string;
   path: string;
   source: string;
+}
+
+/** F-40: команда семантического ревью для generic LSP-клиентов (parity с MCP/CLI/VS Code). */
+export const SEMANTIC_REVIEW_COMMAND = 'sa-kit.semanticReview';
+export const SEMANTIC_REVIEW_KIND = 'sa-kit.semanticReview';
+
+/**
+ * F-40.2: провайдер семантики из конфига воркспейса (как CLI `lint --semantic`);
+ * недоступные режимы возвращаются причиной для graceful degradation клиенту.
+ */
+export function semanticProviderFromConfig(
+  cfg: SaKitConfig,
+): { provider: SemanticProvider } | { unavailableReason: string } {
+  const mode = cfg.semantic.mode;
+  if (mode === 'off') {
+    return {
+      unavailableReason:
+        'Семантическое ревью отключено (semantic.mode="off"): включите direct/agent в конфигурации, чтобы запускать его из LSP-клиента',
+    };
+  }
+  if (mode === 'host') {
+    return {
+      unavailableReason:
+        'Generic LSP-клиент не предоставляет хост-модель: для host-режима используйте MCP sa_semantic_start/submit или VS Code saKit.reviewWithHostModel',
+    };
+  }
+  if (mode === 'agent') {
+    const command = cfg.semantic.command;
+    if (!command) {
+      return {
+        unavailableReason:
+          'Для semantic.mode="agent" укажите semantic.command (например, opencode)',
+      };
+    }
+    return {
+      provider: createAgentProvider({
+        command,
+        args: cfg.semantic.args,
+        timeoutMs: cfg.semantic.timeoutMs,
+      }),
+    };
+  }
+  const model = cfg.semantic.model ?? process.env.SA_KIT_LLM_MODEL;
+  if (!model) {
+    return {
+      unavailableReason:
+        'Для semantic.mode="direct" укажите semantic.model или env SA_KIT_LLM_MODEL',
+    };
+  }
+  const direct = {
+    provider: cfg.semantic.provider,
+    baseUrl: cfg.semantic.baseUrl ?? process.env.SA_KIT_LLM_BASE_URL,
+    model,
+    apiKey: process.env[cfg.semantic.apiKeyEnv],
+    timeoutMs: cfg.semantic.timeoutMs,
+    privacy: cfg.privacy,
+  };
+  return {
+    provider:
+      cfg.semantic.provider === 'anthropic'
+        ? createAnthropicProvider(direct)
+        : createOpenAiCompatibleProvider(direct),
+  };
 }
 
 /** Группирует диагностики по исходным путям файлов (виртуальные секции коллекций делятся с файлом). */
@@ -396,6 +466,9 @@ export function createLspServer() {
 
   let lastValidateSig: string | undefined;
   const diagState = createLspDiagnosticsState();
+  // F-40: семантические диагностики по URI, публикуются вместе со структурными
+  // при последующих validateAll; сбрасываются при правке документа.
+  const semanticDiagsByUri = new Map<string, Diagnostic[]>();
   let hoverIndexCache: { key: string; index: ReturnType<typeof buildRequirementIndex> } | undefined;
   let codeLensCache:
     | { key: string; report: Awaited<ReturnType<typeof traceRequirements>> }
@@ -454,7 +527,10 @@ export function createLspServer() {
     const byPath = computeDiagnosticsByPathIncremental(inputs, buildConfig(), rootPath, diagState);
     for (const doc of documents.all()) {
       const rel = relPathForUri(doc.uri);
-      const diagnostics = (byPath.get(rel) ?? []).map(toLspDiagnostic);
+      const diagnostics = [
+        ...(byPath.get(rel) ?? []),
+        ...(semanticDiagsByUri.get(doc.uri) ?? []),
+      ].map(toLspDiagnostic);
       // P1-52.2: открытый файл за капом размера не линтуется молча — видимая диагностика.
       if (Buffer.byteLength(doc.getText(), 'utf8') > MAX_DOC_BYTES) {
         diagnostics.push({
@@ -512,7 +588,10 @@ export function createLspServer() {
     return {
       capabilities: {
         textDocumentSync: TextDocumentSyncKind.Incremental,
-        codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
+        codeActionProvider: {
+          codeActionKinds: [CodeActionKind.QuickFix, SEMANTIC_REVIEW_KIND],
+        },
+        executeCommandProvider: { commands: [SEMANTIC_REVIEW_COMMAND] },
         referencesProvider: true,
         definitionProvider: true,
         hoverProvider: true,
@@ -553,7 +632,10 @@ export function createLspServer() {
   };
 
   documents.onDidOpen(() => scheduleValidate());
-  documents.onDidChangeContent(() => scheduleValidate());
+  documents.onDidChangeContent((e) => {
+    semanticDiagsByUri.delete(e.document.uri);
+    scheduleValidate();
+  });
   documents.onDidSave(() => scheduleValidate());
   documents.onDidClose((e) => {
     if (validateTimer) {
@@ -570,6 +652,61 @@ export function createLspServer() {
       (msg) => connection.console.log(msg),
     ),
   );
+
+  const notify = (type: MessageType, message: string): void => {
+    connection.sendNotification('window/showMessage', { type, message });
+  };
+
+  // F-40.1: workspace/executeCommand — семантическое ревью для клиентов без
+  // VS Code-расширения (Neovim/Helix/Zed): direct/agent провайдер из конфига,
+  // host недоступен generic-клиенту (graceful degradation уведомлением).
+  connection.onExecuteCommand(async (params) => {
+    if (params.command !== SEMANTIC_REVIEW_COMMAND) return null;
+    const arg = params.arguments?.[0] as { uri?: string } | string | undefined;
+    const uri = typeof arg === 'string' ? arg : arg?.uri;
+    const doc = uri ? documents.get(uri) : undefined;
+    if (!doc) {
+      notify(MessageType.Warning, 'sa-kit: semantic review: документ не открыт в редакторе');
+      return null;
+    }
+    const cfg = buildConfig();
+    const resolved = semanticProviderFromConfig(cfg);
+    if ('unavailableReason' in resolved) {
+      notify(
+        MessageType.Warning,
+        `sa-kit: semantic review недоступно: ${resolved.unavailableReason}`,
+      );
+      return null;
+    }
+    try {
+      const rel = relPathForUri(doc.uri);
+      const source = doc.getText();
+      const parsed = parseDocument(rel, source, {
+        fieldMap: cfg.frontmatterFieldMap,
+        prefixes: cfg.ids.prefixes,
+      });
+      const result = await assessDocument(resolved.provider, {
+        id: parsed.frontmatter?.id ? String(parsed.frontmatter.id) : undefined,
+        path: rel,
+        source,
+      });
+      const semanticDiags = diagnosticsFromFindings(result.findings, source);
+      semanticDiagsByUri.set(doc.uri, semanticDiags);
+      const byPath = computeDiagnosticsByPath(allInputs(), cfg, rootPath);
+      const merged = [...(byPath.get(rel) ?? []), ...semanticDiags].map(toLspDiagnostic);
+      connection.sendDiagnostics({ uri: doc.uri, diagnostics: merged });
+      notify(
+        MessageType.Info,
+        `sa-kit: semantic review завершено: находок ${result.findings.length}, отброшено ${result.dropped ?? 0}`,
+      );
+    } catch (err) {
+      notify(
+        MessageType.Error,
+        `sa-kit: semantic review не выполнено: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return null;
+  });
 
   function codeActionsFor(params: CodeActionParams): CodeAction[] | null {
     const doc = documents.get(params.textDocument.uri);
@@ -624,7 +761,18 @@ export function createLspServer() {
         },
       });
     }
-    return actions.length > 0 ? actions : null;
+    // F-40.1: минимум паритета — code action запуска семантического ревью
+    // (команда обрабатывается onExecuteCommand; при off/host клиент получит объяснение).
+    actions.push({
+      title: 'sa-kit: semantic review',
+      kind: SEMANTIC_REVIEW_KIND,
+      command: {
+        title: 'sa-kit: semantic review',
+        command: SEMANTIC_REVIEW_COMMAND,
+        arguments: [{ uri: doc.uri }],
+      },
+    });
+    return actions;
   }
 
   function tokenAtPosition(

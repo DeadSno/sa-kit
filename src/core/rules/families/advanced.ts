@@ -1,4 +1,4 @@
-import { topRange } from '../../parser/index.js';
+import { acSectionRanges, topRange } from '../../parser/index.js';
 import type { Diagnostic } from '../../types/index.js';
 import { countCapped, diag, diagCap, finishDiagCap, type RuleDef } from '../context.js';
 import { isTableSeparator, joinedText, lineRange, parseTableCells } from '../helpers.js';
@@ -303,7 +303,7 @@ export const ADVANCED_RULES: RuleDef[] = [
     // результата обязательна, пустые ячейки и одинаковые условия с разным
     // результатом — противоречие.
     id: 'SA-STR-050',
-    title: 'Таблица решений: пустые ячейки или противоречивые строки',
+    title: 'Таблица решений: пустые ячейки, противоречия или неполные комбинации условий',
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       const out: Diagnostic[] = [];
@@ -358,12 +358,14 @@ export const ADVANCED_RULES: RuleDef[] = [
             continue;
           }
           const byConditions = new Map<string, { outcome: string; line: number }>();
+          let hasEmptyCell = false;
           for (const row of dataRows) {
             const conditionCells = row.cells
               .map((c, i) => (i === outcomeIdx ? '' : normCell(c)))
               .filter((_, i) => i !== outcomeIdx);
             const outcome = normCell(row.cells[outcomeIdx] ?? '');
             if (row.cells.some((c) => c.trim() === '')) {
+              hasEmptyCell = true;
               push('Таблица решений: пустые ячейки в строке', row.line);
               continue;
             }
@@ -376,6 +378,39 @@ export const ADVANCED_RULES: RuleDef[] = [
               );
             } else if (!prev) {
               byConditions.set(key, { outcome, line: row.line });
+            }
+          }
+          // F-43.2: полнота комбинаций условий — декартово произведение различных
+          // значений колонок условий; таблицы с wildcard-ячейками («любое») и
+          // пустыми ячейками из проверки полноты исключены (don't-care/уже флаги).
+          if (!hasEmptyCell) {
+            const WILDCARDS = new Set([
+              '*',
+              '—',
+              '-',
+              'любое',
+              'любые',
+              'any',
+              'неважно',
+              'не важно',
+              '×',
+            ]);
+            const condIdxs = header.map((_, i) => i).filter((i) => i !== outcomeIdx);
+            const hasWildcard = dataRows.some((r) =>
+              condIdxs.some((ci) => WILDCARDS.has(normCell(r.cells[ci] ?? ''))),
+            );
+            if (!hasWildcard && condIdxs.length > 0) {
+              const distinct = condIdxs.map(
+                (ci) => new Set(dataRows.map((r) => normCell(r.cells[ci] ?? ''))),
+              );
+              const total = distinct.reduce((acc, s) => acc * Math.max(1, s.size), 1);
+              const covered = byConditions.size;
+              if (total >= 2 && total <= 256 && covered < total) {
+                push(
+                  `Таблица решений: покрыто ${covered} из ${total} комбинаций условий (не хватает ${total - covered})`,
+                  tableStart,
+                );
+              }
             }
           }
         }
@@ -777,6 +812,65 @@ export const ADVANCED_RULES: RuleDef[] = [
           topRange(),
         ),
       ];
+    },
+  },
+
+  {
+    // F-43.3: AC на границе (>=, ≤, «не более», «до N») без негативной ветки
+    // за границей и неполные given/when/then-триплеты (opt-in: requireAcBoundaries).
+    id: 'SA-STR-056',
+    title: 'AC на границе без негативной ветки или неполный given/when/then',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!config.requirements?.requireAcBoundaries) return [];
+      const cap = diagCap(config);
+      const out: Diagnostic[] = [];
+      const push = (msg: string, line: number): void => {
+        countCapped(cap, out, () => diag('SA-STR-056', msg, lineRange(line)));
+      };
+      const lines = doc.source.split('\n');
+      for (const range of acSectionRanges(doc)) {
+        const items: { line: number; text: string }[] = [];
+        for (let i = range.fromLine - 1; i < range.toLine; i++) {
+          const line = lines[i] ?? '';
+          if (/^\s*([-*]|(\d+)\.)\s+/.test(line)) {
+            items.push({ line: i + 1, text: line.replace(/^\s*([-*]|(\d+)\.)\s+/, '').trim() });
+          }
+        }
+        const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${joinedText(doc)}`;
+        // Негативная ветка для границы — именно выход за предел/отказ, а не общее «ошибка ввода».
+        const NEGATIVE_RE =
+          /(превыш|за\s+границ|за\s+предел|сверх|недопустим|недостаточн|отказ|invalid|exceed|outside|reject|negative|error\s+(?:case|path|scenario)|boundary)/i;
+        const BOUNDARY_RE =
+          /(не\s+более|не\s+менее|не\s+превышает|до\s+\d+|от\s+\d+|более\s+\d+|менее\s+\d+|максимум|минимум|at\s+most|at\s+least|no\s+more\s+than|no\s+less\s+than|above|below|>=|<=|≥|≤)/i;
+        const hasNegative = NEGATIVE_RE.test(`${haystack}`);
+        for (const item of items) {
+          if (BOUNDARY_RE.test(item.text) && !hasNegative) {
+            push(
+              `AC на границе без негативной ветки: опишите поведение при выходе за границу (отказ/ошибка) — «${item.text.slice(0, 80)}»`,
+              item.line,
+            );
+          }
+          // Gherkin-подобная строка: Given/When без Then — неполный триплет.
+          // Границы слов — по буквам (ASCII \b не работает для кириллицы).
+          const hasGivenWhen =
+            /(?<![A-Za-zА-Яа-яЁё])(?:given|дано|если|при\s+условии|when|когда)(?![A-Za-zА-Яа-яЁё])/i.test(
+              item.text,
+            );
+          const hasThen =
+            /(?<![A-Za-zА-Яа-яЁё])(?:then|тогда|результат|ожидается)(?![A-Za-zА-Яа-яЁё])/i.test(
+              item.text,
+            );
+          if (hasGivenWhen && !hasThen) {
+            push(
+              `Неполный given/when/then в AC: нет then/«тогда» — «${item.text.slice(0, 80)}»`,
+              item.line,
+            );
+          }
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-056', topRange());
+      return out;
     },
   },
 ];

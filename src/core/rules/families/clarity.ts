@@ -6,11 +6,10 @@ import {
   BOUNDARY_AFTER,
   BOUNDARY_BEFORE,
   cachedRegExp,
-  dedupWordsOf,
+  dedupMatchesOf,
   EARS_DOT,
   EARS_MODAL_SRC,
   escapeRegExp,
-  indexDocCount,
   isMeasurableAcItem,
   isNormativeSection,
   protectEarsDots,
@@ -498,31 +497,15 @@ export const CLARITY_RULES: RuleDef[] = [
     id: 'SA-STR-025',
     title: 'Семантический дубликат требования в воркспейсе',
     defaultSeverity: 'warn',
-    check: ({ doc, index, config }) => {
+    check: ({ doc, index }) => {
       const ownId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
-      // Лимит — из конфига (P1-27.4, P2-49: считаются документы в индексе, не уникальные ID);
-      // отключение озвучено через report.notice в валидаторе.
-      if (!ownId || indexDocCount(index) > config.thresholds.dedupMaxDocs) return [];
-      const ownWords = dedupWordsOf(doc);
-      if (ownWords.size === 0) return [];
-      const seenDocs = new Set<ParsedDocument>();
-      const matches: { otherId: string; similarity: number }[] = [];
-      for (const [otherId, docs] of index) {
-        // P2-57: без лексикографического фильтра — дубликат виден на обоих участниках
-        // пары, включая path-режим (MCP/LSP одного документа с большим ID).
-        if (otherId === ownId) continue;
-        for (const other of docs) {
-          if (other === doc || seenDocs.has(other)) continue;
-          seenDocs.add(other);
-          const otherWords = dedupWordsOf(other);
-          if (otherWords.size === 0) continue;
-          let inter = 0;
-          for (const w of ownWords) if (otherWords.has(w)) inter++;
-          const union = ownWords.size + otherWords.size - inter;
-          const similarity = union === 0 ? 0 : inter / union;
-          if (similarity >= 0.85) matches.push({ otherId, similarity });
-        }
-      }
+      if (!ownId) return [];
+      // P2-112.1: кандидаты — через инвертированный индекс (dedupMatchesOf — точный
+      // Jaccard по общим словам), а не попарный перебор O(N²). dedupMaxDocs больше не
+      // отключает проверку на весь корпус: порог в конфиге сохранён для совместимости,
+      // но при любом размере корпуса дубликаты находятся.
+      // P2-57: дубликат виден на обоих участниках пары, включая path-режим.
+      const matches = dedupMatchesOf(index, doc, ownId);
       matches.sort((a, b) => a.otherId.localeCompare(b.otherId));
       // Все дубли пары с капом и счётчиком оставшихся (P1-27.3), а не только первый.
       const MAX_DUP_DIAGS = 5;
@@ -943,6 +926,64 @@ export const CLARITY_RULES: RuleDef[] = [
         vagueTime.lastIndex = 0;
       }
       finishDiagCap(cap, out, 'SA-STR-033', topRange());
+      return out;
+    },
+  },
+
+  {
+    // F-46.1: spec-smell «решение под видом требования» — именование готовой
+    // технологии/продукта в нормативном требовании с глаголом использования.
+    // Разделы проектных ограничений и frontmatter designConstraints — allowlist.
+    id: 'SA-STR-055',
+    title: 'Решение под видом требования: технология вместо поведения',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      const constraints = doc.frontmatter?.designConstraints;
+      const hasConstraints =
+        constraints !== undefined &&
+        constraints !== null &&
+        !(typeof constraints === 'string' && constraints.trim() === '') &&
+        !(Array.isArray(constraints) && constraints.length === 0);
+      if (hasConstraints) return [];
+      const cap = diagCap(config);
+      const out: Diagnostic[] = [];
+      const TECH_RE =
+        /(?<![A-Za-zА-Яа-яЁё0-9])(Redis|PostgreSQL|Postgres|MySQL|MariaDB|MongoDB|Cassandra|Kafka|RabbitMQ|NATS|Elasticsearch|OpenSearch|React|Angular|Vue(?:\.js)?|Java|Spring(?:\s+Boot)?|Python|Django|Node\.js|Kubernetes|K8s|Docker|AWS|Azure|Google Cloud|GCP|\bGolang\b|\bGo\b|TypeScript|C\+\+|C#|\.NET)(?![A-Za-zА-Яа-яЁё0-9])/i;
+      const USE_RE =
+        /(использ\w*|примен\w*|внедр\w*|реализ\w*\s+на|на\s+базе|на\s+основе|развёрнут\w*\s+на|use|using|apply|implement\w*\s+(?:with|using|on)|based\s+on)/i;
+      const MODAL_RE =
+        /(?<![A-Za-zА-Яа-яЁё])(?:должен|должна|должно|должны|обязан|обязана|обязаны|требуется|необходимо|shall|must|should|required)(?![A-Za-zА-Яа-яЁё])/i;
+      const ALLOWLIST_SECTION_RE =
+        /(ограничени|constraints?|архитектур|design|техническ\w*\s+решени|технологическ\w*\s+стек|стек\s+технологий|infrastructure|инфраструктур)/i;
+      for (const segment of doc.segments) {
+        const section = sectionHeadingAt(doc, segment.range.start.line);
+        if (section && ALLOWLIST_SECTION_RE.test(section.text)) continue;
+        if (section && !isNormativeSection(section.text)) continue;
+        const text = protectEarsDots(segment.text);
+        const sentenceRe = /[^.!?…\n]+/g;
+        let s = sentenceRe.exec(text);
+        while (s !== null) {
+          const raw = s[0];
+          const trimmed = raw.trim().replaceAll(EARS_DOT, '.');
+          if (trimmed && MODAL_RE.test(trimmed) && USE_RE.test(trimmed)) {
+            const tech = TECH_RE.exec(trimmed);
+            if (tech?.[1]) {
+              const found = trimmed;
+              const start = s.index + (raw.length - raw.trimStart().length);
+              const techName = tech[1];
+              countCapped(cap, out, () =>
+                diag(
+                  'SA-STR-055',
+                  `Решение под видом требования: именование технологии «${techName}» вместо наблюдаемого поведения — опишите поведение или вынесите ограничения в designConstraints: «${found.slice(0, 80)}»`,
+                  locateInSegment(segment, start, trimmed.length),
+                ),
+              );
+            }
+          }
+          s = sentenceRe.exec(text);
+        }
+      }
+      finishDiagCap(cap, out, 'SA-STR-055', topRange());
       return out;
     },
   },

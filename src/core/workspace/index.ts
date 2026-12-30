@@ -176,7 +176,7 @@ export class WorkspaceContext {
         const st = statSync(abs);
         if (!st.isFile()) continue;
         const rel = norm(relative(this.rootDir, abs));
-        if (st.size > MAX_DOC_BYTES) {
+        if (st.size > (this.getConfig().thresholds.maxDocBytes ?? MAX_DOC_BYTES)) {
           // P2-18.5: кап размера един для CLI/MCP/LSP/расширения и озвучивается.
           skipped.push({ path: rel, size: st.size });
           continue;
@@ -252,6 +252,8 @@ export class WorkspaceContext {
     );
     const score =
       files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
+    // P2-114.1: minScore и его гейт синхронны с валидатором (summarize).
+    const minScore = files.length === 0 ? 100 : Math.min(...files.map((f) => f.score));
     const breakdown = scoreBreakdownOf(files);
     return {
       ...report,
@@ -263,10 +265,16 @@ export class WorkspaceContext {
         warnings,
         infos,
         score,
+        minScore,
         metrics: computeQualityMetrics(targetDocs, files),
         ...(breakdown.byRule.length > 0 ? { scoreBreakdown: breakdown } : {}),
       },
-      exitCode: errors > 0 || score < config.thresholds.failUnder ? 1 : 0,
+      exitCode:
+        errors > 0 ||
+        score < config.thresholds.failUnder ||
+        (config.thresholds.minFileScore !== undefined && minScore < config.thresholds.minFileScore)
+          ? 1
+          : 0,
     };
   }
 }

@@ -5,6 +5,160 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (143): закрытие F-51.1 (elicitation kits, RACI, conflict log)
+
+- **F-51.1**: ядро `src/core/elicitation/index.ts` (воркшоп/интервью-сценарии по 7 доменам + шаблоны RACI и журнала конфликтов, переиспользует `DOMAIN_PROFILES`), CLI `sa-kit elicitation --domain <name> --stage workshop|interview|raci|conflict`; `registryKindFromHeading` распознаёт `raci`/`conflict`, SA-STR-035 проверяет `owner`, роли RACI и activity/role, ссылку на конфликтующие требования в прозе; `docs/INTEGRATION.md`, unit- и физический CLI-сценарии. F-51.2 (review workflow / DoR-DoD) остаётся открытой подзадачей.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (142): закрытие F-49.1 (содержательные проверки банковского профиля)
+
+- **F-49.1**: новые generic-поля `whenPattern` (адресация правила к подтипу документа) и `kind=required-tokens` (все токены `tokens` обязаны встретиться), банковские правила SA-CUS-915 (нормативная база 115-ФЗ/161-ФЗ/PCI DSS/акт ЦБ), SA-CUS-916 (ключ идемпотентности, reconciliation, rounding modes) и SA-CUS-917 (иерархия/агрегация лимитов) поверх платёжной адресации; схема перегенерирована, `docs/PACKS.md`, unit- и физический CLI-сценарии при `domain: bank`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (141): закрытие F-54.3 (витрина публикации с badge score)
+
+- **F-54.3**: `buildShowcase`/`formatConfluenceShowcase`/`buildNotionShowcase` (`src/core/showcase/index.ts`) и CLI `sa-kit showcase [--report] --target confluence|notion|badge [--title] [--badge-url] [--out]`: Confluence storage XHTML с вложением `sa-kit-badge.svg`, Notion blocks JSON с внешним badge URL, SVG-бейдж через существующий `formatBadge`; без сети (полезная нагрузка для последующей публикации). Unit- и физический CLI-сценарии.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (140): закрытие F-43.3 (границы AC и given/when/then)
+
+- **F-43.3**: новое opt-in правило SA-STR-056 (`requirements.requireAcBoundaries`) — для порогового/граничного AC требует негативную ветку выхода за границу (превышение/отказ/ошибка), для Gherkin-подобного пункта — полноту given/when/then; EN-заголовок, диапазон `001…056` в документах/конвенциях, unit- и физический CLI-сценарии, `docs/INTEGRATION.md`. F-43.1 (EARS-компилятор) остаётся открытой подзадачей.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (139): закрытие F-50.2 (каталог community-паков)
+
+- **F-50.2**: index-манифест `spec/packs/community-index.json` (`CommunityPackIndexSchema`), команды `sa-kit packs list [--index] [--format text|json]` и `sa-kit packs install <name[@version]> --index <path>` с проверкой совместимости `coreVersion` до записи; обновлён `docs/PACKS.md`, EN-справка, физический CLI-сценарий.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (138): закрытие F-49.4 (`init --domain-template --full`)
+
+- **F-49.4**: `domainTemplateSuite` (`src/core/config/index.ts`) и CLI `sa-kit init --domain-template <domain> --full [--dir]` генерируют связный комплект `brd.md` → `srs.md` → `uc.md` → `tc.md` с доменными required-field/required-section в каждом документе, связями `derives`/`refines`/`verifies` и свободными ID воркспейса (без дублей SA-STR-003); добавлен встроенный тип `test-case` → префикс `TC` (`TYPE_PREFIX`), чтобы TC-документ проходил SA-STR-002 и попадал в `graphTestSelection`. Unit-тест и физический прогон на домене `bank` (lint exit 0, 4 ребра графа).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (137): закрытие F-42.3 (языки словарей es/pt/uk/pl)
+
+- **F-42.3**: в `dictionaries.languages` добавлены `es`, `pt`, `uk`, `pl` (словари слов-туманов `ES/PT/UK/PL_VAGUE_WORDS`, подключение в SA-STR-006, экспорты из `src/core/rules/index.ts`, JSON-схема перегенерирована), unit-тесты на позитив/негатив каждого языка и физический прогон CLI с конфигом `languages: ["es","pt","uk","pl"]`. F-42.1 (POS-адаптер) и F-42.2 (внешние корпуса) остаются открытыми.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (136): закрытие F-59.1 (spec-driven конвенции BMAD/Agent OS/Claude Code/Continue/Aider)
+
+- **F-59.1**: пакет `spec-driven/` (`manifest.yml`, README и конвенции для BMAD-METHOD, Agent OS, Claude Code skills, Continue, Aider) по образцу `spec-kit-extension/`: команды/хуки вызывают `sa-kit lint`, интерпретируют exit 0/1/2, правила `SA-STR-001…055` и MCP-семантику, не пишут файлы без `--fix`/`--baseline-update`. Unit-тест целостности манифеста (`tests/unit/spec-driven.test.ts`) и физический прогон всех 5 target-каталогов на собранном CLI.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (135): закрытие F-55.3 (OpenAPI ↔ требования drift-детект)
+
+- **F-55.3**: `detectOpenApiDrift` в `src/core/openapi/index.ts` сверяет операции OpenAPI с требованиями воркспейса: операции без покрытия (`no-mention`), расхождение кодов ответов (`status-code-drift` с пропущенными кодами) и требования на удалённые из спецификации `METHOD /path` (`staleRequirements`); CLI `sa-kit openapi-drift <spec> [--format text|json] [--fail-on-drift]`, unit- и физический CLI-сценарии.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (134): закрытие F-51.3 (PM-поля MoSCoW/RICE и scope-creep)
+
+- **F-51.3**: SA-STR-004 валидирует формат PM-полей `priority` (MoSCoW / high|medium|low / P0..P3) и `rice` (вложенный объект или плоские `riceReach/riceImpact/riceConfidence/riceEffort`) как warn; общий предикат `hasBusinessGoal` (`src/core/rules/helpers.ts`) переиспользуется SA-STR-047 и `semantic-diff`, где появился раздел `scopeCreep` — новые документы без бизнес-цели относительно снимка, учитывается в `--fail-on-changes`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (133): закрытие F-43.2 (полнота комбинаций условий SA-STR-050)
+
+- **F-43.2**: SA-STR-050 дополнительно проверяет полноту таблицы решений: декартово произведение различных значений колонок условий (кап 256 комбинаций), покрытие считается по уникальным комбинациям строк; wildcard-ячейки («любое»/`*`/`any`…) и пустые ячейки исключены из проверки полноты. Диагностика вида «покрыто 3 из 4 комбинаций условий».
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (132): закрытие F-48 (volatility из git и defect-метрики)
+
+- **F-48.1–F-48.2**: ядро `src/core/volatility/index.ts` (`parseGitLogLines`, `computeVolatility` — коммиты/span/коммиты-на-30-дней/свежесть по файлам, приписываются текущим ID документа), `defectCountsByRequirement` по графу (рёбра дефектных узлов), CLI `sa-kit volatility [--since] [--top] [--format text|json]` (настоящий `git log --follow`). Ограничение: история файла — прокси истории ID (переименование ID не отслеживается).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (131): закрытие F-47 (граф-запросы, hotspots, what-if, выбор тестов)
+
+- **F-47.1–F-47.3**: ядро графа — `queryGraph` (GQL-lite: `impact|deps|without <PATTERN> <RELATION|any> <PATTERN>|cycles|orphans|hotspots`), `graphHotspots` (центральность по степени), `graphWhatIfRemove` (осиротевшие соседи и затронутые связи числом), `graphTestSelection` (TC по impact + готовые `pytest -k …`/`npx jest --findRelatedTests …`); CLI `graph --query/--what-if/--hotspots/--select-tests` и MCP-инструмент `sa_graph_query`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (130): закрытие F-53.1 (тренажёр требований kata)
+
+- **F-53.1**: ядро `src/core/kata/index.ts` (7 мутаций по правилам 002/005/006/009/021/028/055, детерминированный seed-RNG, уровни 1–3 мутации без повторов, `checkKataExercise` feedback) и CLI `sa-kit kata [--seed/--level/--count] [--reveal] [--self-check --index] [--format text|json]`; unit-тесты (каждая мутация реально вызывает своё правило в lint) и физический CLI-сценарий. F-53.2 (каталог упражнений на сайте) остаётся открытой опциональной подзадачей.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (129): закрытие F-44 (QAS, ISO/IEC 25010, среднее-vs-перцентиль)
+
+- **F-44.1**: атрибут `compatibility` в чек-листе NFR (+regex-инференс), `parseQasSpec` (шестичастный QAS: stimulus/environment/artifact/response/responseMeasure из `qas:{...}` или плоских полей), покрытие 8 характеристик ISO/IEC 25010 и QAS-полнота в `buildNfrGapReport`/`formatNfrReport` (`iso25010`, `qasDeclared`/`qasComplete`, `qasMissing` по документу).
+- **F-44.2** (закрыт ранее общим слоем `src/core/rules/units.ts` в проходе 120 — SA-STR-043 и `value-range` переиспользуют его).
+- **F-44.3**: SA-STR-034 дополнительно флагает латентность средним значением без перцентиля («среднее время отклика 200 мс» → укажите p95/p99).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (128): закрытие F-50.1 (установка паков из локального пути/реестра)
+
+- **F-50.1**: команда `sa-kit packs install` (`src/cli/commands/packs.ts`): установка из локального `.json` или по `<name>@<version>` из локального реестра `--from`, поля `version`/`coreVersion` в `PackFileSchema`, проверка совместимости с `CORE_VERSION` (`packCompatibilityError`: exact/`>=`/`^`), валидация правил до записи, запрет перезаписи без `--force`; JSON-схема перегенерирована, `docs/PACKS.md`, unit- и физический CLI-сценарии. Каталог community-паков (F-50.2) остаётся открытой подзадачей.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (127): закрытие F-46 (spec-smells SA-STR-055 + SA-SEM-007)
+
+- **F-46.1–F-46.2**: новое структурное правило SA-STR-055 «решение под видом требования» (нормативное предложение с модальностью и глаголом использования + именованная технология Redis/PostgreSQL/Kafka/React/Kubernetes…; allowlist — разделы ограничений/архитектуры и frontmatter `designConstraints`), семантическое правило SA-SEM-007 на тот же запах и требование без актора; реестр вырос до 55 structural + 7 semantic (EN-заголовки, диапазоны `001…055` в README/README.en/ARCHITECTURE/сайте/spec-kit, +2 корпусных кейса S435/S436, `corpus-eval` production 100%/100%), `docs/INTEGRATION.md`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval --fail-under-precision 90 --fail-under-recall 90` PASS.
+
+### Проход 2026-12-29 (126): закрытие F-52 (семантический diff поверх baseline-снимков)
+
+- **F-52.1–F-52.2**: `createSemanticSnapshot`/`diffSemanticSnapshots` в `src/core/baseline/index.ts` (AC добавлены/удалены по нормализованному тексту, пороги с единицами через общий `units`-слой, NFR-цели `parseNfrSpec`, переписанные формулировки по Jaccard слов при неизменных AC, документы добавлены/удалены), CLI `sa-kit semantic-diff --save/--against [--format text|json] [--fail-on-changes]` (`src/cli/commands/semantic-diff.ts`), EN-справка и физический сценарий на двух снимках в `scripts/cli-physical-test.mjs`, `docs/INTEGRATION.md`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (125): закрытие F-40 (семантическое ревью из LSP через executeCommand)
+
+- **F-40.1–F-40.2**: LSP регистрирует команду `sa-kit.semanticReview` (`executeCommandProvider`) и code action вида `sa-kit.semanticReview` на любом документе; обработчик запускает конфиг-провайдер (`direct`/`agent`, как CLI `--semantic`) через `assessDocument`, публикует семантические диагностики вместе со структурными и сбрасывает их при правке документа. Режимы `off`/`host` и отсутствующие параметры дают graceful `window/showMessage` с причиной вместо падения (generic LSP-клиенту хост-модель недоступна — для host остаются MCP `sa_semantic_start/submit` и VS Code `saKit.reviewWithHostModel`). Unit-тесты фабрики провайдера и физический сценарий в `scripts/lsp-physical-test.mjs` (capabilities + code action + уведомление).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (124): закрытие F-41 (cross-doc и graph-policy kinds декларативных паков)
+
+- **F-41.1–F-41.3**: новые `kind` `cross-doc` и `graph-policy` в `CustomRuleSchema` и исполнителе поверх кэшированного графа воркспейса: кардинальности связей `relation`/`targetPattern`/`direction`/`minCount`/`maxCount` на узел («каждый FR имеет ≥1 TC» через `verifies` incoming), запрет циклов `forbidCycles` (`findGraphCycles`), непустой frontmatter-`field` засчитывается связью; строгая валидация (известный тип связи, `targetPattern`, `minCount ≤ maxCount`), CLI `--pack-init --target-pattern/--relation/--direction/--min-count/--max-count/--forbid-cycles`, JSON-схема перегенерирована, `docs/PACKS.md`. Попутно исправлен разбор объектной формы frontmatter-связей в графе: `- verifies: FR-04` теперь даёт ребро `verifies`, а не `references`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (123): закрытие F-62.1 (библиотека MCP-промптов по доменам)
+
+- **F-62.1**: добавлены 21 доменный промпт `<domain>-{elicitation|review|interview}` (`src/mcp/domain-prompts.ts`, регистрация в `src/mcp/server.ts`) для всех 7 встроенных профилей и ресурсы `sa-kit://domains`, `sa-kit://domains/{name}`; промпты переиспользуют `DOMAIN_PROFILES` (контрольные точки, глоссарий, `customRules`), при наличии `path`/`content` прикладывают структурные диагностики, ничего не пишут и несут оговорку «не сертификация». Интеграционный тест `tests/integration/mcp.test.ts` + физический HTTP MCP-прогон `scripts/mcp-http-physical-test.mjs` (23 промпта, 6 ресурсов), `docs/ARCHITECTURE.md`, `docs/INTEGRATION.md`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (122): закрытие P2-117.3 (обоснование минимума Node 22.12)
+
+- **P2-117.3**: аудит `engines`/`pnpm-lock.yaml` и Node API в `src/**`: собственный код использует только долгоживущие API (`node:fs/path/crypto/zlib/http/child_process/string_decoder/url`, `structuredClone`), но рантайм-зависимость `@hono/node-server@2.2.0` (через `@modelcontextprotocol/server@2.6.0`) требует `node >=22.12.0`, а `vitest@5.1.2` — `^22.12.0 || ^24.0.0 || >=26.0.0` (`vite@8.4.6`/`rolldown@1.6.0` — `^20.19.0 || >=22.12.0`). Порог 22.12 сохранён и задокументирован в ADR-1 (`docs/ARCHITECTURE.md`), добавлен docs-drift-тест в `tests/unit/docs.test.ts`; контракт в ARCHITECTURE дополнен `minFileScore`. Остаток P2-117.1/.2 (вынос доменов/разрезание монолитов) остаётся открытым, P2-117.4 не трогать.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (121): закрытие F-60 и F-61.1 (steward-гейт, локальная очередь FP/FN)
+
+- **F-60.1–F-60.2**: двусторонний контракт в `docs/AGENT-STEWARD-GATE.md` (sa-kit — объективный гейт для coding-агентов, steward принимает `scan`-результат `pass|blocked` как критерий допуска; Exit 0/1/2), обновлён формат rule-pack; физическая связка `lint` + `scripts/agent-steward-gate.mjs` на зелёном и блокирующем кейсе в `scripts/cli-physical-test.mjs`.
+- **F-61.1**: команда `sa-kit fp-fn-report` (`src/cli/commands/corpus.ts`) — шаблон JSONL, локальная классификация FP/FN/`mixed`/`ok` по `--expect` и фактическим ruleId, запись в `spec/corpus/fp-fn-queue.jsonl` в формате `corpus-eval --external-labeled`; без сети/телеметрии, EN-переводы и физический прогон (включая оценку очереди `corpus-eval`), раздел в `docs/BENCHMARK.md`. F-61.2 (публикация открытого RU-корпуса) остаётся открытой подзадачей.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-29 (120): закрытие P1-62/P1-63, P2-111…P2-116 (кастомные правила, дедуп, метрики, PDF, большие файлы)
+
+- **P1-62.1–P1-62.3**: `required-relation` по умолчанию требует explicit `frontmatter.relations` (включая объектную форму `implements: FR-001`, причём исправлен разбор такой формы и в `frontmatterRelations` графа), упоминание ID в прозе — только opt-in `allowTextMentions: true` (в CLI `--pack-init` — флаг `--allow-text-mentions`), собственные ID документа (frontmatter `id`, заголовки) целями не бывают. `docs/PACKS.md`, регрессии в `tests/unit/custom-rules.test.ts` и физических сценариях CLI.
+- **P1-63.1–P1-63.4**: поле `unit` обязательно для `value-range`, привязка к размерности и конверсия внутри неё (`src/core/rules/units.ts` — общий слой `UNIT_SRC`/`unitInfo`/`convertValue`, вынесенный из SA-STR-043; `GB`/`кг`/`users` и др.); чужая размерность не срабатывает. CLI `--unit`, JSON-схема перегенерирована, `docs/PACKS.md`.
+- **P2-111.1–P2-111.4**: `money-consistency` расширен валютами (GBP/CNY/JPY/KZT/CHF, symbols), EN/DE/FR «limit», обменный контекст («100 USD → 9000 ₽») исключён из мультивалютности, сама мультивалютность — `info`, противоречия лимитов — на severity правила; `pattern` для этого kind больше не требуется (`rules --pack-init --kind money-consistency --pattern ""`). `docs/PACKS.md`, регрессии в `domain-profiles.test.ts`.
+- **P2-112.1–P2-112.3**: SA-STR-025 переведён с попарного O(N²) Jaccard на точный инвертированный индекс + prefix-filter (`dedupIndexOf`/`dedupMatchesOf`), `dedupMaxDocs` сохранён как поле совместимости и больше не отключает проверку; notice `dedup-disabled` убран, инкрементальный путь синхронизирован. Бенчмарк CLI с 5k документами: 26.2 с → 15.2 с (до фикса prefix-filter), дубликаты при `dedupMaxDocs=3` находятся; `docs/INTEGRATION.md`.
+- **P2-113.1–P2-113.3**: `completeness` стал type-specific (US — триада, UC — акторы/цель/основной и альтернативный потоки, NFR — поля схемы); `clarity` и `ambiguityRate` считаются по всему advisory-семейству SA-STR-006/018/019/028/029/031/032/033, `null`-семантика `testability`/`traceability` сохранена.
+- **P2-114.1–P2-114.3**: опциональный `thresholds.minFileScore` и политика гейта `minFileScore` гейтят `summary.minScore` (худший файл) синхронно в `summarize`, workspace/MCP и `gate`; добавлены `metrics.penaltyPerRequirement`/`penaltyPerThousandWords` рядом со `scoreBreakdown`. `docs/INTEGRATION.md`.
+- **P2-115.1–P2-115.2**: `extractPdfLines`/`importPdf` возвращают счётчик качества (`PdfDecodeQuality`: доля не-ASCII WinAnsi-fallback и `\uFFFD`), CLI `import` предупреждает при >30% риска (не-ASCII CP1251 без ToUnicode → «Ïðèâåò» с предупреждением, ASCII/ToUnicode — без него). P2-115.3 (внешний pdf.js/OCR-адаптер) остаётся opt-in в роадмапе.
+- **P2-116.1–P2-116.2**: `.md`/`.adoc` больше капа (`512000` или новый `thresholds.maxDocBytes`) разрезаются по заголовкам до капа с сохранением frontmatter и суффиксом `#chunk-N` вместо полного пропуска; 1.09 МБ файл с нарушением в последней секции → диагностика найдена, `skippedLarge` пуст. `docs/INTEGRATION.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` 520/520 (41 файл, итог после прохода 123), `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS (включая расширенный `cli-physical-test.mjs` — 106 проверок), `corpus-eval --fail-under-precision 90 --fail-under-recall 90` PASS (micro 100%/100%), `generate-schema` и `sync-templates` — diff пуст.
+
 ### Проход 2026-12-29 (119): закрытие P2-108…P2-110 (release injection, GFM-таблица, JUnit O(N))
 
 - **P2-108.1–P2-108.2**: `release.yml` больше не интерполирует `inputs.tag` в bash — значение передаётся через job-level `env TAG` в `verify`/`publish`, вхождения в `run:` заменены на `"$TAG"` (риск script injection через workflow_dispatch). Регрессия в `scripts/action-physical-test.mjs` (парсинг YAML: ни одного `${{ inputs.` в шагах `run`, `env.TAG` объявлен) + физический прогон.

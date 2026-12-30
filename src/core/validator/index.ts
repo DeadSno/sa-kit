@@ -7,7 +7,8 @@ import {
 } from '../ids/index.js';
 import { parseNfrSpec } from '../nfr/index.js';
 import { acSectionRanges, docsOfInputs } from '../parser/index.js';
-import { indexDocCount, isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
+import { BENEFIT_RE, ROLE_GOAL_RE, triadScopeText } from '../rules/helpers.js';
+import { isMeasurableAcItem, runStructuralRules } from '../rules/index.js';
 import type {
   Diagnostic,
   FileReport,
@@ -34,6 +35,63 @@ function sortDiagnostics(diags: Diagnostic[]): Diagnostic[] {
   );
 }
 
+/**
+ * P2-113.2: семейство ясности для clarity/ambiguityRate — advisory-набор правил
+ * (без SA-STR-006 одного): 006/018/019/028/029/031/032/033.
+ */
+export const CLARITY_FAMILY_RULES: ReadonlySet<string> = new Set([
+  'SA-STR-006',
+  'SA-STR-018',
+  'SA-STR-019',
+  'SA-STR-028',
+  'SA-STR-029',
+  'SA-STR-031',
+  'SA-STR-032',
+  'SA-STR-033',
+]);
+
+/**
+ * P2-113.1: полнота с учётом типа документа. База — 4 поля frontmatter
+ * (id/type/title/status); поверх — обязательные по семантике типа элементы:
+ * user-story: триада (роль→хочу, ценность — SA-STR-005); use-case: акторы, цель,
+ * основной поток, альтернативный поток/исключения (SA-STR-042); nfr: поля схемы
+ * metric/measurement/conditions/window (parseNfrSpec, как nfrCompleteness).
+ */
+export function completenessOf(doc: ParsedDocument): number {
+  const fm = doc.frontmatter;
+  let filled = ['id', 'type', 'title', 'status'].filter((k) => Boolean(fm?.[k])).length;
+  let total = 4;
+  const type = typeof fm?.type === 'string' ? fm.type : undefined;
+  const id = typeof fm?.id === 'string' ? fm.id : '';
+  if (type === 'user-story') {
+    total += 2;
+    const text = triadScopeText(doc);
+    if (ROLE_GOAL_RE.test(text)) filled++;
+    if (BENEFIT_RE.test(text)) filled++;
+  } else if (type === 'use-case' || /^UC-/.test(id)) {
+    total += 4;
+    const haystack = `${doc.headings.map((h) => h.text).join(' ')} ${doc.segments.map((s) => s.text).join(' ')}`;
+    if (/(актёр|актер|актор|actor|участник|роль|role)/i.test(haystack)) filled++;
+    if (/(цел[ьи]|goal|назначение|purpose|предназначение)/i.test(haystack)) filled++;
+    const headingsText = doc.headings.map((h) => h.text).join(' ');
+    if (
+      /(основн[а-яё]*\s+(поток|сценарий|flow|scenario)|main\s+(flow|scenario))/i.test(headingsText)
+    )
+      filled++;
+    if (
+      /(альтернатив|alternative|исключен|исключительн|exception|отклон|rejected|отмен|cancel)/i.test(
+        haystack,
+      )
+    )
+      filled++;
+  } else if (type === 'nfr' || /^NFR-/.test(id)) {
+    total += 4;
+    const spec = parseNfrSpec(doc);
+    filled += spec.declared ? Math.max(0, 4 - spec.missing.length) : 0;
+  }
+  return (filled / total) * 100;
+}
+
 export function computeQualityMetrics(
   docs: ParsedDocument[],
   fileReports: FileReport[],
@@ -50,15 +108,16 @@ export function computeQualityMetrics(
   let ambiguousCount = 0;
   let duplicateCount = 0;
   for (const doc of docs) {
-    const fm = doc.frontmatter;
-    const filled = ['id', 'type', 'title', 'status'].filter((k) => Boolean(fm?.[k])).length;
-    completenessSum += (filled / 4) * 100;
+    // P2-113.1: полнота зависит от типа документа, не только от 4 полей frontmatter.
+    completenessSum += completenessOf(doc);
     const report = byPath.get(doc.path);
     const diags = report?.diagnostics ?? [];
-    const vague = diags.filter((d) => d.ruleId === 'SA-STR-006').length;
-    if (vague > 0) ambiguousCount++;
+    // P2-113.2: clarity/ambiguityRate — по семейству ясности, не только SA-STR-006:
+    // документ с SA-STR-028 (и без 006) больше не выглядит идеально ясным.
+    const clarityDiags = diags.filter((d) => CLARITY_FAMILY_RULES.has(d.ruleId)).length;
+    if (clarityDiags > 0) ambiguousCount++;
     if (diags.some((d) => d.ruleId === 'SA-STR-025')) duplicateCount++;
-    claritySum += Math.max(0, 100 - vague * 2);
+    claritySum += Math.max(0, 100 - clarityDiags * 2);
     if (!diags.some((d) => d.severity === 'error')) consistentCount++;
     // P2-69.2: пункты считаются по всем AC-разделам документа.
     const acLines = doc.source.split('\n');
@@ -95,6 +154,20 @@ export function computeQualityMetrics(
     return spec.declared && spec.missing.length === 0;
   }).length;
   const nfrCompleteness = nfrDocs.length === 0 ? null : pct((nfrComplete / nfrDocs.length) * 100);
+  // P2-114.2: плотность штрафа рядом со scoreBreakdown — длинный документ не должен
+  // штрафоваться абсолютным счётом так же, как короткий с той же долей проблем.
+  const round2 = (v: number): number => Math.round(v * 100) / 100;
+  const totalPenalty = fileReports.reduce(
+    (sum, f) => sum + f.diagnostics.reduce((s, d) => s + SEVERITY_PENALTY[d.severity], 0),
+    0,
+  );
+  let totalWords = 0;
+  for (const doc of docs) {
+    for (const segment of doc.segments) totalWords += segment.text.match(/\S+/g)?.length ?? 0;
+  }
+  const penaltyPerRequirement = docs.length === 0 ? 0 : round2(totalPenalty / docs.length);
+  const penaltyPerThousandWords =
+    totalWords === 0 ? null : round2((totalPenalty / totalWords) * 1000);
   return {
     completeness: docs.length === 0 ? 100 : pct(completenessSum / n),
     clarity: docs.length === 0 ? 100 : pct(claritySum / n),
@@ -105,6 +178,8 @@ export function computeQualityMetrics(
     ambiguityRate: docs.length === 0 ? 0 : pct((ambiguousCount / n) * 100),
     duplicateRate: docs.length === 0 ? 0 : pct((duplicateCount / n) * 100),
     nfrCompleteness,
+    penaltyPerRequirement,
+    penaltyPerThousandWords,
   };
 }
 
@@ -157,7 +232,15 @@ function summarize(
   const score =
     files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
   const minScore = files.length === 0 ? 100 : Math.min(...files.map((f) => f.score));
-  const exitCode: 0 | 1 = errors > 0 || score < config.thresholds.failUnder ? 1 : 0;
+  // P2-114.1: опциональный порог худшего файла (thresholds.minFileScore): катастрофический
+  // документ не тонет в среднем score — minScore гейтится отдельно от failUnder.
+  const minFileScore = config.thresholds.minFileScore;
+  const exitCode: 0 | 1 =
+    errors > 0 ||
+    score < config.thresholds.failUnder ||
+    (minFileScore !== undefined && minScore < minFileScore)
+      ? 1
+      : 0;
   const scoreBreakdown = scoreBreakdownOf(files);
   return {
     errors,
@@ -228,13 +311,10 @@ export function runStructural(
     traceRequirementIds: opts.traceRequirementIds,
   });
   const { exitCode, ...summary } = summarize(fileReports, config, metrics);
-  // Отключение проверки дубликатов по лимиту озвучиваем явно (P1-27.4), а не молча.
-  // P2-49: лимит считается по документам в индексе (виртуальные — отдельно), не по уникальным ID.
-  const indexedDocCount = indexDocCount(index);
-  const notice =
-    indexedDocCount > config.thresholds.dedupMaxDocs
-      ? `Проверка дубликатов SA-STR-025 отключена: в индексе ${indexedDocCount} документов, лимит thresholds.dedupMaxDocs=${config.thresholds.dedupMaxDocs}`
-      : undefined;
+  // P2-112: проверка дубликатов больше не отключается по лимиту dedupMaxDocs —
+  // инвертированный индекс находит дубликаты на корпусе любого размера, поэтому
+  // notice об отключении не формируется (поле конфига сохранено для совместимости).
+  const notice: string | undefined = undefined;
   // F-31.4: доменный профиль не заменяет проверку организацией — озвучиваем в отчёте явно.
   const domainNoticeText = config.domain
     ? `Доменный профиль «${config.domain}» требует валидации организации: проверки не являются сертификацией`

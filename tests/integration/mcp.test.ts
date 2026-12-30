@@ -230,6 +230,67 @@ describe('MCP server (official SDK v2, in-memory transport)', () => {
     expect(interviewText2).toContain('[REGISTRY] Какой срок пересмотра/ответа');
   });
 
+  // F-62.1: библиотека доменных промптов (7 профилей × 3 сценария) и ресурсы доменов.
+  it('F-62.1: 21 доменный промпт и ресурсы sa-kit://domains переиспользуют DOMAIN_PROFILES', async () => {
+    const prompts = await client.listPrompts();
+    const names = prompts.prompts.map((p) => p.name);
+    for (const domain of [
+      'bank',
+      'insurance',
+      'telecom',
+      'aspice',
+      'iec62304',
+      'gost',
+      'ecommerce',
+    ]) {
+      for (const kind of ['elicitation', 'review', 'interview']) {
+        expect(names, `${domain}-${kind}`).toContain(`${domain}-${kind}`);
+      }
+    }
+    const bankReview = await client.getPrompt({
+      name: 'bank-review',
+      arguments: { content: BAD_DOC },
+    });
+    const text = (bankReview.messages[0] as { content: { text?: string } }).content.text ?? '';
+    expect(text).toContain('SA-CUS-912');
+    expect(text).toContain('идемпотентность');
+    expect(text).toContain('не сертификация');
+    const bankElicitation = await client.getPrompt({ name: 'bank-elicitation' });
+    const elicitationText =
+      (bankElicitation.messages[0] as { content: { text?: string } }).content.text ?? '';
+    expect(elicitationText).toContain('115-ФЗ');
+
+    const list = await client.readResource({ uri: 'sa-kit://domains' });
+    const parsed = JSON.parse((list.contents[0] as { text?: string }).text ?? '{}') as unknown[];
+    expect(parsed).toHaveLength(7);
+    const bank = await client.readResource({ uri: 'sa-kit://domains/bank' });
+    const bankJson = JSON.parse((bank.contents[0] as { text?: string }).text ?? '{}') as {
+      name: string;
+      customRules: unknown[];
+    };
+    expect(bankJson.name).toBe('bank');
+    expect(bankJson.customRules.length).toBeGreaterThan(0);
+  });
+
+  // F-47: sa_graph_query поверх графа воркспейса (корень — репозиторий в тесте).
+  it('F-47: sa_graph_query hotspots/whatIf работают через MCP', async () => {
+    const hotspots = await client.callTool({
+      name: 'sa_graph_query',
+      arguments: { hotspots: 3 },
+    });
+    const payload = structured(hotspots) as { hotspots: { id: string; degree: number }[] };
+    expect(Array.isArray(payload.hotspots)).toBe(true);
+    expect(payload.hotspots.length).toBeGreaterThan(0);
+    expect(payload.hotspots[0]?.degree).toBeGreaterThanOrEqual(payload.hotspots[1]?.degree ?? 0);
+    const whatIf = await client.callTool({
+      name: 'sa_graph_query',
+      arguments: { whatIf: 'US-001' },
+    });
+    const wi = structured(whatIf) as { removed: string; orphaned: string[] };
+    expect(wi.removed).toBe('US-001');
+    expect(Array.isArray(wi.orphaned)).toBe(true);
+  });
+
   it('P0-1: sa_lint_structural строит индекс по воркспейсу (нет ложного SA-STR-010, дубликат → SA-STR-003)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sa-kit-mcp-ws-'));
     try {

@@ -37,6 +37,18 @@ describe('docs drift check (P2-51)', () => {
     expect(read('docs/INTEGRATION.md')).toContain('ci/gitlab-ci.example.yml');
   });
 
+  // P2-117.3: минимум Node в package.json обоснован в ADR-1 и согласован с lockfile.
+  it('P2-117.3: ADR-1 обосновывает engines.node фактическими зависимостями из pnpm-lock.yaml', () => {
+    const pkg = JSON.parse(read('package.json')) as { engines: { node: string } };
+    const adr = read('docs/ARCHITECTURE.md');
+    const lock = read('pnpm-lock.yaml');
+    expect(pkg.engines.node).toBe('>=22.12.0');
+    expect(adr).toContain('@hono/node-server@2.2.0');
+    expect(adr).toContain('vitest@5.1.2');
+    expect(lock).toContain("'@hono/node-server@2.2.0'");
+    expect(lock).toContain('>=22.12.0');
+  });
+
   it('BENCHMARK указывает фактическое число кейсов корпуса', () => {
     const benchmark = read('docs/BENCHMARK.md');
     expect(benchmark).toContain(`расширен с 53 до ${corpusLines} кейсов`);

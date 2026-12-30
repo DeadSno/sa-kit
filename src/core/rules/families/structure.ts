@@ -10,6 +10,7 @@ import {
   EARS_DOT,
   EARS_MODAL_SRC,
   escapeRegExp,
+  hasBusinessGoal,
   hasRegistryLink,
   isMeasurableAcItem,
   isNormativeSection,
@@ -27,6 +28,7 @@ import {
   termRelationsOf,
   termSynonymsOf,
 } from '../helpers.js';
+import { UNIT_SRC, unitInfo } from '../units.js';
 
 /** P2-70.3: семейство правил structure (SA-STR-034…SA-STR-047). */
 export const STRUCTURE_RULES: RuleDef[] = [
@@ -68,6 +70,25 @@ export const STRUCTURE_RULES: RuleDef[] = [
                 locateInSegment(segment, foundIndex, foundTrimmed.length),
               ),
             );
+          } else if (
+            trimmed &&
+            modalRe.test(trimmed) &&
+            /(средн[а-яё]*\s+(время|latency|response|отклик)|average\s+(latency|response)|mean\s+(latency|response))/i.test(
+              trimmed,
+            ) &&
+            !/(p9\d|перцентиль|percentile|процентиль)/i.test(trimmed)
+          ) {
+            // F-44.3: латентность средним значением маскирует хвосты распределения —
+            // нужен перцентиль («p95 < 200 мс»), а не «в среднем быстро» с числом.
+            const foundTrimmed = trimmed;
+            const foundIndex = s.index + lead;
+            countCapped(cap, out, () =>
+              diag(
+                'SA-STR-034',
+                `Латентность задана средним значением вместо перцентиля: укажите p95/p99 (например «p95 < 200 мс») — «${foundTrimmed.slice(0, 60)}»`,
+                locateInSegment(segment, foundIndex, foundTrimmed.length),
+              ),
+            );
           }
           s = sentenceRe.exec(text);
         }
@@ -98,10 +119,40 @@ export const STRUCTURE_RULES: RuleDef[] = [
         const kind = registry.trim().toLowerCase();
         const owner = fm.owner;
         if (
-          (kind === 'question' || kind === 'risk' || kind === 'assumption') &&
+          (kind === 'question' ||
+            kind === 'risk' ||
+            kind === 'assumption' ||
+            kind === 'conflict' ||
+            kind === 'raci') &&
           !(typeof owner === 'string' && owner.trim())
         ) {
           push(`Реестр (${kind}): не указан владелец (поле owner)`, topRange());
+        }
+        // F-51.1: RACI-запись обязана назвать роли и вид деятельности;
+        // запись журнала конфликтов — связать конфликт с требованиями.
+        if (kind === 'raci') {
+          const raciRoles = ['responsible', 'accountable', 'consulted', 'informed'];
+          if (!raciRoles.some((r) => fm[r] !== undefined && String(fm[r]).trim() !== '')) {
+            push(
+              'Реестр (raci): не указаны роли RACI (responsible/accountable/consulted/informed)',
+              topRange(),
+            );
+          }
+          if (!fm.activity && !fm.role) {
+            push(
+              'Реестр (raci): не указана деятельность/роль (поле activity или role)',
+              topRange(),
+            );
+          }
+        }
+        if (
+          kind === 'conflict' &&
+          !hasRegistryLink(doc.segments.map((s) => s.text).join(' '), config.ids.prefixes)
+        ) {
+          push(
+            'Реестр (conflict): нет ссылки на конфликтующие требования или внешний источник',
+            topRange(),
+          );
         }
         const due = fm.due;
         if (typeof due === 'string' && due.trim()) {
@@ -946,46 +997,9 @@ export const STRUCTURE_RULES: RuleDef[] = [
         /(?<![A-Za-zА-Яа-яЁё])(не\s+(?:должен|должна|должно|должны|обязан|обязана)|shall\s+not|must\s+not|should\s+not|shalln'?t|shouldn'?t|mustn'?t)(?![A-Za-zА-Яа-яЁё])/i;
       const POS_RE =
         /(?<![A-Za-zА-Яа-яЁё])(должен|должна|должно|должны|обязан|обязана|обязаны|shall|must|should)(?![A-Za-zА-Яа-яЁё])/i;
-      // F-33.2 (остаток): единицы вынесены в общие источники для NUM_SRC и RANGE_SRC
-      // и расширены (недели, мкс/µs, Мбит/с и Гбит/с, МБ/ГБ/ТБ латиницей, GB/TB, Гц/кГц/МГц).
-      const UNIT_SRC =
-        '%|процент(?:а|ов)?|percent(?:s)?|мкс|мксек(?:унд[а-яё]*)?|µs|us|microseconds?|мс|ms|миллисекунд[а-яё]*|milliseconds?|сек(?:унд[а-яё]*)?|sec(?:ond[s]?)?|с|s|мин(?:ут[а-яё]*)?|min(?:ute[s]?)?|час(?:а|ов)?|ч|h|hours?|нед(?:ел[ьяи]|ель|ями|ей)?|week?s?|дн(?:я|ей|ь)?|день|дня|дней|сут(?:ки|ок)|days?|байт[а-яё]*|bytes?|кб|kb|килобайт[а-яё]*|мб|mb|мегабайт[а-яё]*|гб|gb|гигабайт[а-яё]*|тб|tb|терабайт[а-яё]*|мбит\\/с|мбит\\s+в\\s+секунду|mbps|гбит\\/с|гбит\\s+в\\s+секунду|gbps|гц|кгц|мгц|hz|khz|mhz|руб(?:\\.|лей|ля|ль)?|₽|rub|usd|\\$|eur|€|запрос(?:ов|а)?\\s+в\\s+секунду|rps|qps|tps';
+      // F-33.2/P1-63.2: единицы и их нормализация — общий слой units.ts
+      // (NUM_SRC и RANGE_SRC ниже используют UNIT_SRC, unitInfo — оттуда же).
       const NUM_SRC = `(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s*(${UNIT_SRC})(?![A-Za-zА-Яа-яЁё0-9])`;
-      const unitInfo = (rawUnit: string): { dim: string; factor: number } | undefined => {
-        const u = rawUnit.toLowerCase().replaceAll('ё', 'е').replace(/\./g, '').trim();
-        if (u === '%' || /^процент/.test(u) || /^percent/.test(u))
-          return { dim: 'percent', factor: 1 };
-        if (u === 'мкс' || /^мксек/.test(u) || u === 'µs' || u === 'us' || /^microsecond/.test(u))
-          return { dim: 'time', factor: 0.000001 };
-        if (u === 'мс' || u === 'ms' || /^миллисекунд/.test(u) || /^millisecond/.test(u))
-          return { dim: 'time', factor: 0.001 };
-        if (u === 'с' || u === 's' || /^сек/.test(u) || /^sec/.test(u))
-          return { dim: 'time', factor: 1 };
-        if (/^мин/.test(u) || /^min/.test(u)) return { dim: 'time', factor: 60 };
-        if (u === 'ч' || u === 'h' || /^час/.test(u) || /^hour/.test(u))
-          return { dim: 'time', factor: 3600 };
-        if (/^(?:нед|week)/.test(u)) return { dim: 'time', factor: 604800 };
-        if (/^(?:дн|день|дня|дней|сут|day)/.test(u)) return { dim: 'time', factor: 86400 };
-        if (/^(?:байт|byte)/.test(u)) return { dim: 'bytes', factor: 1 };
-        if (u === 'кб' || u === 'kb' || /^килобайт/.test(u)) return { dim: 'bytes', factor: 1024 };
-        if (u === 'мб' || u === 'mb' || /^мегабайт/.test(u))
-          return { dim: 'bytes', factor: 1024 ** 2 };
-        if (u === 'гб' || u === 'gb' || /^гигабайт/.test(u))
-          return { dim: 'bytes', factor: 1024 ** 3 };
-        if (u === 'тб' || u === 'tb' || /^терабайт/.test(u))
-          return { dim: 'bytes', factor: 1024 ** 4 };
-        if (u === '₽' || u === 'rub' || /^руб/.test(u)) return { dim: 'rub', factor: 1 };
-        if (u === '$' || u === 'usd') return { dim: 'usd', factor: 1 };
-        if (u === '€' || u === 'eur') return { dim: 'eur', factor: 1 };
-        if (u === 'rps' || u === 'qps' || u === 'tps' || /в\s+секунду/.test(u))
-          return { dim: 'rps', factor: 1 };
-        if (/^(?:мбит|mbps)/.test(u)) return { dim: 'bps', factor: 1_000_000 };
-        if (/^(?:гбит|gbps)/.test(u)) return { dim: 'bps', factor: 1_000_000_000 };
-        if (u === 'гц' || u === 'hz') return { dim: 'freq', factor: 1 };
-        if (u === 'кгц' || u === 'khz') return { dim: 'freq', factor: 1000 };
-        if (u === 'мгц' || u === 'mhz') return { dim: 'freq', factor: 1_000_000 };
-        return undefined;
-      };
       interface NumHit {
         dim: string;
         value: number;
@@ -1554,29 +1568,8 @@ export const STRUCTURE_RULES: RuleDef[] = [
     defaultSeverity: 'warn',
     check: ({ doc, config }) => {
       if (!config.requirements?.requireBusinessGoal) return [];
-      const fm = doc.frontmatter ?? {};
-      const fmKeys = [
-        'businessGoal',
-        'goal',
-        'source',
-        'origin',
-        'rationale',
-        'businessCase',
-        'stakeholder',
-        'бизнесЦель',
-        'источник',
-      ];
-      const hasFmGoal = fmKeys.some((k) => {
-        const v = fm[k];
-        return (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0);
-      });
-      if (hasFmGoal) return [];
-      const goalHeadingRe =
-        /^(?:бизнес[-\s]?цель|цель|источник|обоснование|заинтересованн\w*|business\s+goal|goal|source|rationale|stakeholder)/i;
-      if (doc.headings.some((h) => goalHeadingRe.test(h.text.trim()))) return [];
-      const goalTokenRe =
-        /\b(?:BR|BG|GOAL|US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b|бизнес[-\s]?цел|источник:|обоснование:|заказчик:|business\s+goal:|source:/i;
-      if (doc.segments.some((s) => goalTokenRe.test(s.text))) return [];
+      // F-51.3: единый предикат с semantic-diff scope-creep (rules/helpers.ts).
+      if (hasBusinessGoal(doc)) return [];
       return [
         diag(
           'SA-STR-047',

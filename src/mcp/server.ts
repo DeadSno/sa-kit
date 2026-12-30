@@ -1,9 +1,15 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { CORE_VERSION } from '../core/index.js';
+import {
+  DOMAIN_PROFILE_NAMES,
+  type DomainPromptKind,
+  domainResourceContent,
+  getDomainPromptMessages,
+} from './domain-prompts.js';
 import { callTool, getInterviewMessages, getPromptMessages, readResourceContent } from './tools.js';
 
 export interface McpDeps {
@@ -280,6 +286,29 @@ export function createServer(deps: McpDeps = {}): McpServer {
   );
 
   server.registerTool(
+    'sa_graph_query',
+    {
+      description:
+        'Запросы к графу требований (F-47): GQL-lite query (impact/deps/without/cycles/orphans/hotspots), whatIf — последствия удаления, selectTests — выбор тестов по impact, hotspots — риск-узлы',
+      inputSchema: z.object({
+        query: z
+          .string()
+          .optional()
+          .describe(
+            'impact <ID> | deps <ID> | without <PATTERN> <RELATION|any> <PATTERN> | cycles [RELATION] | orphans | hotspots [N]',
+          ),
+        whatIf: z.string().optional().describe('ID узла для what-if удаления'),
+        selectTests: z.string().optional().describe('ID узла для выбора тестов по impact'),
+        hotspots: z
+          .union([z.boolean(), z.number()])
+          .optional()
+          .describe('true или N — топ узлов по степени'),
+      }),
+    },
+    async (args) => runTool('sa_graph_query', args, root),
+  );
+
+  server.registerTool(
     'sa_init_template',
     {
       description: 'Получить шаблон требования (читает, ничего не пишет)',
@@ -316,6 +345,29 @@ export function createServer(deps: McpDeps = {}): McpServer {
     async (args) => getInterviewMessages(args as unknown as Record<string, unknown>, root),
   );
 
+  // F-62.1: 7 доменных профилей × 3 сценария (elicitation/review/interview).
+  for (const domain of DOMAIN_PROFILE_NAMES) {
+    for (const kind of ['elicitation', 'review', 'interview'] as const) {
+      server.registerPrompt(
+        `${domain}-${kind}`,
+        {
+          description: `Доменный промпт «${domain}»: ${kind} (профиль — не сертификация; ничего не пишет)`,
+          argsSchema: z.object({
+            path: z.string().optional().describe('Путь к .md в воркспейсе'),
+            content: z.string().optional().describe('Текст документа'),
+          }),
+        },
+        async (args) =>
+          getDomainPromptMessages(
+            domain,
+            kind as DomainPromptKind,
+            args as unknown as Record<string, unknown>,
+            root,
+          ),
+      );
+    }
+  }
+
   const registerStatic = (name: string, uri: string, mimeType: string, title: string): void => {
     server.registerResource(name, uri, { title, mimeType }, async (u) => ({
       contents: [readResourceContent(u.href)],
@@ -340,6 +392,17 @@ export function createServer(deps: McpDeps = {}): McpServer {
     'sa-kit://config/schema',
     'application/json',
     'SA-Kit config JSON schema',
+  );
+  registerStatic('domains', 'sa-kit://domains', 'application/json', 'SA-Kit domain profiles');
+  server.registerResource(
+    'domain-profile',
+    new ResourceTemplate('sa-kit://domains/{name}', { list: undefined }),
+    { title: 'SA-Kit domain profile', mimeType: 'application/json' },
+    async (u) => {
+      const content = domainResourceContent(u.href);
+      if (!content) throw new Error(`Ресурс не найден: ${u.href}`);
+      return { contents: [content] };
+    },
   );
 
   return server;

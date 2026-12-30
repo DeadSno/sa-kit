@@ -1,10 +1,10 @@
 import { parse as parseYaml } from 'yaml';
 import type { ReqifItem } from '../exporter/index.js';
 import { extractDocxParagraphs, extractXlsxRows } from './office.js';
-import { extractPdfLines } from './pdf.js';
+import { extractPdfLines, type PdfDecodeQuality } from './pdf.js';
 
 export { buildXlsxWorkbook, extractXlsxRows, readZipEntries, writeZipEntries } from './office.js';
-export type { PdfLine } from './pdf.js';
+export type { PdfDecodeQuality, PdfLine } from './pdf.js';
 export { extractPdfLines } from './pdf.js';
 
 export interface ImportedMarkdownDoc {
@@ -577,8 +577,12 @@ function pdfProvenance(fileName: string, pages: number[]): string {
  * строкам с встроенным ID, иначе группы строк с модальностью (должен/shall/must
  * плюс строки-продолжения), иначе — один документ на файл. Провенанс: страница.
  */
-export function importPdf(buffer: Buffer, fileName = 'document.pdf'): ImportedMarkdownDoc[] {
-  const lines = extractPdfLines(buffer);
+export function importPdf(
+  buffer: Buffer,
+  fileName = 'document.pdf',
+  quality?: PdfDecodeQuality,
+): ImportedMarkdownDoc[] {
+  const lines = extractPdfLines(buffer, quality);
   const used = new Set<string>();
   const docs: ImportedMarkdownDoc[] = [];
   const idHeadRe = /^(?:\d+(?:\.\d+)*\.?\s+)?((?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6})\b\s*(.*)$/;

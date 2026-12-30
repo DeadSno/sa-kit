@@ -340,6 +340,89 @@ export function splitCollection(
   return out;
 }
 
+/**
+ * P2-116.1: разрезание большого .md/.adoc по заголовкам на части до `maxBytes`
+ * ДО применения капа размера. Frontmatter исходного файла сохраняется в каждой
+ * части; путь части получает суффикс `#chunk-N`, чтобы части не сливались.
+ * Если заголовков нет или одна секция больше капа — жёсткая нарезка по строкам.
+ */
+export function splitLargeDocument(
+  path: string,
+  source: string,
+  maxBytes: number,
+): { path: string; source: string }[] {
+  const buf = Buffer.from(source, 'utf8');
+  if (buf.length <= maxBytes) return [{ path, source }];
+  const lines = source.split('\n');
+  // Отделяем frontmatter (--- ... ---) — он нужен каждой части для id/type/title/status.
+  let fmEnd = -1;
+  if (lines[0]?.trim() === '---') {
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i]?.trim() === '---') {
+        fmEnd = i;
+        break;
+      }
+    }
+  }
+  const frontmatter = fmEnd >= 0 ? `${lines.slice(0, fmEnd + 1).join('\n')}\n` : '';
+  const bodyLines = fmEnd >= 0 ? lines.slice(fmEnd + 1) : lines;
+  const headRe = /^\s*(?:#{1,6}\s|= {1,6}|={1,5}\s)/;
+  const fmBytes = Buffer.byteLength(frontmatter, 'utf8');
+  const cap = Math.max(256, maxBytes - fmBytes);
+  const sections: string[][] = [];
+  let current: string[] = [];
+  for (const line of bodyLines) {
+    if (headRe.test(line) && current.length > 0) {
+      sections.push(current);
+      current = [];
+    }
+    current.push(line);
+  }
+  if (current.length > 0) sections.push(current);
+
+  const pieces: string[] = [];
+  let acc = '';
+  let accBytes = 0;
+  const pushAcc = (): void => {
+    if (acc.trim()) pieces.push(acc);
+    acc = '';
+    accBytes = 0;
+  };
+  for (const section of sections) {
+    const text = `${section.join('\n')}\n`;
+    const bytes = Buffer.byteLength(text, 'utf8');
+    if (bytes > cap) {
+      // Слишком длинная секция без подзаголовков: режем по строкам.
+      pushAcc();
+      let chunk = '';
+      let chunkBytes = 0;
+      for (const line of section) {
+        const l = `${line}\n`;
+        const lb = Buffer.byteLength(l, 'utf8');
+        if (chunkBytes + lb > cap && chunk) {
+          pieces.push(chunk);
+          chunk = '';
+          chunkBytes = 0;
+        }
+        chunk += l;
+        chunkBytes += lb;
+      }
+      if (chunk) pieces.push(chunk);
+      continue;
+    }
+    if (accBytes + bytes > cap && acc) pushAcc();
+    acc += text;
+    accBytes += bytes;
+  }
+  pushAcc();
+  // Всегда минимум одна часть — даже если это лишь frontmatter/пустое тело.
+  if (pieces.length === 0) pieces.push('');
+  return pieces.map((piece, idx) => ({
+    path: `${path}#chunk-${idx + 1}`,
+    source: `${frontmatter}${piece}`,
+  }));
+}
+
 /** Кэш парсинга по хэшу содержимого (P2-3.1/F-02): LRU, не более 256 документов. */
 const PARSE_CACHE_MAX = 256;
 const parseCache = new Map<string, ParsedDocument>();

@@ -1,7 +1,16 @@
-# Objective gate для agent-steward (F-17)
+# Objective gate для agent-steward (F-17, контракт F-60.1)
 
-SA-Kit выступает объективным гейтом: агент не закрывает story, пока `sa-kit lint`
-не зелёный для файлов этой истории.
+SA-Kit выступает **объективным гейтом качества требований** для coding-агентов:
+агент не закрывает story, пока `sa-kit lint` не зелёный для файлов этой истории,
+а steward-гейт принимает `scan`-результаты SA-Kit как критерий допуска к закрытию.
+Это **двусторонний контракт**:
+
+1. **SA-Kit → agent/steward**: детерминированный объективный отчёт (exit code +
+   JSON с диагностиками/метриками/скан-результатом), без субъективной
+   оценки «достаточно ли хорошо»; гейт не подменяет ревью или архитектурное решение.
+2. **Agent/steward → SA-Kit**: передаёт путь(и) файлов истории, конфиг и baseline,
+   интерпретирует только `exit 0` как допуск; `exit 1/2` блокирует закрытие story
+   и требует исправления диагностик (или ошибок ввода), а не «обхода» гейта.
 
 ## Контракт
 
@@ -26,13 +35,30 @@ node scripts/agent-steward-gate.mjs --path spec/us-001.md --config sa-kit.config
 ```
 
 Скрипт запускает собранный `dist/cli/index.js`, разбирает JSON, проверяет exit code
-и выводит перечень блокирующих правил (формат, пригодный для агента).
+и выводит перечень блокирующих правил (формат, пригодный для агента):
+
+```json
+{ "gate": "pass|blocked", "exitCode": 0|1, "score": 97, "errors": 0, "blocking": [] }
+```
+
+`gate=pass` возможен только при `exitCode=0`; при ошибке конфигурации/script-сбое
+скрипт возвращает `{"gate":"blocked","reason":"config-error"}` и exit 2. Steward
+принимает этот `scan`-результат как критерий допуска: `pass` → закрытие story
+разрешено; `blocked` → запрещено до исправления. Пример связки в CI:
+
+```bash
+npm run build
+node scripts/agent-steward-gate.mjs --path spec/us-001.md --config sa-kit.config.json
+```
+
+Физический сценарий связки (зелёный и блокирующий кейсы) — в
+`scripts/cli-physical-test.mjs` (F-60.2).
 
 ## Общий формат rule-pack
 
 `PackFileSchema` (`src/core/config/index.ts`) — общий контракт:
-`{ name?, rules: [{ id: SA-CUS-NNN, title, kind: pattern|required-heading|required-field|required-section|section-order|money-consistency, pattern, field?, message, severity, types? }] }`
-(`field` обязателен только для `required-field`; `types` ограничивает правило типами
+`{ name?, rules: [{ id: SA-CUS-NNN, title, kind: pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation|cross-doc|graph-policy, pattern?, field?, unit?, allowTextMentions?, relation?, targetPattern?, direction?, minCount?, maxCount?, forbidCycles?, message, severity, types? }] }`
+(`field` обязателен для `required-field`/`field-pattern`, `unit` — для `value-range`, `pattern` не требуется для `money-consistency`; `types` ограничивает правило типами
 `user-story|use-case|prd|nfr` — см. каталог [`PACKS.md`](PACKS.md)).
 Пак подключается через `packs: ["..."]` в `sa-kit.config.json`; ReDoS-гвард
 (`assertSafePattern`) обязателен для обоих потребителей.

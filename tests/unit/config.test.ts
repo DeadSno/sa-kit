@@ -10,6 +10,7 @@ import {
   DEFAULT_CONFIG,
   detectPresets,
   domainTemplateDoc,
+  domainTemplateSuite,
   loadConfig,
   parseConfig,
 } from '../../src/core/config/index.js';
@@ -393,6 +394,20 @@ describe('config', () => {
     expect(bank).toContain('## Критерии приёмки');
     expect(bank).toContain('id: FR-001');
     expect(() => domainTemplateDoc('space')).toThrow(/Неизвестный домен/);
+  });
+
+  it('F-49.4: domainTemplateSuite даёт связный комплект BRD→SRS→UC→TC с доменными реквизитами', () => {
+    const suite = domainTemplateSuite('bank');
+    expect(suite.map((d) => d.file)).toEqual(['brd.md', 'srs.md', 'uc.md', 'tc.md']);
+    expect(suite[0]?.content).toContain('id: FR-001');
+    expect(suite[1]?.content).toContain('derives: FR-001');
+    expect(suite[2]?.content).toContain('refines: FR-002');
+    expect(suite[3]?.content).toContain('verifies: FR-002');
+    expect(suite[3]?.content).toContain('type: test-case');
+    for (const d of suite) {
+      expect(d.content, d.file).toContain('regulatoryBasis: <указать значение>');
+      expect(d.content, d.file).toContain('## Аудит операций');
+    }
   });
 
   it('F-31.2/F-31.3: доменные профили содержат проверки обязательных разделов', () => {

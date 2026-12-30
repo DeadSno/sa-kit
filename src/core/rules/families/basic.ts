@@ -17,9 +17,13 @@ import { countCapped, diag, diagCap, finishDiagCap, type RuleDef } from '../cont
 import {
   DE_VAGUE_WORDS,
   EN_VAGUE_WORDS,
+  ES_VAGUE_WORDS,
   FR_VAGUE_WORDS,
+  PL_VAGUE_WORDS,
+  PT_VAGUE_WORDS,
   RU_STEM_BY_WORD,
   RU_VAGUE_WORDS,
+  UK_VAGUE_WORDS,
 } from '../dictionaries.js';
 import {
   BENEFIT_RE,
@@ -110,7 +114,7 @@ export const BASIC_RULES: RuleDef[] = [
 
   {
     id: 'SA-STR-004',
-    title: 'Обязательные поля frontmatter: type, title, status',
+    title: 'Обязательные поля frontmatter: type, title, status; формат PM-полей priority/rice',
     defaultSeverity: 'error',
     check: ({ doc }) => {
       const fm = doc.frontmatter;
@@ -120,6 +124,85 @@ export const BASIC_RULES: RuleDef[] = [
         if (!fm[field]) {
           out.push(
             diag('SA-STR-004', `Не заполнено обязательное поле frontmatter "${field}"`, topRange()),
+          );
+        }
+      }
+      // F-51.3: PM-поля — приоритет MoSCoW и оценка RICE (reach/impact/confidence/effort),
+      // примитивные или вложенным объектом rice: {...}; нарушения — warn (формат, не наличие).
+      const priority = fm.priority;
+      if (priority !== undefined && priority !== null && String(priority).trim() !== '') {
+        // Известные шкалы: MoSCoW, high/medium/low (табличные шаблоны ZooTicket), P0..P3.
+        const PRIORITY_VALUES = new Set([
+          'must',
+          'should',
+          'could',
+          'wont',
+          "won't",
+          'must-have',
+          'should-have',
+          'could-have',
+          "won't-have",
+          'high',
+          'medium',
+          'low',
+          'critical',
+          'major',
+          'minor',
+          'p0',
+          'p1',
+          'p2',
+          'p3',
+        ]);
+        if (!PRIORITY_VALUES.has(String(priority).trim().toLowerCase())) {
+          out.push(
+            diag(
+              'SA-STR-004',
+              `Некорректный приоритет "${priority}": ожидается известная шкала (MoSCoW must|should|could|wont, high|medium|low или P0..P3)`,
+              topRange(),
+              'warn',
+            ),
+          );
+        }
+      }
+      const riceRaw = fm.rice;
+      const riceObj =
+        riceRaw && typeof riceRaw === 'object' && !Array.isArray(riceRaw)
+          ? (riceRaw as Record<string, unknown>)
+          : undefined;
+      const flatKeys = ['riceReach', 'riceImpact', 'riceConfidence', 'riceEffort'] as const;
+      const hasFlat = flatKeys.some((k) => fm[k] !== undefined);
+      if (riceObj !== undefined || hasFlat) {
+        const riceIssues: string[] = [];
+        const pickNum = (key: string, flatKey: string): number | undefined => {
+          const v = riceObj?.[key] ?? fm[flatKey];
+          if (v === undefined || v === null || v === '') return undefined;
+          const n = typeof v === 'number' ? v : Number(String(v));
+          return Number.isFinite(n) ? n : NaN;
+        };
+        const reach = pickNum('reach', 'riceReach');
+        const impact = pickNum('impact', 'riceImpact');
+        const confidence = pickNum('confidence', 'riceConfidence');
+        const effort = pickNum('effort', 'riceEffort');
+        if (reach === undefined) riceIssues.push('нет поля rice.reach');
+        else if (Number.isNaN(reach) || reach < 0)
+          riceIssues.push('rice.reach должно быть числом ≥ 0');
+        if (impact === undefined) riceIssues.push('нет поля rice.impact');
+        else if (Number.isNaN(impact) || impact < 0 || impact > 3)
+          riceIssues.push('rice.impact должно быть числом 0..3');
+        if (confidence === undefined) riceIssues.push('нет поля rice.confidence');
+        else if (Number.isNaN(confidence) || confidence < 0 || confidence > 100)
+          riceIssues.push('rice.confidence должно быть числом 0..1 или 0..100');
+        if (effort === undefined) riceIssues.push('нет поля rice.effort');
+        else if (Number.isNaN(effort) || effort <= 0)
+          riceIssues.push('rice.effort должно быть числом > 0');
+        if (riceIssues.length > 0) {
+          out.push(
+            diag(
+              'SA-STR-004',
+              `Некорректная оценка RICE: ${riceIssues.join('; ')}`,
+              topRange(),
+              'warn',
+            ),
           );
         }
       }
@@ -203,6 +286,19 @@ export const BASIC_RULES: RuleDef[] = [
       }
       if (config.dictionaries.languages.includes('fr')) {
         for (const w of FR_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      // F-42.3: словари es/pt/uk/pl для правил ясности (расширение списка языков).
+      if (config.dictionaries.languages.includes('es')) {
+        for (const w of ES_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      if (config.dictionaries.languages.includes('pt')) {
+        for (const w of PT_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      if (config.dictionaries.languages.includes('uk')) {
+        for (const w of UK_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
+      }
+      if (config.dictionaries.languages.includes('pl')) {
+        for (const w of PL_VAGUE_WORDS) pushTerm(w.toLowerCase(), escapeRegExp(w));
       }
       for (const w of config.dictionaries.extra) pushTerm(w.toLowerCase(), escapeRegExp(w));
       const compiledTerms = terms.map((term) => ({

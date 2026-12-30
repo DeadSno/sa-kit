@@ -3,6 +3,7 @@ import {
   DEFAULT_CONFIG,
   runStructural,
   type SaKitConfig,
+  validateCustomRules,
 } from '../../src/core/index.js';
 
 /**
@@ -217,6 +218,76 @@ describe('F-31.2: согласованность валют и лимитов (m
     expect(
       run912('Комиссия составляет 100 ₽. Лимит на перевод равен 1000 ₽. Лимит на снятие 5000 ₽.'),
     ).toHaveLength(0);
+  });
+
+  // P2-111: обмен — не мультивалютность; EN limit конфликтует; GBP/KZT видны;
+  // мультивалютность — info, противоречие лимита — на severity правила (warn).
+  it('P2-111: обменный контекст чист, EN limit противоречие ловится, GBP/KZT распознаются', () => {
+    expect(run912('Обмен валют: 100 USD → 9000 ₽ по курсу операции.')).toHaveLength(0);
+
+    const enConflict = run912(
+      'The limit on transactions is 1000. The limit on transactions is 2000.',
+    );
+    expect(enConflict.some((d) => d.message.includes('Противоречие лимита'))).toBe(true);
+    expect(enConflict.find((d) => d.message.includes('Противоречие лимита'))?.severity).toBe(
+      'warn',
+    );
+
+    const gbpKzt = run912('Комиссия составляет 100 £. Оплата равна 200 KZT.');
+    const currencyDiag = gbpKzt.find((d) => d.message.includes('Несогласованные валюты'));
+    expect(currencyDiag).toBeTruthy();
+    expect(currencyDiag?.message).toContain('gbp');
+    expect(currencyDiag?.message).toContain('kzt');
+    expect(currencyDiag?.severity).toBe('info');
+  });
+
+  // F-49.1: содержательные проверки платёжного профиля по required-tokens + whenPattern.
+  it('F-49.1: платёжное требование проверяет нормативную базу, идемпотентность/сверку/округление и иерархию лимитов', () => {
+    const allOf = (body: string) =>
+      (
+        runStructural(
+          [
+            {
+              path: 'a.md',
+              source: goldenDoc('regulatoryBasis', `## Аудит операций\n\n${body}`).replace(
+                '## Идемпотентность и 2FA/SCA\n\nПовтор запроса с тем же ключом не создаёт платёж; требуется сильная аутентификация.\n\n',
+                '',
+              ),
+            },
+          ],
+          applyDomainProfile(structuredClone(DEFAULT_CONFIG), 'bank'),
+        ).files[0]?.diagnostics ?? []
+      ).filter((d) => ['SA-CUS-915', 'SA-CUS-916', 'SA-CUS-917'].includes(d.ruleId));
+
+    const bad = allOf('Платёж по карте проходит через эквайринг. Лимит на перевод равен 1000 ₽.');
+    expect(bad.some((d) => d.ruleId === 'SA-CUS-915')).toBe(true);
+    expect(bad.some((d) => d.ruleId === 'SA-CUS-916')).toBe(true);
+    expect(bad.some((d) => d.ruleId === 'SA-CUS-917')).toBe(true);
+
+    const good = allOf(
+      'Платёж по карте проходит через эквайринг по 115-ФЗ и PCI DSS. «Ключ идемпотентности» исключает повтор, проводится ежедневная сверка (reconciliation) и округление (rounding modes). Иерархия лимитов: разовый, дневной и месячный на уровне клиента; лимит на перевод равен 1000 ₽.',
+    );
+    expect(
+      good.filter((d) => ['SA-CUS-915', 'SA-CUS-916', 'SA-CUS-917'].includes(d.ruleId)),
+    ).toEqual([]);
+  });
+
+  it('P2-111.3: pattern:"" допустим для money-consistency', () => {
+    expect(() =>
+      validateCustomRules(
+        [
+          {
+            id: 'SA-CUS-912',
+            title: 't',
+            kind: 'money-consistency',
+            pattern: '',
+            message: 'Валюты: {currencies}',
+            severity: 'warn',
+          },
+        ],
+        'pack.json',
+      ),
+    ).not.toThrow();
   });
 });
 

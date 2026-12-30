@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CORE_VERSION,
   type CustomRuleConfig,
   DEFAULT_CONFIG,
   loadConfig,
+  packCompatibilityError,
   runStructural,
   validateCustomRules,
 } from '../../src/core/index.js';
@@ -446,6 +448,7 @@ describe('P2-95: новые kind декларативных правил', () =>
       title: 'Диапазон времени ответа',
       kind: 'value-range',
       pattern: '1..10',
+      unit: 'с',
       message: 'Значение {match} вне диапазона {range}',
       severity: 'warn',
     },
@@ -473,9 +476,250 @@ describe('P2-95: новые kind декларативных правил', () =>
     expect(good.files[0]?.diagnostics.map((d) => d.ruleId)).toEqual([]);
   });
 
+  // P1-62: required-relation не самоудовлетворяется собственным ID и не
+  // засчитывает прозовое упоминание без явного opt-in.
+  it('P1-62: собственный ID в заголовке не удовлетворяет required-relation; проза — только с allowTextMentions', () => {
+    const relationRule: CustomRuleConfig = {
+      id: 'SA-CUS-103',
+      title: 'Связь с требованием',
+      kind: 'required-relation',
+      pattern: '^FR-',
+      message: 'Нет связи с требованием {pattern}',
+      severity: 'warn',
+    };
+    const cfgFor = (rule: CustomRuleConfig) => {
+      const cfg = structuredClone(DEFAULT_CONFIG);
+      cfg.customRules = [rule];
+      return cfg;
+    };
+    const idsOf = (report: ReturnType<typeof runStructural>) =>
+      (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId);
+
+    // FR-документ: собственный id FR-01 в frontmatter и в заголовке, связей нет → срабатывает.
+    const frSource = `---\nid: FR-01\ntype: prd\ntitle: FR-01 Заголовок\nstatus: draft\n---\n\n# FR-01: требование\n\nСистема должна работать.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n`;
+    expect(
+      idsOf(runStructural([{ path: 'fr.md', source: frSource }], cfgFor(relationRule))),
+    ).toContain('SA-CUS-103');
+    // И с opt-in: собственные/заголовочные ID целью не бывают.
+    expect(
+      idsOf(
+        runStructural(
+          [{ path: 'fr.md', source: frSource }],
+          cfgFor({ ...relationRule, allowTextMentions: true }),
+        ),
+      ),
+    ).toContain('SA-CUS-103');
+
+    // US-документ упоминает FR-99 только в прозе: по умолчанию срабатывает.
+    const usSource = wrap('Реализует FR-99 из смежного документа.', 'user-story');
+    expect(
+      idsOf(runStructural([{ path: 'us.md', source: usSource }], cfgFor(relationRule))),
+    ).toContain('SA-CUS-103');
+    // С явным opt-in прозовое упоминание засчитывается.
+    expect(
+      idsOf(
+        runStructural(
+          [{ path: 'us.md', source: usSource }],
+          cfgFor({ ...relationRule, allowTextMentions: true }),
+        ),
+      ),
+    ).not.toContain('SA-CUS-103');
+
+    // Явная связь в relations засчитывается всегда.
+    const linked = usSource.replace(
+      'status: draft\n',
+      'status: draft\nrelations:\n  - implements: FR-001\n',
+    );
+    expect(
+      idsOf(runStructural([{ path: 'us.md', source: linked }], cfgFor(relationRule))),
+    ).not.toContain('SA-CUS-103');
+  });
+
   it('value-range отклоняет некорректный диапазон при загрузке конфига', () => {
     expect(() =>
       validateCustomRules([{ ...(rules[1] as CustomRuleConfig), pattern: 'abc' }], 'rules.json'),
     ).toThrow(/value-range требует диапазон/);
+    // P1-63.3: без единицы диапазон не привязан ни к чему — ошибка манифеста.
+    const noUnit: CustomRuleConfig = { ...(rules[1] as CustomRuleConfig) };
+    delete noUnit.unit;
+    expect(() => validateCustomRules([noUnit], 'rules.json')).toThrow(/требует поле unit/);
+  });
+
+  // P1-63: value-range привязан к единице и размерности; конверсия мс/с.
+  it('P1-63: чужая размерность не срабатывает, своя — с конверсией', () => {
+    const latency: CustomRuleConfig = {
+      id: 'SA-CUS-104',
+      title: 'Задержка',
+      kind: 'value-range',
+      pattern: '0..500',
+      unit: 'мс',
+      message: 'Значение {match} вне диапазона {range} {unit}',
+      severity: 'warn',
+    };
+    const capacity: CustomRuleConfig = {
+      id: 'SA-CUS-105',
+      title: 'Объём',
+      kind: 'value-range',
+      pattern: '0..500',
+      unit: 'GB',
+      message: 'Значение {match} вне диапазона {range} {unit}',
+      severity: 'warn',
+    };
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.customRules = [latency, capacity];
+    const idsOf = (body: string) =>
+      (
+        runStructural([{ path: 'a.md', source: wrap(body) }], structuredClone(cfg)).files[0]
+          ?.diagnostics ?? []
+      )
+        .filter((d) => d.ruleId.startsWith('SA-CUS-1'))
+        .map((d) => d.ruleId);
+
+    expect(idsOf('Нагрузка 600 кг.')).toEqual([]); // масса ≠ время/объём
+    expect(idsOf('Задержка 600 мс.')).toEqual(['SA-CUS-104']); // своя единица, вне диапазона
+    expect(idsOf('Хранилище 900 GB.')).toEqual(['SA-CUS-105']); // GB теперь в размерностях
+    expect(idsOf('До 900 users одновременно.')).toEqual([]); // пользователи ≠ GB
+
+    // Конверсия: диапазон в секундах, текст в мс.
+    const seconds: CustomRuleConfig = { ...latency, id: 'SA-CUS-106', pattern: '1..10', unit: 'с' };
+    const cfg2 = structuredClone(DEFAULT_CONFIG);
+    cfg2.customRules = [seconds];
+    const secIds = (body: string) =>
+      (runStructural([{ path: 'a.md', source: wrap(body) }], cfg2).files[0]?.diagnostics ?? [])
+        .filter((d) => d.ruleId === 'SA-CUS-106')
+        .map((d) => d.message);
+    expect(secIds('Ответ за 1500 мс.')).toEqual([]); // 1.5 с — внутри 1..10
+    expect(secIds('Ответ за 25000 мс.')).toHaveLength(1); // 25 с — вне
+    expect(secIds('Ответ за 25000 мс.')[0]).toContain('25');
+  });
+});
+
+describe('F-50.1: совместимость версии пака с ядром', () => {
+  const pack = (coreVersion?: string) => ({
+    rules: [] as CustomRuleConfig[],
+    ...(coreVersion ? { coreVersion } : {}),
+  });
+
+  it('exact/>=/caret и отсутствие требования', () => {
+    expect(packCompatibilityError(pack(), CORE_VERSION)).toBeNull();
+    expect(packCompatibilityError(pack(CORE_VERSION), CORE_VERSION)).toBeNull();
+    expect(packCompatibilityError(pack(`>=${CORE_VERSION}`), CORE_VERSION)).toBeNull();
+    expect(packCompatibilityError(pack(`^${CORE_VERSION}`), CORE_VERSION)).toBeNull();
+    expect(packCompatibilityError(pack('99.0.0'), CORE_VERSION)).toContain(
+      'требует ядро версии 99.0.0',
+    );
+    expect(packCompatibilityError(pack('>=99.0.0'), CORE_VERSION)).toContain('>=99.0.0');
+    expect(packCompatibilityError(pack('^99.0.0'), CORE_VERSION)).toContain('^99.0.0');
+    expect(packCompatibilityError(pack('banana'), CORE_VERSION)).toContain(
+      'некорректное требование',
+    );
+    expect(packCompatibilityError(pack('>=banana'), CORE_VERSION)).toContain(
+      'некорректное требование',
+    );
+  });
+});
+
+describe('F-41: cross-doc и graph-policy kinds поверх графа', () => {
+  const doc = (
+    id: string,
+    type: string,
+    relations?: string[],
+  ): { path: string; source: string } => ({
+    path: `${id.toLowerCase()}.md`,
+    source: `---\nid: ${id}\ntype: ${type}\ntitle: ${id}\nstatus: draft\n${relations ? `relations:\n${relations.map((r) => `  - ${r}\n`).join('')}` : ''}---\n\n# ${id}\n\nСистема работает.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`,
+  });
+  const hits = (report: ReturnType<typeof runStructural>, ruleId: string) =>
+    report.files.flatMap((f) => f.diagnostics.filter((d) => d.ruleId === ruleId));
+
+  it('cross-doc: каждый FR обязан иметь входящий verifies от TC', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.customRules = [
+      {
+        id: 'SA-CUS-301',
+        title: 'FR покрыт тестом',
+        kind: 'cross-doc',
+        pattern: '^FR-',
+        targetPattern: '^TC-',
+        relation: 'verifies',
+        direction: 'incoming',
+        message: 'FR {id}: найдено {found} verifies-связей от TC (минимум {min})',
+        severity: 'error',
+      },
+    ];
+    const report = runStructural(
+      [doc('FR-001', 'prd'), doc('FR-002', 'prd'), doc('TC-002', 'prd', ['verifies: FR-002'])],
+      cfg,
+    );
+    const found = hits(report, 'SA-CUS-301');
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toContain('FR-001');
+    expect(found[0]?.message).toContain('найдено 0');
+  });
+
+  it('cross-doc: maxCount и graph-policy: запрет циклов depends-on', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.customRules = [
+      {
+        id: 'SA-CUS-302',
+        title: 'Не более двух исходящих depends-on',
+        kind: 'graph-policy',
+        pattern: '^FR-',
+        relation: 'depends-on',
+        maxCount: 2,
+        forbidCycles: false,
+        message: 'FR {id}: {found} исходящих depends-on > {max}',
+        severity: 'warn',
+      },
+      {
+        id: 'SA-CUS-303',
+        title: 'Циклы depends-on запрещены',
+        kind: 'graph-policy',
+        pattern: '^FR-',
+        relation: 'depends-on',
+        message: 'Цикл: {cycle}',
+        severity: 'error',
+      },
+    ];
+    const report = runStructural(
+      [
+        doc('FR-001', 'prd', ['depends-on: FR-002', 'depends-on: FR-003', 'depends-on: FR-004']),
+        doc('FR-002', 'prd', ['depends-on: FR-001']),
+        doc('FR-003', 'prd'),
+        doc('FR-004', 'prd'),
+      ],
+      cfg,
+    );
+    expect(hits(report, 'SA-CUS-302')).toHaveLength(1); // только FR-001 с тремя связями
+    const cycles = hits(report, 'SA-CUS-303');
+    expect(cycles.length).toBeGreaterThanOrEqual(1);
+    expect(cycles[0]?.message).toContain('FR-001');
+    expect(cycles[0]?.message).toContain('FR-002');
+  });
+
+  it('F-41: валидация cross-doc/graph-policy', () => {
+    const base: CustomRuleConfig = {
+      id: 'SA-CUS-304',
+      title: 't',
+      kind: 'cross-doc',
+      pattern: '^FR-',
+      message: 'm',
+      severity: 'warn',
+    };
+    expect(() => validateCustomRules([base], 'pack.json')).toThrow(/требует targetPattern/);
+    expect(() =>
+      validateCustomRules([{ ...base, targetPattern: '^TC-', relation: 'nope' }], 'pack.json'),
+    ).toThrow(/неизвестный тип связи/);
+    expect(() =>
+      validateCustomRules(
+        [{ ...base, targetPattern: '^TC-', minCount: 3, maxCount: 1 }],
+        'pack.json',
+      ),
+    ).toThrow(/больше maxCount/);
+    expect(() =>
+      validateCustomRules([{ ...base, targetPattern: '^TC-' }], 'pack.json'),
+    ).not.toThrow();
+    expect(() =>
+      validateCustomRules([{ ...base, kind: 'graph-policy', pattern: '' }], 'pack.json'),
+    ).not.toThrow();
   });
 });

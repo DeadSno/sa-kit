@@ -33,6 +33,37 @@ export function hasHeading(doc: ParsedDocument, re: RegExp): boolean {
 }
 
 /**
+ * F-51.3/F-30.2: бизнес-цель/источник требования — frontmatter-поля цели,
+ * секция «Бизнес-цель» или ссылка на цель/заказчика в тексте.
+ * Единый источник для SA-STR-047 и semantic-diff scope-creep.
+ */
+export function hasBusinessGoal(doc: ParsedDocument): boolean {
+  const fm = doc.frontmatter ?? {};
+  const fmKeys = [
+    'businessGoal',
+    'goal',
+    'source',
+    'origin',
+    'rationale',
+    'businessCase',
+    'stakeholder',
+    'бизнесЦель',
+    'источник',
+  ];
+  const hasFmGoal = fmKeys.some((k) => {
+    const v = fm[k];
+    return (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0);
+  });
+  if (hasFmGoal) return true;
+  const goalHeadingRe =
+    /^(?:бизнес[-\s]?цель|цель|источник|обоснование|заинтересованн\w*|business\s+goal|goal|source|rationale|stakeholder)/i;
+  if (doc.headings.some((h) => goalHeadingRe.test(h.text.trim()))) return true;
+  const goalTokenRe =
+    /\b(?:BR|BG|GOAL|US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6}\b|бизнес[-\s]?цел|источник:|обоснование:|заказчик:|business\s+goal:|source:/i;
+  return doc.segments.some((s) => goalTokenRe.test(s.text));
+}
+
+/**
  * SA-STR-009 (P2-84/P1-58): негативный сценарий — заголовок со стемом либо
  * предложение со стемом с начала слова («сбор» не считается, `terror` не
  * содержит `error`) и условием (при/если/…) или действием обработки
@@ -113,6 +144,9 @@ export function registryKindFromHeading(text: string): string | undefined {
   if (/^(?:реестр\s+)?(?:adr|архитектурн[а-я]*\s+решени)/.test(t)) return 'adr';
   if (/^(?:реестр\s+)?(?:стейкхолдер|заинтересованн)/.test(t)) return 'stakeholder';
   if (/^(?:реестр\s+)?ограничен/.test(t)) return 'constraint';
+  // F-51.1: RACI-матрица и журнал конфликтов.
+  if (/^(?:реестр\s+)?(?:raci|матриц[а-я]*\s+(?:raci|ответственност))/.test(t)) return 'raci';
+  if (/^(?:журнал\s+|реестр\s+)?конфликт/.test(t)) return 'conflict';
   return undefined;
 }
 
@@ -446,6 +480,98 @@ export function dedupWordsOf(doc: ParsedDocument): Set<string> {
  * спискам индекса; виртуальные документы коллекций — отдельные документы, документы
  * без ID в индекс не попадают и в сравнение дубликатов не участвуют.
  */
+/**
+ * P2-112.1: инвертированный индекс слов дедупликации по воркспейсу (слово → документы),
+ * строится один раз на объект индекса (WeakMap, как INDEX_DOC_COUNT_CACHE ниже) —
+ * вместо попарного Jaccard O(N²) кандидаты в дубликаты берутся только из документов,
+ * делящих слова с проверяемым. Метод точный: пересечение считается по тем же словам,
+ * пара без общих слов не может дать Jaccard ≥ порога.
+ */
+export interface DedupCandidateIndex {
+  postings: Map<string, ParsedDocument[]>;
+  idsByDoc: Map<ParsedDocument, string[]>;
+}
+
+export const DEDUP_INDEX_CACHE = new WeakMap<WorkspaceIndex, DedupCandidateIndex>();
+
+export function dedupIndexOf(index: WorkspaceIndex): DedupCandidateIndex {
+  const cached = DEDUP_INDEX_CACHE.get(index);
+  if (cached) return cached;
+  const postings = new Map<string, ParsedDocument[]>();
+  const idsByDoc = new Map<ParsedDocument, string[]>();
+  const seen = new Set<ParsedDocument>();
+  for (const [id, docs] of index) {
+    for (const d of docs) {
+      const ids = idsByDoc.get(d);
+      if (ids) ids.push(id);
+      else idsByDoc.set(d, [id]);
+      if (seen.has(d)) continue;
+      seen.add(d);
+      for (const w of dedupWordsOf(d)) {
+        const list = postings.get(w);
+        if (list) list.push(d);
+        else postings.set(w, [d]);
+      }
+    }
+  }
+  const built = { postings, idsByDoc };
+  DEDUP_INDEX_CACHE.set(index, built);
+  return built;
+}
+
+/**
+ * P2-112.1: совпадения SA-STR-025 (Jaccard ≥ 0.85) через инвертированный индекс:
+ * пересечение по общим словам — из posting-списков, не попарным перебором всех
+ * документов. Семантика совпадает с прежним попарным кодом (по одной записи на
+ * пару «документ × объявленный ID другого документа»).
+ */
+export function dedupMatchesOf(
+  index: WorkspaceIndex,
+  doc: ParsedDocument,
+  ownId: string,
+): { otherId: string; similarity: number }[] {
+  const ownWords = dedupWordsOf(doc);
+  if (ownWords.size === 0) return [];
+  const { postings, idsByDoc } = dedupIndexOf(index);
+  // P2-112.2: prefix-filter поверх инвертированного индекса. При Jaccard ≥ 0.85
+  // пересечение |A∩B| ≥ ⌈0.85·|A|⌉, поэтому какая-то часть первых
+  // |A|−⌈0.85·|A|⌉+1 слов A (глобальный порядок — по частоте в корпусе, редкие
+  // первыми) обязана встретиться в B: кандидаты берём только по posting-спискам
+  // префиксных слов, а пересечение считаем точно по множествам. Фильтр точный
+  // (ложных пропусков нет), на корпусе с общими словами он срезает почти всех.
+  const threshold = 0.85;
+  const prefixLen = ownWords.size - Math.ceil(threshold * ownWords.size) + 1;
+  const sorted = [...ownWords].sort((x, y) => {
+    const fx = postings.get(x)?.length ?? 0;
+    const fy = postings.get(y)?.length ?? 0;
+    return fx - fy || (x < y ? -1 : 1);
+  });
+  const candidates = new Set<ParsedDocument>();
+  for (const w of sorted.slice(0, prefixLen)) {
+    for (const other of postings.get(w) ?? []) {
+      if (other !== doc) candidates.add(other);
+    }
+  }
+  const matches: { otherId: string; similarity: number }[] = [];
+  for (const other of candidates) {
+    const otherWords = dedupWordsOf(other);
+    if (otherWords.size === 0) continue;
+    // Точное пересечение по меньшему множеству.
+    const [small, large] =
+      ownWords.size <= otherWords.size ? [ownWords, otherWords] : [otherWords, ownWords];
+    let inter = 0;
+    for (const w of small) if (large.has(w)) inter++;
+    const union = ownWords.size + otherWords.size - inter;
+    const similarity = union === 0 ? 0 : inter / union;
+    if (similarity < threshold) continue;
+    for (const otherId of idsByDoc.get(other) ?? []) {
+      if (otherId === ownId) continue;
+      matches.push({ otherId, similarity });
+    }
+  }
+  return matches;
+}
+
 export const INDEX_DOC_COUNT_CACHE = new WeakMap<WorkspaceIndex, number>();
 
 export function indexDocCount(index: WorkspaceIndex): number {

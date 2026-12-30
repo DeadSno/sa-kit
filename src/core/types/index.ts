@@ -86,14 +86,17 @@ export interface FileReport {
 
 /**
  * Метрики качества требований (F-05), шкала 0–100:
- * completeness — доля заполненных обязательных полей (id/type/title/status);
- * clarity — 100 минус 2 балла за каждое слово-туман (SA-STR-006), среднее по документам;
+ * completeness — доля заполненных обязательных элементов с учётом типа документа
+ * (P2-113.1: база id/type/title/status + триада US / акторы·цель·потоки UC /
+ * поля схемы NFR);
+ * clarity — 100 минус 2 балла за каждую диагностику семейства ясности
+ * (P2-113.2: SA-STR-006/018/019/028/029/031/032/033), среднее по документам;
  * testability — доля измеримых пунктов AC среди всех пунктов AC (тот же предикат,
  * что SA-STR-021: число с единицей, пороговое сравнение или HTTP-код);
  * traceability — доля объявленных ID, покрытых тестами из tracer (F-37.1: считается,
  *   когда trace-контур задан, иначе null);
  * consistency — доля документов без ошибок;
- * ambiguityRate/duplicateRate — доли документов с SA-STR-006/025 (F-37.1).
+ * ambiguityRate/duplicateRate — доли документов с диагностиками семейства ясности / SA-STR-025 (F-37.1, P2-113.2).
  */
 export interface QualityMetrics {
   completeness: number;
@@ -102,12 +105,19 @@ export interface QualityMetrics {
   testability: number | null;
   traceability: number | null;
   consistency: number;
-  /** F-37.1: доля документов с хотя бы одной диагностикой SA-STR-006, %. */
+  /** F-37.1/P2-113.2: доля документов с хотя бы одной диагностикой семейства ясности, %. */
   ambiguityRate: number;
   /** F-37.1: доля документов с хотя бы одной диагностикой SA-STR-025, %. */
   duplicateRate: number;
   /** F-37.1: доля NFR-документов с полной схемой (metric/measurement/conditions/window); null, если NFR нет. */
   nfrCompleteness: number | null;
+  /**
+   * P2-114.2: сырой штраф (error=10/warn=3/info=1 по показанным диагностикам) на документ;
+   * опционально в типе для совместимости ручных отчётов, ядро всегда вычисляет.
+   */
+  penaltyPerRequirement?: number;
+  /** P2-114.2: сырой штраф на 1000 слов сегментов; null, если слов нет. */
+  penaltyPerThousandWords?: number | null;
 }
 
 /** P2-69.3: структурированное уведомление уровня прогона (аддитивно к строковому notice). */

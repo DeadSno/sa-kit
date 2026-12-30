@@ -14,6 +14,8 @@ export const GATE_MAX_METRICS = ['ambiguityRate', 'duplicateRate'] as const;
 
 export interface GatePolicy {
   minScore?: number;
+  /** P2-114.1: порог худшего файла — сравнивается с summary.minScore, не со средним score. */
+  minFileScore?: number;
   maxErrors?: number;
   maxWarnings?: number;
   minMetrics?: Partial<Record<(typeof GATE_MIN_METRICS)[number], number>>;
@@ -28,6 +30,7 @@ export interface GatePolicy {
 
 const TOP_LEVEL_KEYS = new Set([
   'minScore',
+  'minFileScore',
   'maxErrors',
   'maxWarnings',
   'minMetrics',
@@ -74,6 +77,8 @@ export function validateGatePolicy(raw: unknown): GatePolicy {
   }
   const out: GatePolicy = {};
   if (rec.minScore !== undefined) out.minScore = requireScore('minScore', rec.minScore);
+  if (rec.minFileScore !== undefined)
+    out.minFileScore = requireScore('minFileScore', rec.minFileScore);
   if (rec.maxErrors !== undefined) out.maxErrors = requireCount('maxErrors', rec.maxErrors);
   if (rec.maxWarnings !== undefined) {
     out.maxWarnings = requireCount('maxWarnings', rec.maxWarnings);
@@ -168,6 +173,19 @@ export function evaluateGatePolicy(
       policy.minScore,
       ok,
       `minScore: score ${summary.score} ${ok ? '>=' : '<'} ${policy.minScore}`,
+    );
+  }
+  if (policy.minFileScore !== undefined) {
+    // P2-114.1: худший файл (summary.minScore), а не средний score: политика minScore
+    // выше сравнивает среднее и катастрофический файл не видит.
+    const actual = summary.minScore ?? null;
+    const ok = actual !== null && actual >= policy.minFileScore;
+    add(
+      'minFileScore',
+      actual,
+      policy.minFileScore,
+      ok,
+      `minFileScore: худший файл ${actual === null ? 'нет данных' : actual} ${ok ? '>=' : '<'} ${policy.minFileScore}`,
     );
   }
   if (policy.maxErrors !== undefined) {

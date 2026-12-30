@@ -17,6 +17,22 @@ export interface PdfLine {
   page: number;
 }
 
+/**
+ * P2-115: качество декодирования текстового слоя PDF. WinAnsi без ToUnicode
+ * даёт mojibake латиницей (не \uFFFD), поэтому качество считается по доле
+ * символов из fallback и replacement-символов, а не только по \uFFFD.
+ */
+export interface PdfDecodeQuality {
+  /** Всего символов извлечённого текста. */
+  totalChars: number;
+  /** Символы, декодированные WinAnsi-fallback без ToUnicode. */
+  winAnsiChars: number;
+  /** Replacement-символы \uFFFD (промах ToUnicode). */
+  replacementChars: number;
+  /** Доля "(winAnsiChars + replacementChars) / totalChars", 0..1. */
+  riskyRatio: number;
+}
+
 interface PdfStream {
   objNum: number;
   dict: string;
@@ -539,11 +555,19 @@ function decodeStringBytes(
   font: FontInfo | undefined,
   cmapOf: (f: FontInfo) => CMap,
   global: CMap,
+  quality?: PdfDecodeQuality,
 ): string {
+  const track = (out: string, winAnsiChars = 0): string => {
+    if (quality) {
+      quality.totalChars += out.length;
+      quality.winAnsiChars += winAnsiChars;
+      for (const ch of out) if (ch === '\uFFFD') quality.replacementChars++;
+    }
+    return out;
+  };
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return decodeUtf16Be(bytes.subarray(2)).length > 0
-      ? `\uFEFF${decodeUtf16Be(bytes.subarray(2))}`
-      : '';
+    const decoded = decodeUtf16Be(bytes.subarray(2));
+    return track(decoded.length > 0 ? `\uFEFF${decoded}` : '');
   }
   const local = font ? cmapOf(font) : undefined;
   const cmap = local && (local.one.size > 0 || local.two.size > 0) ? local : global;
@@ -559,14 +583,26 @@ function decodeStringBytes(
       if (mapped !== undefined) hits++;
       out += mapped ?? '\uFFFD';
     }
-    if (hits >= Math.ceil(pairs / 2)) return out;
+    if (hits >= Math.ceil(pairs / 2)) return track(out);
     // Не похоже на этот CMap — пробуем дальше как однобайтный текст.
   }
   if (cmap.one.size > 0) {
     let hits = 0;
     for (const b of bytes) if (cmap.one.has(b)) hits++;
     if (hits >= Math.ceil(bytes.length / 2)) {
-      return [...bytes].map((b) => cmap.one.get(b) ?? decodeWinAnsi(Buffer.from([b]))).join('');
+      let out = '';
+      let fallback = 0;
+      for (const b of bytes) {
+        const mapped = cmap.one.get(b);
+        if (mapped !== undefined) out += mapped;
+        else {
+          out += decodeWinAnsi(Buffer.from([b]));
+          // Риск mojibake — только для не-ASCII байтов: WinAnsi-латиница (0x00–0x7F)
+          // совпадает с UTF-8 и не искажается.
+          if (b >= 0x80) fallback++;
+        }
+      }
+      return track(out, fallback);
     }
   }
   // Эвристика UTF-16BE без BOM: старшие байты почти везде нули.
@@ -575,10 +611,13 @@ function decodeStringBytes(
     for (let p = 0; p < bytes.length; p += 2) if (bytes[p] === 0) zeroHigh++;
     if (zeroHigh >= Math.ceil(bytes.length / 2) - 1 && zeroHigh > 0) {
       const decoded = decodeUtf16Be(bytes);
-      if (/^[\u0020-\u007e\u00a0-\u024f\u0400-\u04ff\s]+$/.test(decoded)) return decoded;
+      if (/^[\u0020-\u007e\u00a0-\u024f\u0400-\u04ff\s]+$/.test(decoded)) return track(decoded);
     }
   }
-  return decodeWinAnsi(bytes);
+  // P2-115: без ToUnicode — WinAnsi-фолбэк; рискуют только не-ASCII байты.
+  let nonAscii = 0;
+  for (const b of bytes) if (b >= 0x80) nonAscii++;
+  return track(decodeWinAnsi(bytes), nonAscii);
 }
 
 /** Строки одного контент-потока: операторы показа текста, разрывы Td/Tm/T-star/ET. */
@@ -588,6 +627,7 @@ function extractLinesFromContent(
   fontsByName: Map<string, FontInfo>,
   cmapOf: (f: FontInfo) => CMap,
   global: CMap,
+  quality?: PdfDecodeQuality,
 ): PdfLine[] {
   const lines: PdfLine[] = [];
   let current = '';
@@ -607,7 +647,7 @@ function extractLinesFromContent(
   };
   const showBytes = (bytes: Buffer): void => {
     const font = currentFont ? fontsByName.get(currentFont) : undefined;
-    appendDecoded(decodeStringBytes(bytes, font, cmapOf, global).replace(/^\uFEFF/, ''));
+    appendDecoded(decodeStringBytes(bytes, font, cmapOf, global, quality).replace(/^\uFEFF/, ''));
   };
   const lastString = (stack: Token[]): Buffer | undefined => {
     for (let i = stack.length - 1; i >= 0; i--) {
@@ -678,7 +718,7 @@ function extractLinesFromContent(
 }
 
 /** Текстовые строки PDF в порядке страниц (`/Pages`→`/Kids`, иначе порядок в файле). */
-export function extractPdfLines(buffer: Buffer): PdfLine[] {
+export function extractPdfLines(buffer: Buffer, quality?: PdfDecodeQuality): PdfLine[] {
   const head = buffer.subarray(0, 1024).toString('latin1');
   if (!head.includes('%PDF-')) throw new Error('Не PDF: отсутствует заголовок %PDF-');
   const latin = buffer.toString('latin1');
@@ -791,7 +831,8 @@ export function extractPdfLines(buffer: Buffer): PdfLine[] {
       const fonts = fontsForPage(dict);
       for (const contentObj of contents) {
         const text = decodedByObj.get(contentObj);
-        if (text) lines.push(...extractLinesFromContent(text, idx + 1, fonts, cmapOfFont, global));
+        if (text)
+          lines.push(...extractLinesFromContent(text, idx + 1, fonts, cmapOfFont, global, quality));
       }
     });
   } else {
@@ -800,7 +841,7 @@ export function extractPdfLines(buffer: Buffer): PdfLine[] {
     for (const text of decodedInOrder) {
       if (!/\bBT\b/.test(text)) continue;
       page++;
-      lines.push(...extractLinesFromContent(text, page, new Map(), cmapOfFont, global));
+      lines.push(...extractLinesFromContent(text, page, new Map(), cmapOfFont, global, quality));
     }
   }
 

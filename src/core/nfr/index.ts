@@ -1,6 +1,6 @@
 import type { ParsedDocument } from '../types/index.js';
 
-/** F-33.1: атрибуты качества NFR (чек-лист VOLERE/INCOSE, docs/INTEGRATION.md). */
+/** F-33.1/F-44.1: атрибуты качества NFR (чек-лист VOLERE/INCOSE + compatibility, docs/INTEGRATION.md). */
 export const NFR_ATTRIBUTES = [
   'performance',
   'security',
@@ -9,6 +9,63 @@ export const NFR_ATTRIBUTES = [
   'maintainability',
   'portability',
   'compliance',
+  'compatibility',
+] as const;
+
+/** F-44.1: шестичастный QAS-сценарий (стимул/среда/артефакт/отклик/мера отклика; источник — вне полей). */
+export const QAS_FIELDS = [
+  'stimulus',
+  'environment',
+  'artifact',
+  'response',
+  'responseMeasure',
+] as const;
+export type QasField = (typeof QAS_FIELDS)[number];
+
+export interface QasSpec {
+  declared: boolean;
+  fields: Partial<Record<QasField, string>>;
+  missing: QasField[];
+}
+
+/**
+ * F-44.1: разбор QAS из frontmatter — вложенный `qas: {...}` или плоские поля.
+ */
+export function parseQasSpec(doc: ParsedDocument): QasSpec {
+  const fm = doc.frontmatter ?? {};
+  const rawQas = fm.qas;
+  const nested =
+    rawQas && typeof rawQas === 'object' && !Array.isArray(rawQas)
+      ? (rawQas as Record<string, unknown>)
+      : undefined;
+  const pick = (key: string): string => asString(nested?.[key]) || asString(fm[key]);
+  const fields: Partial<Record<QasField, string>> = {};
+  for (const field of QAS_FIELDS) {
+    const value = pick(field);
+    if (value) fields[field] = value;
+  }
+  const declared = nested !== undefined || QAS_FIELDS.some((f) => (fields[f] ?? '') !== '');
+  return {
+    declared,
+    fields,
+    missing: declared ? QAS_FIELDS.filter((f) => !fields[f]) : [],
+  };
+}
+
+/** F-44.1: характеристики ISO/IEC 25010 и их отображение на атрибуты чек-листа. */
+export const ISO_25010_CHARACTERISTICS = [
+  { id: 'functional-suitability', label: 'Функциональная пригодность', attributes: [] },
+  {
+    id: 'performance-efficiency',
+    label: 'Эффективность производительности',
+    attributes: ['performance'],
+  },
+  { id: 'compatibility', label: 'Совместимость', attributes: ['compatibility'] },
+  { id: 'interaction-capability', label: 'Удобство взаимодействия', attributes: ['usability'] },
+  { id: 'reliability', label: 'Надёжность', attributes: ['reliability'] },
+  { id: 'security', label: 'Защищённость', attributes: ['security'] },
+  { id: 'maintainability', label: 'Сопровождаемость', attributes: ['maintainability'] },
+  { id: 'flexibility', label: 'Гибкость', attributes: ['portability'] },
 ] as const;
 
 export type NfrAttribute = (typeof NFR_ATTRIBUTES)[number];
@@ -56,6 +113,10 @@ const ATTRIBUTE_PATTERNS: { attribute: NfrAttribute; re: RegExp }[] = [
   {
     attribute: 'maintainability',
     re: /(сопровожд|поддержив|maintainab|сложност|покрыти\w*\s+тест|time\s+to\s+change)/i,
+  },
+  {
+    attribute: 'compatibility',
+    re: /(совместим\w*|compatibility|interoperab|взаимодейств\w*\s+с\s+(внешн|друг|систем)|интеграци\w*\s+с)/i,
   },
   {
     attribute: 'portability',
@@ -127,6 +188,9 @@ export interface NfrGapDoc {
   complete: boolean;
   missing: NfrSchemaField[];
   hasTarget: boolean;
+  /** F-44.1: полнота QAS-сценария (необъявленный QAS — missing пуст, complete=false по declared). */
+  qasComplete: boolean;
+  qasMissing: QasField[];
 }
 
 export interface NfrGapReport {
@@ -145,6 +209,11 @@ export interface NfrGapReport {
   /** Атрибуты чек-листа без единого NFR-документа. */
   uncoveredAttributes: NfrAttribute[];
   docs: NfrGapDoc[];
+  /** F-44.1: покрытие ISO/IEC 25010 по характеристикам (8). */
+  iso25010: { characteristic: string; label: string; docs: number; complete: number }[];
+  /** F-44.1: QAS — объявлено/полностью заполнено. */
+  qasDeclared: number;
+  qasComplete: number;
 }
 
 /** F-33.1: отчёт пробелов NFR по атрибутам качества и структурированной схеме. */
@@ -175,6 +244,7 @@ export function buildNfrGapReport(docs: ParsedDocument[]): NfrGapReport {
         if (isComplete) c.complete++;
       }
     }
+    const qas = parseQasSpec(doc);
     items.push({
       id,
       path: doc.path,
@@ -184,12 +254,40 @@ export function buildNfrGapReport(docs: ParsedDocument[]): NfrGapReport {
       complete: isComplete,
       missing: spec.missing,
       hasTarget: Boolean(spec.target),
+      qasComplete: qas.declared && qas.missing.length === 0,
+      qasMissing: qas.missing,
     });
   }
   const byAttribute = NFR_ATTRIBUTES.map((attribute) => ({
     attribute,
     ...(counts.get(attribute) ?? { docs: 0, structured: 0, complete: 0 }),
   }));
+  // F-44.1: функциональная пригодность покрывается функциональными документами
+  // (типы prd/user-story/use-case или ID FR-/US-/UC-), остальные — атрибутами.
+  const functionalDocs = docs.filter(
+    (d) =>
+      !isNfrDocument(d) &&
+      (['prd', 'user-story', 'use-case'].includes(String(d.frontmatter?.type ?? '')) ||
+        /^(FR|US|UC)-/.test(String(d.frontmatter?.id ?? ''))),
+  ).length;
+  const iso25010 = ISO_25010_CHARACTERISTICS.map((c) => {
+    if (c.attributes.length === 0) {
+      return {
+        characteristic: c.id,
+        label: c.label,
+        docs: functionalDocs,
+        complete: functionalDocs,
+      };
+    }
+    let docsCount = 0;
+    let completeCount = 0;
+    for (const attr of c.attributes) {
+      const row = byAttribute.find((a) => a.attribute === attr);
+      docsCount += row?.docs ?? 0;
+      completeCount += row?.complete ?? 0;
+    }
+    return { characteristic: c.id, label: c.label, docs: docsCount, complete: completeCount };
+  });
   return {
     total: nfrDocs.length,
     structured,
@@ -198,6 +296,11 @@ export function buildNfrGapReport(docs: ParsedDocument[]): NfrGapReport {
     unclassified,
     uncoveredAttributes: byAttribute.filter((a) => a.docs === 0).map((a) => a.attribute),
     docs: items,
+    iso25010,
+    qasDeclared: items.filter(
+      (d) => d.qasMissing.length >= 0 && (d.qasComplete || d.qasMissing.length > 0),
+    ).length,
+    qasComplete: items.filter((d) => d.qasComplete).length,
   };
 }
 
@@ -223,6 +326,23 @@ export function formatNfrReport(report: NfrGapReport): string {
     lines.push('Без структурированной схемы (metric/measurement/conditions/window):');
     for (const d of withoutSchema) {
       lines.push(`  - ${d.id} (${d.path}, ${d.attribute})`);
+    }
+  }
+  lines.push('Покрытие ISO/IEC 25010:');
+  for (const row of report.iso25010) {
+    const gap = row.docs === 0 ? ' [пробел]' : '';
+    lines.push(
+      `  ${row.characteristic} (${row.label}): ${row.docs} (полных: ${row.complete})${gap}`,
+    );
+  }
+  lines.push(
+    `QAS-сценарии: объявлено ${report.qasDeclared}, полностью заполнено ${report.qasComplete}`,
+  );
+  const qasIncomplete = report.docs.filter((d) => d.qasMissing.length > 0);
+  if (qasIncomplete.length > 0) {
+    lines.push('Неполный QAS (stimulus/environment/artifact/response/responseMeasure):');
+    for (const d of qasIncomplete) {
+      lines.push(`  - ${d.id} (${d.path}): не заданы ${d.qasMissing.join(', ')}`);
     }
   }
   const incomplete = report.docs.filter((d) => d.structured && !d.complete);

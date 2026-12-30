@@ -229,6 +229,23 @@ try {
   check('с токеном: tools/list работает', tools.length >= 8, `tools=${tools.length}`);
 
   const badText = readFileSync(join(repoRoot, 'spec', 'examples', 'bad', 'auth-login.md'), 'utf8');
+
+  // F-62.1: доменные промпты (7×3) и ресурсы sa-kit://domains через реальный HTTP-процесс.
+  const { prompts } = await client.listPrompts();
+  const { resources } = await client.listResources();
+  const bankPrompt = await client.getPrompt({ name: 'bank-review', arguments: { content: badText } });
+  const bankText = bankPrompt.messages[0]?.content?.text ?? '';
+  const domainsRes = await client.readResource({ uri: 'sa-kit://domains' });
+  const bankRes = await client.readResource({ uri: 'sa-kit://domains/bank' });
+  check(
+    'F-62.1: HTTP MCP отдаёт 21 доменный промпт и ресурсы sa-kit://domains(/bank)',
+    prompts.length >= 23 &&
+      resources.some((r) => r.uri === 'sa-kit://domains') &&
+      bankText.includes('SA-CUS-912') &&
+      JSON.parse(domainsRes.contents[0]?.text ?? '{}').length === 7 &&
+      JSON.parse(bankRes.contents[0]?.text ?? '{}').name === 'bank',
+    `prompts=${prompts.length} resources=${resources.length} bankPrompt=${bankText.length}`,
+  );
   const result = await client.callTool({ name: 'sa_lint_structural', arguments: { content: badText } });
   const structured = result.structuredContent;
   check('callTool по HTTP: bad-фикстура exit=1', structured?.exitCode === 1);

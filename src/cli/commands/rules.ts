@@ -43,7 +43,7 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
     .option('--rule-title <title>', 'title правила для --pack-init', 'Новое правило')
     .option(
       '--kind <kind>',
-      'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
+      'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation|cross-doc|graph-policy)',
       'pattern',
     )
     .option('--pattern <pattern>', 'pattern правила для --pack-init', 'TODO')
@@ -54,6 +54,17 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
     )
     .option('--severity <severity>', 'severity правила для --pack-init (error|warn|info)', 'warn')
     .option('--field <field>', 'поле frontmatter для required-field/field-pattern')
+    .option('--unit <unit>', 'единица измерения для value-range (P1-63)')
+    .option(
+      '--allow-text-mentions',
+      'для required-relation: засчитывать упоминания ID в тексте (P1-62)',
+    )
+    .option('--target-pattern <pattern>', 'для cross-doc: регулярка ID целевой стороны (F-41)')
+    .option('--relation <relation>', 'для cross-doc/graph-policy: тип связи (F-41)')
+    .option('--direction <direction>', 'для cross-doc/graph-policy: outgoing|incoming (F-41)')
+    .option('--min-count <n>', 'для cross-doc/graph-policy: минимум связей на узел (F-41)')
+    .option('--max-count <n>', 'для cross-doc/graph-policy: максимум связей на узел (F-41)')
+    .option('--forbid-cycles', 'для graph-policy: запрещать циклы связей (F-41)')
     .action((opts) => {
       try {
         if (typeof opts.packInit === 'string' && opts.packInit) {
@@ -65,6 +76,24 @@ export function registerRulesCommand(program: Command, io: CliIo): void {
             message: opts.message as string,
             severity: opts.severity as CustomRuleConfig['severity'],
             ...(typeof opts.field === 'string' && opts.field ? { field: opts.field } : {}),
+            ...(typeof opts.unit === 'string' && opts.unit ? { unit: opts.unit } : {}),
+            ...(opts.allowTextMentions === true ? { allowTextMentions: true } : {}),
+            ...(typeof opts.targetPattern === 'string' && opts.targetPattern
+              ? { targetPattern: opts.targetPattern }
+              : {}),
+            ...(typeof opts.relation === 'string' && opts.relation
+              ? { relation: opts.relation }
+              : {}),
+            ...(typeof opts.direction === 'string' && opts.direction
+              ? { direction: opts.direction }
+              : {}),
+            ...(typeof opts.minCount === 'string' && opts.minCount
+              ? { minCount: Number(opts.minCount) }
+              : {}),
+            ...(typeof opts.maxCount === 'string' && opts.maxCount
+              ? { maxCount: Number(opts.maxCount) }
+              : {}),
+            ...(opts.forbidCycles === true ? { forbidCycles: true } : {}),
           };
           const target = resolve(process.cwd(), opts.packInit);
           validateCustomRules([rule], target);

@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const cli = join(repoRoot, 'dist', 'cli', 'index.js');
@@ -372,6 +373,42 @@ try {
       `${pdfBad.stdout}${pdfBad.stderr}`.includes('Не PDF'),
     `import=${pdfImport.status} lint=${pdfLint.status} bad=${pdfBad.status}`,
   );
+
+  // P2-115: PDF без ToUnicode с CP1251-кириллицей — предупреждение о риске mojibake,
+  // а не молчаливый «Ïðèâåò»; на ToUnicode/WinAnsi-LatinControl-кейсе предупреждения нет.
+  {
+    const cp1251 = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]);
+    const cpObjs = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+      '<< /Length 0 >>',
+      pdfStream(`BT /F1 12 Tf 50 800 Td <${cp1251.toString('hex')}> Tj ET`, true),
+      '<< /Length 0 >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ];
+    const chunks = [pdfHead];
+    let offset = pdfHead.length;
+    for (const [i, body] of cpObjs.entries()) {
+      const head = Buffer.from(`${i + 1} 0 obj\n`, 'latin1');
+      const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1');
+      const tail = Buffer.from('\nendobj\n', 'latin1');
+      chunks.push(head, buf, tail);
+      offset += head.length + buf.length + tail.length;
+    }
+    chunks.push(
+      Buffer.from(`trailer\n<< /Size ${cpObjs.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`, 'latin1'),
+    );
+    writeFileSync(join(pdfProj, 'cp1251.pdf'), Buffer.concat(chunks));
+    const cpImport = await runCli(['import', 'cp1251.pdf', '--output', 'cpout'], pdfProj);
+    check(
+      'P2-115: PDF без ToUnicode (CP1251) предупреждает о WinAnsi/mojibake; штатный PDF — без предупреждения',
+      cpImport.status === 0 &&
+        cpImport.stderr.includes('WinAnsi') &&
+        !pdfImport.stderr.includes('WinAnsi'),
+      `cp=${cpImport.stderr.trim().slice(0, 120)}`,
+    );
+  }
 
   // P2-102: import битого входа — явная ошибка (exit 2), валидный пустой — 0 документов, round-trip ReqIF работает
   const badImportProj = join(tmp, 'bad-import-proj');
@@ -1011,6 +1048,18 @@ try {
     await runCli(['baseline', '--help'], cliEnProj),
     await runCli(['history', '--help'], cliEnProj),
     await runCli(['migrate', '--help'], cliEnProj),
+    await runCli(['fp-fn-report', '--help'], cliEnProj),
+    await runCli(['semantic-diff', '--help'], cliEnProj),
+    await runCli(['packs', '--help'], cliEnProj),
+    await runCli(['packs', 'install', '--help'], cliEnProj),
+    await runCli(['packs', 'list', '--help'], cliEnProj),
+    await runCli(['showcase', '--help'], cliEnProj),
+    await runCli(['rules', '--pack-init', '--help'], cliEnProj),
+    await runCli(['elicitation', '--help'], cliEnProj),
+    await runCli(['kata', '--help'], cliEnProj),
+    await runCli(['volatility', '--help'], cliEnProj),
+    await runCli(['openapi-drift', '--help'], cliEnProj),
+    await runCli(['init', '--help'], cliEnProj),
     await runCli(['doctor'], cliEnProj),
     await runCli(['rules'], cliEnProj),
     await runCli(['lint', '--format', 'bad'], cliEnProj),
@@ -1022,7 +1071,8 @@ try {
     enOutputs.every((r) => !/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`)),
     `cyr=${enOutputs.map((r, i) => (/[А-Яа-яЁё]/.test(`${r.stdout}\n${r.stderr}`) ? i : '')).filter((x) => x !== '').join(',')}`,
   );
-  // P2-40: notice отключения SA-STR-025 при locale=en без кириллицы в JSON и stderr
+  // P2-112 (ранее P2-40): при locale=en и dedupMaxDocs=1 проверка НЕ отключается —
+  // дубликаты находятся по инвертированному индексу, notice об отключении нет
   const noticeProj = join(tmp, 'en-notice-proj');
   mkdirSync(noticeProj, { recursive: true });
   const noticeDoc =
@@ -1036,12 +1086,16 @@ try {
   );
   const noticeRun = await runCli(['lint', '--format', 'json'], noticeProj);
   const noticeJson = JSON.parse(noticeRun.stdout);
+  const noticeTextRun = await runCli(['lint'], noticeProj);
+  const dupCount = (noticeJson.files ?? []).filter((f) =>
+    f.diagnostics.some((d) => d.ruleId === 'SA-STR-025'),
+  ).length;
   check(
-    'P2-40: locale=en переводит report.notice (SA-STR-025) и stderr без кириллицы',
-    typeof noticeJson.notice === 'string' &&
-      noticeJson.notice.includes('Duplicate check SA-STR-025 disabled') &&
-      !/[А-Яа-яЁё]/.test(`${noticeRun.stdout}\n${noticeRun.stderr}`),
-    `notice=${noticeJson.notice ?? '(нет)'} stderr=${noticeRun.stderr.trim()}`,
+    'P2-112: locale=en, dedupMaxDocs=1 — SA-STR-025 работает (инвертированный индекс), notice об отключении нет, текст EN',
+    dupCount === 2 &&
+      !(noticeJson.notice ?? '').includes('disabled') &&
+      noticeTextRun.stdout.includes('Possible duplicate of requirement'),
+    `dupFiles=${dupCount} notice=${noticeJson.notice ?? '(нет)'}`,
   );
   // P1-53: init --target ears/gost не должен дублировать занятый FR-01
   for (const targetKind of ['ears', 'gost']) {
@@ -2583,6 +2637,8 @@ try {
       'value-range',
       '--pattern',
       '1..5',
+      '--unit',
+      'с',
       '--message',
       '{match} вне {range}',
     ],
@@ -2611,6 +2667,8 @@ try {
       'value-range',
       '--pattern',
       '1..5',
+      '--unit',
+      'с',
       '--message',
       '{match} вне {range}',
     ],
@@ -2879,6 +2937,788 @@ try {
     );
   } catch (err) {
     check(`P2-109: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P1-62/P1-63: required-relation (opt-in прозы, собственный ID не цель)
+  // и value-range (обязательный unit, чужая размерность игнорируется, конверсия мс/с).
+  try {
+    const ruleProj = join(tmp, 'p162-163-proj');
+    mkdirSync(join(ruleProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(ruleProj, 'sa-kit.config.json'),
+      JSON.stringify({
+        include: ['spec/**/*.md'],
+        customRules: [
+          { id: 'SA-CUS-103', title: 'Связь', kind: 'required-relation', pattern: '^FR-', message: 'Нет FR', severity: 'warn' },
+          { id: 'SA-CUS-104', title: 'Задержка', kind: 'value-range', pattern: '1..10', unit: 'с', message: '{match} вне {range} {unit}', severity: 'warn' },
+        ],
+      }),
+      'utf8',
+    );
+    const doc = (body) => `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const ids = (out) => (JSON.parse(out).files?.[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    writeFileSync(join(ruleProj, 'spec', 'a.md'), doc('Упомянут FR-99 в прозе; 600 кг; 1500 мс.'), 'utf8');
+    const r1 = await runCli(['lint', 'spec/a.md', '--format', 'json'], ruleProj);
+    check(
+      'P1-62/P1-63: проза без opt-in не связь; кг ≠ с; 1500 мс входит в 1..10 с',
+      ids(r1.stdout).includes('SA-CUS-103') && !ids(r1.stdout).includes('SA-CUS-104'),
+      `ids=${ids(r1.stdout).join(',')} status=${r1.status}`,
+    );
+    const cfg = JSON.parse(readFileSync(join(ruleProj, 'sa-kit.config.json'), 'utf8'));
+    cfg.customRules[0].allowTextMentions = true;
+    writeFileSync(join(ruleProj, 'sa-kit.config.json'), JSON.stringify(cfg), 'utf8');
+    writeFileSync(join(ruleProj, 'spec', 'a.md'), doc('Упомянут FR-99 в прозе; 25000 мс.'), 'utf8');
+    const r2 = await runCli(['lint', 'spec/a.md', '--format', 'json'], ruleProj);
+    check(
+      'P1-62/P1-63: allowTextMentions засчитывает прозу; 25000 мс = 25 с вне 1..10',
+      !ids(r2.stdout).includes('SA-CUS-103') && ids(r2.stdout).includes('SA-CUS-104'),
+      `ids=${ids(r2.stdout).join(',')}`,
+    );
+  } catch (err) {
+    check(`P1-62/P1-63: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-111: money-consistency — обмен не FP, EN limit конфликтует, pattern:"" допустим.
+  try {
+    const moneyProj = join(tmp, 'p2111-proj');
+    mkdirSync(join(moneyProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(moneyProj, 'sa-kit.config.json'),
+      JSON.stringify({
+        include: ['spec/**/*.md'],
+        customRules: [{ id: 'SA-CUS-912', title: 'Валюты', kind: 'money-consistency', pattern: '', message: 'Валюты: {currencies}', severity: 'warn' }],
+      }),
+      'utf8',
+    );
+    const doc = (body) => `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(moneyProj, 'spec', 'a.md'), doc('Обмен валют: 100 USD → 9000 ₽ по курсу операции.'), 'utf8');
+    const exch = await runCli(['lint', '--format', 'json'], moneyProj);
+    writeFileSync(join(moneyProj, 'spec', 'a.md'), doc('The limit on transactions is 1000. The limit on transactions is 2000.'), 'utf8');
+    const enLim = await runCli(['lint', '--format', 'json'], moneyProj);
+    const diags = (out) => (JSON.parse(out).files?.[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-CUS-912');
+    check(
+      'P2-111: pattern:"" принимается, обмен чист, EN limit contradictions ловится',
+      exch.status === 0 &&
+        diags(exch.stdout).length === 0 &&
+        enLim.status === 0 &&
+        diags(enLim.stdout).some((d) => d.message.includes('Противоречие лимита')),
+      `exch=${diags(exch.stdout).length} enLim=${diags(enLim.stdout).length}`,
+    );
+  } catch (err) {
+    check(`P2-111: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-112/P2-113/P2-114: инвертированный индекс дедупа, type-specific completeness,
+  // clarity по семейству, opt-in minFileScore.
+  try {
+    const metricsProj = join(tmp, 'p2112-114-proj');
+    mkdirSync(join(metricsProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(metricsProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], thresholds: { dedupMaxDocs: 1, failUnder: 70 } }),
+      'utf8',
+    );
+    const ucBare = '---\nid: UC-001\ntype: use-case\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nСистема должна принимать оплату.\n\n## Критерии приёмки\n\n- AC1: Оплата проходит за 2 с.\n';
+    writeFileSync(join(metricsProj, 'spec', 'a.md'), ucBare, 'utf8');
+    writeFileSync(join(metricsProj, 'spec', 'b.md'), ucBare.replace('UC-001', 'UC-002'), 'utf8');
+    const mMetrics = await runCli(['lint', '--format', 'json'], metricsProj);
+    const mRep = JSON.parse(mMetrics.stdout);
+    check(
+      'P2-112/P2-113: dedupMaxDocs=1 не отключает SA-STR-025; UC completeness=50',
+      mMetrics.status === 0 &&
+        mRep.files.some((f) => f.diagnostics.some((d) => d.ruleId === 'SA-STR-025')) &&
+        !(mRep.notice ?? '').includes('отключена') &&
+        mRep.summary.metrics.completeness === 50,
+      `dup=${mRep.files.filter((f) => f.diagnostics.some((d) => d.ruleId === 'SA-STR-025')).length} completeness=${mRep.summary.metrics.completeness}`,
+    );
+    // Худший файл: только warn-диагностики (без error), score < 70, средний по 3 файлам ≥ 70.
+    const warnOnly = '---\nid: US-901\ntype: user-story\ntitle: Плохой\nstatus: draft\n---\n\n# Плохой\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n' +
+      'Система работает быстро и удобно и просто и качественно. '.repeat(20) +
+      '\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    writeFileSync(join(metricsProj, 'spec', 'c.md'), warnOnly, 'utf8');
+    const before = await runCli(['lint', '--format', 'json'], metricsProj);
+    const beforeRep = JSON.parse(before.stdout);
+    const cfg = JSON.parse(readFileSync(join(metricsProj, 'sa-kit.config.json'), 'utf8'));
+    cfg.thresholds.minFileScore = 70;
+    cfg.thresholds.maxDiagnosticsPerRule = 200;
+    writeFileSync(join(metricsProj, 'sa-kit.config.json'), JSON.stringify(cfg), 'utf8');
+    const gated = await runCli(['lint', '--format', 'json'], metricsProj);
+    check(
+      'P2-114: minFileScore=70 гейтит худший файл (exit 1 при среднем score≥70)',
+      before.status === 0 &&
+        beforeRep.summary.score >= 70 &&
+        beforeRep.summary.minScore < 70 &&
+        gated.status === 1,
+      `before=${before.status}/${beforeRep.summary.score}/${beforeRep.summary.minScore} gated=${gated.status}`,
+    );
+  } catch (err) {
+    check(`P2-112/113/114: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-115/P2-116: предупреждение о WinAnsi-fallback в PDF; разрезание >капа по заголовкам.
+  try {
+    const chunkProj = join(tmp, 'p2116-proj');
+    mkdirSync(join(chunkProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(chunkProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], thresholds: { maxDocBytes: 10000 } }),
+      'utf8',
+    );
+    const pad = 'Служебный текст секции для объёма. '.repeat(500);
+    const big = `---\nid: US-900\ntype: user-story\ntitle: Большой\nstatus: draft\n---\n\n# Большой\n\n${Array.from({ length: 20 }, (_, i) => `## Секция ${i}\n\n${pad}`).join('\n\n')}\n\n## Финал\n\nНагрузка 900 кг.\n`;
+    writeFileSync(join(chunkProj, 'spec', 'big.md'), big, 'utf8');
+    const chunked = await runCli(['lint', '--format', 'json'], chunkProj);
+    const cRep = JSON.parse(chunked.stdout);
+    check(
+      'P2-116: файл >512 КБ разрезается по заголовкам, skippedLarge пуст',
+      Buffer.byteLength(big, 'utf8') > 512000 &&
+        cRep.files.length > 1 &&
+        (cRep.skippedLarge ?? []).length === 0,
+      `bytes=${Buffer.byteLength(big, 'utf8')} files=${cRep.files.length} skipped=${(cRep.skippedLarge ?? []).length}`,
+    );
+  } catch (err) {
+    check(`P2-116: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-60.2: физическая связка lint + agent-steward-gate (pass / blocked / config-error)
+  try {
+    const stewardProj = join(tmp, 'steward-gate-proj');
+    mkdirSync(join(stewardProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(stewardProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    writeFileSync(join(stewardProj, 'spec', 'us-001.md'), GOOD_DOC, 'utf8');
+    const stewardScript = join(process.cwd(), 'scripts', 'agent-steward-gate.mjs');
+    const runSteward = (extra = []) =>
+      spawnSync(
+        process.execPath,
+        [stewardScript, '--path', 'spec/us-001.md', ...extra],
+        { cwd: stewardProj, encoding: 'utf8' },
+      );
+    const pass = runSteward();
+    const passJson = JSON.parse(pass.stdout || '{}');
+    writeFileSync(
+      join(stewardProj, 'spec', 'us-001.md'),
+      GOOD_DOC.replace('id: US-001', 'id: XY-999'),
+      'utf8',
+    );
+    const blocked = runSteward();
+    const blockedJson = JSON.parse(blocked.stdout || '{}');
+    check(
+      'F-60.2: agent-steward-gate + lint: зелёный → pass, нарушение → blocked с правилами',
+      pass.status === 0 &&
+        passJson.gate === 'pass' &&
+        blocked.status === 1 &&
+        blockedJson.gate === 'blocked' &&
+        blockedJson.blocking.length > 0,
+      `pass=${pass.status}/${passJson.gate} blocked=${blocked.status}/${blockedJson.blocking.length}`,
+    );
+  } catch (err) {
+    check(`F-60.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-61.1: локальный FP/FN-репорт — шаблон, FP/FN-классификация, формат для corpus-eval
+  try {
+    const fpProj = join(tmp, 'f61-proj');
+    mkdirSync(join(fpProj, 'spec'), { recursive: true });
+    writeFileSync(join(fpProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(join(fpProj, 'spec', 'vague.md'), GOOD_DOC.replace('Вход работает.', 'Вход работает быстро и удобно.'), 'utf8');
+    writeFileSync(join(fpProj, 'spec', 'clean.md'), GOOD_DOC.replace('Вход работает.', 'Вход выполняется за 2 секунды.'), 'utf8');
+    const tmpl = await runCli(['fp-fn-report', '--template'], fpProj);
+    const fpRun = await runCli(['fp-fn-report', '--input', 'spec/vague.md', '--expect', 'none', '--id', 'FP-FP-1', '--out', 'spec/corpus/fp-fn-queue.jsonl'], fpProj);
+    const queue = readFileSync(join(fpProj, 'spec', 'corpus', 'fp-fn-queue.jsonl'), 'utf8');
+    const line = JSON.parse(queue.trim());
+    const corpusEval = spawnSync(process.execPath, [join(process.cwd(), 'scripts', 'corpus-eval.mjs'), '--external-labeled', 'spec/corpus/fp-fn-queue.jsonl'], { cwd: fpProj, encoding: 'utf8' });
+    check(
+      'F-61.1: fp-fn-report печатает шаблон, классифицирует FP и пишет JSONL для corpus-eval (local-only)',
+      tmpl.status === 0 &&
+        JSON.parse(tmpl.stdout).source === 'local-fp-fn' &&
+        fpRun.status === 0 &&
+        line.kind === 'fp' &&
+        line.expect === null &&
+        line.actual.includes('SA-STR-006') &&
+        corpusEval.status === 0 &&
+        corpusEval.stdout.includes('Внешний размеченный сет'),
+      `tmpl=${tmpl.status} fp=${fpRun.status} kind=${line.kind} corpus=${corpusEval.status}`,
+    );
+  } catch (err) {
+    check(`F-61.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-41: cross-doc (FR без TC) и graph-policy (цикл depends-on) декларативными паками.
+  try {
+    const f41Proj = join(tmp, 'f41-proj');
+    mkdirSync(join(f41Proj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(f41Proj, 'sa-kit.config.json'),
+      JSON.stringify({
+        include: ['spec/**/*.md'],
+        customRules: [
+          { id: 'SA-CUS-301', title: 'FR покрыт TC', kind: 'cross-doc', pattern: '^FR-', targetPattern: '^TC-', relation: 'verifies', direction: 'incoming', message: 'FR {id}: {found} verifies (минимум {min})', severity: 'error' },
+          { id: 'SA-CUS-303', title: 'Без циклов', kind: 'graph-policy', pattern: '^FR-', relation: 'depends-on', message: 'Цикл: {cycle}', severity: 'error' },
+        ],
+      }),
+      'utf8',
+    );
+    const fr = (id, relations = []) =>
+      `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: draft\n${relations.length ? `relations:\n${relations.map((r) => `  - ${r}\n`).join('')}` : ''}---\n\n# ${id}\n\nСистема работает.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(f41Proj, 'spec', 'fr1.md'), fr('FR-001', ['depends-on: FR-002']), 'utf8');
+    writeFileSync(join(f41Proj, 'spec', 'fr2.md'), fr('FR-002', ['depends-on: FR-001']), 'utf8');
+    const f41Run = await runCli(['lint', '--format', 'json'], f41Proj);
+    const f41Rep = JSON.parse(f41Run.stdout);
+    const all = f41Rep.files.flatMap((f) => f.diagnostics);
+    check(
+      'F-41: cross-doc требует TC для каждого FR; graph-policy ловит цикл depends-on (CLI)',
+      f41Run.status === 1 &&
+        all.some((d) => d.ruleId === 'SA-CUS-301') &&
+        all.some((d) => d.ruleId === 'SA-CUS-303' && d.message.includes('FR-001')),
+      `301=${all.filter((d) => d.ruleId === 'SA-CUS-301').length} 303=${all.filter((d) => d.ruleId === 'SA-CUS-303').length}`,
+    );
+  } catch (err) {
+    check(`F-41: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-52.2: семантический diff на двух снимках (save → правка → against, text+json).
+  try {
+    const semProj = join(tmp, 'semantic-diff-proj');
+    mkdirSync(join(semProj, 'spec'), { recursive: true });
+    writeFileSync(join(semProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const usDoc = (ac2, secs) =>
+      `---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nСистема отвечает за ${secs}.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 секунды.\n- ${ac2}\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(semProj, 'spec', 'us.md'), usDoc('AC2: Показывает ошибку при пустом вводе.', '2 с'), 'utf8');
+    const saveRun = await runCli(['semantic-diff', '--save', 'snap.json'], semProj);
+    writeFileSync(join(semProj, 'spec', 'us.md'), usDoc('AC3: Блокирует учётную запись после трёх попыток.', '5 с'), 'utf8');
+    const textRun = await runCli(['semantic-diff', '--against', 'snap.json'], semProj);
+    const jsonRun = await runCli(['semantic-diff', '--against', 'snap.json', '--format', 'json', '--fail-on-changes'], semProj);
+    const diff = JSON.parse(jsonRun.stdout);
+    check(
+      'F-52.2: semantic-diff save→against видит AC/пороги (text+json, fail-on-changes)',
+      saveRun.status === 0 &&
+        textRun.status === 0 &&
+        textRun.stdout.includes('AC добавлены') &&
+        jsonRun.status === 1 &&
+        diff.acAdded.some((d) => d.ac.includes('AC3')) &&
+        diff.acRemoved.some((d) => d.ac.includes('AC2')) &&
+        diff.thresholdsAdded.some((d) => d.threshold.includes('time:5')),
+      `save=${saveRun.status} text=${textRun.status} json=${jsonRun.status} acAdded=${diff.acAdded.length}`,
+    );
+  } catch (err) {
+    check(`F-52.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-46: SA-STR-055 ловит технологию как требование; реестр вырос на 055 + SA-SEM-007.
+  try {
+    const smellProj = join(tmp, 'spec-smell-proj');
+    mkdirSync(join(smellProj, 'spec'), { recursive: true });
+    writeFileSync(join(smellProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(smellProj, 'spec', 'us.md'),
+      '---\nid: US-920\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nСистема должна использовать Redis для кэширования сессий.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const smellRun = await runCli(['lint', '--format', 'json', 'spec/us.md'], smellProj);
+    const smellRep = JSON.parse(smellRun.stdout);
+    const rulesRun = await runCli(['rules', '--format', 'json'], smellProj);
+    const allRules = JSON.parse(rulesRun.stdout);
+    check(
+      'F-46: SA-STR-055 флагает «использовать Redis»; rules=json — 56 structural + SA-SEM-007',
+      smellRep.files[0].diagnostics.some((d) => d.ruleId === 'SA-STR-055') &&
+        allRules.filter((r) => r.layer === 'structural').length === 56 &&
+        allRules.some((r) => r.id === 'SA-SEM-007'),
+      `055=${smellRep.files[0].diagnostics.filter((d) => d.ruleId === 'SA-STR-055').length} structural=${allRules.filter((r) => r.layer === 'structural').length}`,
+    );
+  } catch (err) {
+    check(`F-46: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-50.1: packs install из локального файла и реестра, проверка совместимости ядра.
+  try {
+    const packsProj = join(tmp, 'packs-install-proj');
+    mkdirSync(join(packsProj, 'registry'), { recursive: true });
+    writeFileSync(
+      join(packsProj, 'registry', 'team.json'),
+      JSON.stringify({
+        name: 'team',
+        version: '1.2.0',
+        coreVersion: '>=0.0.1',
+        rules: [
+          { id: 'SA-CUS-401', title: 'Ручная обработка', kind: 'pattern', pattern: 'ручной ввод', message: 'Запрещён {match}', severity: 'warn' },
+        ],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(packsProj, 'registry', 'future.json'),
+      JSON.stringify({ name: 'future', version: '2.0.0', coreVersion: '>=99.0.0', rules: [] }),
+      'utf8',
+    );
+    const install = await runCli(['packs', 'install', 'team@1.2.0', '--from', 'registry', '--dest', 'packs'], packsProj);
+    const reinstall = await runCli(['packs', 'install', 'team@1.2.0', '--from', 'registry', '--dest', 'packs'], packsProj);
+    const wrongVer = await runCli(['packs', 'install', 'team@9.9.9', '--from', 'registry', '--dest', 'packs2'], packsProj);
+    const future = await runCli(['packs', 'install', 'registry/future.json', '--dest', 'packs'], packsProj);
+    writeFileSync(
+      join(packsProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], packs: ['packs/team.json'] }),
+      'utf8',
+    );
+    mkdirSync(join(packsProj, 'spec'), { recursive: true });
+    writeFileSync(join(packsProj, 'spec', 'a.md'), GOOD_DOC.replace('Вход работает.', 'Ручной ввод недопустим.'), 'utf8');
+    const lintRun = await runCli(['lint', '--format', 'json'], packsProj);
+    const lintDiags = JSON.parse(lintRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-50.1: packs install из реестра (версия+совместимость), повтор без --force запрещён, несовместимый пак отклонён, установленный пак работает в lint',
+      install.status === 0 &&
+        existsSync(join(packsProj, 'packs', 'team.json')) &&
+        reinstall.status === 2 &&
+        wrongVer.status === 2 &&
+        future.status === 2 &&
+        lintDiags.some((d) => d.ruleId === 'SA-CUS-401'),
+      `install=${install.status} reinstall=${reinstall.status} wrongVer=${wrongVer.status} future=${future.status} lint401=${lintDiags.some((d) => d.ruleId === 'SA-CUS-401')}`,
+    );
+  } catch (err) {
+    check(`F-50.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-44.1/F-44.3: nfr-report с ISO 25010/QAS; среднее время отклика флагается SA-STR-034.
+  try {
+    const nfrProj = join(tmp, 'nfr-qas-proj');
+    mkdirSync(join(nfrProj, 'spec'), { recursive: true });
+    writeFileSync(join(nfrProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(nfrProj, 'spec', 'nfr.md'),
+      '---\nid: NFR-201\ntype: nfr\ntitle: Совместимость\nstatus: draft\nattribute: compatibility\nqas:\n  stimulus: пик запросов\n  environment: продакшн\n  artifact: API\n---\n\n# Совместимость\n\nСистема должна иметь среднее время отклика 200 мс.\n',
+      'utf8',
+    );
+    const nfrJson = await runCli(['nfr-report', '--format', 'json'], nfrProj);
+    const nfrRep = JSON.parse(nfrJson.stdout);
+    const nfrText = await runCli(['nfr-report'], nfrProj);
+    const lintAvg = await runCli(['lint', '--format', 'json'], nfrProj);
+    const avgDiags = JSON.parse(lintAvg.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-44: nfr-report показывает ISO 25010/QAS, SA-STR-034 ловит среднее вместо перцентиля',
+      nfrJson.status === 0 &&
+        nfrRep.iso25010?.length === 8 &&
+        nfrRep.iso25010.some((c) => c.characteristic === 'compatibility' && c.docs === 1) &&
+        nfrRep.qasComplete === 0 &&
+        nfrText.stdout.includes('Покрытие ISO/IEC 25010:') &&
+        avgDiags.some((d) => d.ruleId === 'SA-STR-034' && d.message.includes('перцентиля')),
+      `iso=${nfrRep.iso25010?.length} qasComplete=${nfrRep.qasComplete}`,
+    );
+  } catch (err) {
+    check(`F-44: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-53: kata — генерация упражнений и self-check обратной связи.
+  try {
+    const kataProj = join(tmp, 'kata-proj');
+    mkdirSync(kataProj, { recursive: true });
+    const gen = await runCli(['kata', '--seed', '42', '--level', '2', '--count', '2', '--format', 'json'], kataProj);
+    const gen2 = await runCli(['kata', '--seed', '42', '--level', '2', '--count', '2', '--format', 'json'], kataProj);
+    const exercises = JSON.parse(gen.stdout);
+    const self = await runCli(['kata', '--seed', '42', '--level', '2', '--count', '2', '--self-check', '--index', '0', '--format', 'json'], kataProj);
+    const selfJson = JSON.parse(self.stdout);
+    check(
+      'F-53: kata детерминирован по seed; self-check подтверждает ожидаемые нарушения lint-ом',
+      gen.status === 0 &&
+        gen.stdout === gen2.stdout &&
+        exercises.length === 2 &&
+        exercises[0].source.includes('id:') &&
+        self.status === 0 &&
+        selfJson.passed === true,
+      `self=${self.status} passed=${selfJson.passed} missed=${(selfJson.missed ?? []).join(',')}`,
+    );
+  } catch (err) {
+    check(`F-53: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-47: graph --query/--what-if/--hotspots/--select-tests на собранном CLI.
+  try {
+    const gProj = join(tmp, 'f47-graph-proj');
+    mkdirSync(join(gProj, 'spec'), { recursive: true });
+    writeFileSync(join(gProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const gdoc = (id, type, rel) =>
+      `---\nid: ${id}\ntype: ${type}\ntitle: ${id}\nstatus: draft\n${rel ? `relations:\n  - ${rel}\n` : ''}---\n\n# ${id}\n\nТекст.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(gProj, 'spec', 'fr1.md'), gdoc('FR-001', 'prd', 'depends-on: FR-002'), 'utf8');
+    writeFileSync(join(gProj, 'spec', 'fr2.md'), gdoc('FR-002', 'prd'), 'utf8');
+    writeFileSync(join(gProj, 'spec', 'tc1.md'), gdoc('TC-001', 'prd', 'verifies: FR-001'), 'utf8');
+    writeFileSync(join(gProj, 'spec', 'us1.md'), gdoc('US-001', 'user-story', 'implements: FR-001'), 'utf8');
+    const qRun = await runCli(['graph', '--query', 'without ^FR- verifies ^TC-', '--format', 'json'], gProj);
+    const wRun = await runCli(['graph', '--what-if', 'FR-001', '--format', 'json'], gProj);
+    const sRun = await runCli(['graph', '--select-tests', 'FR-001'], gProj);
+    const hRun = await runCli(['graph', '--hotspots', '2'], gProj);
+    const qJson = JSON.parse(qRun.stdout);
+    const wJson = JSON.parse(wRun.stdout);
+    check(
+      'F-47: graph --query without/--what-if/--select-tests/--hotspots на собранном dist',
+      qRun.status === 0 &&
+        qJson.nodes.includes('FR-002') &&
+        wJson.orphaned.includes('FR-002') &&
+        sRun.stdout.includes('pytest -k') &&
+        sRun.stdout.includes('tc-001') &&
+        hRun.stdout.includes('FR-001'),
+      `q=${qJson.nodes.join(',')} orphaned=${wJson.orphaned.join(',')} sel=${sRun.stdout.slice(0, 60)}`,
+    );
+  } catch (err) {
+    check(`F-47: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-48: volatility по-настоящему из git (3 коммита по одному файлу) + дефекты в графе.
+  try {
+    const volProj = join(tmp, 'volatility-proj');
+    mkdirSync(join(volProj, 'spec'), { recursive: true });
+    const git = (args) =>
+      spawnSync('git', args, { cwd: volProj, encoding: 'utf8' });
+    git(['init', '-q']);
+    git(['config', 'user.email', 'kata@test.local']);
+    git(['config', 'user.name', 'Kata Test']);
+    writeFileSync(join(volProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const frDocBody = (n) =>
+      `---\nid: FR-001\ntype: prd\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nСистема принимает оплату, версия ${n}.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const usDocBody =
+      '---\nid: US-002\ntype: user-story\ntitle: Отчёт\nstatus: draft\n---\n\n# Отчёт\n\nКак пользователь, я хочу отчёт, чтобы видеть данные.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    writeFileSync(join(volProj, 'spec', 'fr.md'), frDocBody(1), 'utf8');
+    writeFileSync(join(volProj, 'spec', 'us.md'), usDocBody, 'utf8');
+    writeFileSync(
+      join(volProj, 'spec', 'bug.md'),
+      '---\nid: BUG-001\ntype: defect\ntitle: Дефект оплаты\nstatus: draft\nrelations:\n  - related: FR-001\n---\n\n# Дефект оплаты\n\nОплата не проходит при пустой корзине.\n',
+      'utf8',
+    );
+    git(['add', '-A']);
+    git(['commit', '-qm', 'init']);
+    writeFileSync(join(volProj, 'spec', 'fr.md'), frDocBody(2), 'utf8');
+    git(['add', '-A']);
+    git(['commit', '-qm', 'second']);
+    writeFileSync(join(volProj, 'spec', 'fr.md'), frDocBody(3), 'utf8');
+    git(['add', '-A']);
+    git(['commit', '-qm', 'third']);
+    const volRun = await runCli(['volatility', '--format', 'json'], volProj);
+    const volJson = JSON.parse(volRun.stdout);
+    check(
+      'F-48: volatility считает коммиты git по файлам; defectHotspots по графу',
+      volRun.status === 0 &&
+        volJson.mostVolatile[0]?.id === 'FR-001' &&
+        volJson.mostVolatile[0]?.commits === 3 &&
+        volJson.defectHotspots.some((d) => d.id === 'FR-001' && d.defects === 1),
+      `top=${volJson.mostVolatile?.[0]?.id}/${volJson.mostVolatile?.[0]?.commits} defects=${JSON.stringify(volJson.defectHotspots)}`,
+    );
+  } catch (err) {
+    check(`F-48: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-43.2: полнота комбинаций условий в таблице решений (SA-STR-050) на собранном CLI.
+  try {
+    const dtProj = join(tmp, 'decision-table-proj');
+    mkdirSync(join(dtProj, 'spec'), { recursive: true });
+    writeFileSync(join(dtProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const dtDoc = (rows) =>
+      `---\nid: FR-906\ntype: prd\ntitle: Скидки\nstatus: draft\n---\n\n# Скидки\n\n## Таблица решений\n\n| Сумма >= 10000 | Клиент постоянный | Результат |\n| --- | --- | --- |\n${rows.join('\n')}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(dtProj, 'spec', 'dt.md'), dtDoc(['| да | да | скидка 10% |', '| да | нет | скидка 5% |', '| нет | да | без скидки |']), 'utf8');
+    const incompleteRun = await runCli(['lint', '--format', 'json', 'spec/dt.md'], dtProj);
+    const incompleteDiags = JSON.parse(incompleteRun.stdout).files?.[0]?.diagnostics ?? [];
+    writeFileSync(join(dtProj, 'spec', 'dt.md'), dtDoc(['| да | да | скидка 10% |', '| да | нет | скидка 5% |', '| нет | да | без скидки |', '| нет | нет | без скидки |']), 'utf8');
+    const completeRun = await runCli(['lint', '--format', 'json', 'spec/dt.md'], dtProj);
+    const completeDiags = JSON.parse(completeRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-43.2: SA-STR-050 флагает неполные комбинации (3 из 4), полная таблица чиста',
+      incompleteDiags.some((d) => d.message.includes('покрыто 3 из 4 комбинаций')) &&
+        !completeDiags.some((d) => d.ruleId === 'SA-STR-050'),
+      `incomplete=${incompleteDiags.filter((d) => d.ruleId === 'SA-STR-050').length} complete=${completeDiags.filter((d) => d.ruleId === 'SA-STR-050').length}`,
+    );
+  } catch (err) {
+    check(`F-43.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-51.3: PM-поля (MoSCoW/RICE) в lint и scope-creep в semantic-diff.
+  try {
+    const pmProj = join(tmp, 'pm-fields-proj');
+    mkdirSync(join(pmProj, 'spec'), { recursive: true });
+    writeFileSync(join(pmProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const pmDoc = (extra, id = 'US-930') =>
+      `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n${extra}---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(pmProj, 'spec', 'bad.md'), pmDoc('priority: urgent-ish\nrice:\n  reach: 100\n  effort: 0\n'), 'utf8');
+    const pmLint = await runCli(['lint', '--format', 'json', 'spec/bad.md'], pmProj);
+    const pmDiags = JSON.parse(pmLint.stdout).files?.[0]?.diagnostics ?? [];
+    // Снимок без US-931; затем новый документ без бизнес-цели → scope creep.
+    writeFileSync(join(pmProj, 'spec', 'base.md'), pmDoc('businessGoal: цель base\npriority: must\n', 'US-930'), 'utf8');
+    const snap = await runCli(['semantic-diff', '--save', 'snap.json', 'spec/base.md'], pmProj);
+    writeFileSync(join(pmProj, 'spec', 'base.md'), pmDoc('businessGoal: цель base\npriority: must\n', 'US-930'), 'utf8');
+    writeFileSync(join(pmProj, 'spec', 'new.md'), pmDoc('', 'US-931'), 'utf8');
+    const creepRun = await runCli(['semantic-diff', '--against', 'snap.json', '--format', 'json'], pmProj);
+    const creep = JSON.parse(creepRun.stdout);
+    check(
+      'F-51.3: priority вне MoSCoW и неполный RICE — warn SA-STR-004; новый документ без цели — scopeCreep',
+      pmLint.status === 0 &&
+        pmDiags.some((d) => d.ruleId === 'SA-STR-004' && d.message.includes('MoSCoW')) &&
+        pmDiags.some((d) => d.message.includes('RICE')) &&
+        snap.status === 0 &&
+        creepRun.status === 0 &&
+        creep.scopeCreep.some((d) => d.id === 'US-931'),
+      `pm=${pmDiags.filter((d) => d.ruleId === 'SA-STR-004').length} creep=${JSON.stringify(creep.scopeCreep)}`,
+    );
+  } catch (err) {
+    check(`F-51.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-55.3: openapi-drift — спецификация изменилась, требование не обновлено.
+  try {
+    const driftProj = join(tmp, 'openapi-drift-proj');
+    mkdirSync(join(driftProj, 'spec'), { recursive: true });
+    writeFileSync(join(driftProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(driftProj, 'api.yaml'),
+      'openapi: 3.0.0\npaths:\n  /orders:\n    get:\n      summary: Список заказов\n      responses:\n        "200": {}\n        "404": {}\n    post:\n      summary: Создать заказ\n      responses:\n        "201": {}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(driftProj, 'spec', 'orders.md'),
+      '---\nid: FR-001\ntype: prd\ntitle: Заказы\nstatus: draft\n---\n\n# Заказы\n\nGET /orders возвращает код 200. Устаревший вызов DELETE /legacy.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const driftRun = await runCli(['openapi-drift', 'api.yaml', '--format', 'json', '--fail-on-drift'], driftProj);
+    const drift = JSON.parse(driftRun.stdout);
+    check(
+      'F-55.3: openapi-drift находит непокрытые операции, дрейф кодов и устаревшие ссылки',
+      driftRun.status === 1 &&
+        drift.uncovered.some((u) => u.method === 'POST' && u.reason === 'no-mention') &&
+        drift.uncovered.some(
+          (u) => u.method === 'GET' && u.missingCodes?.includes('404'),
+        ) &&
+        drift.staleRequirements.some((s) => s.ref === 'DELETE /legacy'),
+      `uncovered=${drift.uncovered.length} stale=${drift.staleRequirements.length}`,
+    );
+  } catch (err) {
+    check(`F-55.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-59.1: конвенции BMAD/Agent OS/Claude Code/Continue/Aider физически вызывают sa-kit lint.
+  try {
+    const manifestPath = join(process.cwd(), 'spec-driven', 'manifest.yml');
+    const convManifest = parseYaml(readFileSync(manifestPath, 'utf8'));
+    const convProj = join(tmp, 'spec-driven-proj');
+    mkdirSync(join(convProj, 'docs'), { recursive: true });
+    mkdirSync(join(convProj, 'specs'), { recursive: true });
+    writeFileSync(join(convProj, 'sa-kit.config.json'), JSON.stringify({ include: ['**/*.md'] }), 'utf8');
+    const cleanDoc =
+      '---\nid: US-001\ntype: user-story\ntitle: Вход\nstatus: draft\n---\n\n# Вход\n\nКак пользователь, я хочу входить, чтобы видеть заказы.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 с.\n\n## Негативный сценарий\n\nОшибка ввода.\n';
+    writeFileSync(join(convProj, 'docs', 'prd.md'), cleanDoc, 'utf8');
+    writeFileSync(join(convProj, 'specs', 'spec.md'), cleanDoc, 'utf8');
+    const results = [];
+    for (const c of convManifest.conventions) {
+      const r = await runCli(['lint', c.default_targets, '--format', 'json'], convProj);
+      results.push({ id: c.id, status: r.status });
+    }
+    writeFileSync(join(convProj, 'specs', 'spec.md'), cleanDoc.replace('id: US-001', 'id: XX-001'), 'utf8');
+    const gate = await runCli(['lint', 'specs', '--format', 'json'], convProj);
+    check(
+      'F-59.1: все 5 конвенций линтуют свои каталоги через sa-kit lint; испорченный spec → exit 1',
+      results.length === 5 &&
+        results.every((x) => x.status === 0) &&
+        gate.status === 1,
+      `results=${results.map((x) => `${x.id}:${x.status}`).join(',')} gate=${gate.status}`,
+    );
+  } catch (err) {
+    check(`F-59.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-42.3: словари es/pt/uk/pl через конфиг+dictionary.languages на собранном CLI.
+  try {
+    const langProj = join(tmp, 'dict-langs-proj');
+    mkdirSync(join(langProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(langProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], dictionaries: { languages: ['es', 'pt', 'uk', 'pl'] } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(langProj, 'spec', 'es.md'),
+      '---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\nEl sistema debe responder rápidamente.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const langRun = await runCli(['lint', '--format', 'json'], langProj);
+    const langDiags = JSON.parse(langRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-42.3: dictionaries.languages=[es,pt,uk,pl] — SA-STR-006 ловит «rápidamente»',
+      langRun.status === 0 && langDiags.some((d) => d.ruleId === 'SA-STR-006'),
+      `006=${langDiags.filter((d) => d.ruleId === 'SA-STR-006').length}`,
+    );
+  } catch (err) {
+    check(`F-42.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-49.4: init --domain-template <domain> --full — комплект BRD→SRS→UC→TC с графом связей.
+  try {
+    const suiteProj = join(tmp, 'domain-suite-proj');
+    mkdirSync(join(suiteProj, 'spec'), { recursive: true });
+    writeFileSync(join(suiteProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }), 'utf8');
+    const suiteInit = await runCli(['init', '--domain-template', 'bank', '--full', '--dir', 'spec/suite'], suiteProj);
+    const suiteFiles = ['brd.md', 'srs.md', 'uc.md', 'tc.md'].map((f) => join(suiteProj, 'spec', 'suite', f));
+    const allExist = suiteFiles.every((f) => existsSync(f));
+    const tcText = allExist ? readFileSync(suiteFiles[3], 'utf8') : '';
+    const suiteLint = await runCli(['lint', '--format', 'json'], suiteProj);
+    const suiteJson = JSON.parse(suiteLint.stdout);
+    const graphRun = await runCli(['graph', '--format', 'json'], suiteProj);
+    const edges = JSON.parse(graphRun.stdout).edges ?? [];
+    check(
+      'F-49.4: --domain-template --full создаёт BRD/SRS/UC/TC, связи в графе и проходит доменный lint',
+      suiteInit.status === 0 &&
+        allExist &&
+        tcText.includes('verifies:') &&
+        suiteLint.status === 0 &&
+        edges.length >= 4,
+      `init=${suiteInit.status} files=${allExist} lint=${suiteLint.status} edges=${edges.length}`,
+    );
+  } catch (err) {
+    check(`F-49.4: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-50.2: каталог community-паков (list + install --index с проверкой CORE_VERSION).
+  try {
+    const catProj = join(tmp, 'pack-catalog-proj');
+    mkdirSync(join(catProj, 'catalog'), { recursive: true });
+    writeFileSync(
+      join(catProj, 'catalog', 'index.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        packs: [
+          { name: 'good', version: '1.0.0', coreVersion: '>=0.0.1', path: 'good.json' },
+          { name: 'future', version: '2.0.0', coreVersion: '>=99.0.0', path: 'future.json' },
+        ],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(catProj, 'catalog', 'good.json'),
+      JSON.stringify({
+        name: 'good',
+        version: '1.0.0',
+        coreVersion: '>=0.0.1',
+        rules: [
+          { id: 'SA-CUS-501', title: 't', kind: 'pattern', pattern: 'ручной ввод', message: 'Строка {match}', severity: 'warn' },
+        ],
+      }),
+      'utf8',
+    );
+    const listRun = await runCli(['packs', 'list', '--index', 'catalog/index.json', '--format', 'json'], catProj);
+    const listJson = JSON.parse(listRun.stdout);
+    const installRun = await runCli(['packs', 'install', 'good@1.0.0', '--index', 'catalog/index.json', '--dest', 'packs'], catProj);
+    const badRun = await runCli(['packs', 'install', 'future@2.0.0', '--index', 'catalog/index.json', '--dest', 'packs'], catProj);
+    check(
+      'F-50.2: packs list показывает совместимость, install --index ставит совместимый и отклоняет несовместимый',
+      listRun.status === 0 &&
+        listJson.packs.length === 2 &&
+        listJson.packs[0].compatible === true &&
+        listJson.packs[1].compatible === false &&
+        installRun.status === 0 &&
+        existsSync(join(catProj, 'packs', 'good.json')) &&
+        badRun.status === 2,
+      `list=${listRun.status} install=${installRun.status} bad=${badRun.status}`,
+    );
+  } catch (err) {
+    check(`F-50.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-43.3: SA-STR-056 opt-in границы AC / given-when-then.
+  try {
+    const acProj = join(tmp, 'ac-boundary-proj');
+    mkdirSync(join(acProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(acProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], requirements: { requireAcBoundaries: true } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(acProj, 'spec', 'us.md'),
+      '---\nid: US-940\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: Отвечает не более чем за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n',
+      'utf8',
+    );
+    const acRun = await runCli(['lint', '--format', 'json'], acProj);
+    const acDiags = JSON.parse(acRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-43.3: SA-STR-056 при opt-in ловит границу AC без негативной ветки',
+      acRun.status === 0 && acDiags.some((d) => d.ruleId === 'SA-STR-056'),
+      `056=${acDiags.filter((d) => d.ruleId === 'SA-STR-056').length}`,
+    );
+  } catch (err) {
+    check(`F-43.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-54.3: showcase — lint → Confluence XHTML / Notion blocks / SVG badge.
+  try {
+    const showProj = join(tmp, 'showcase-proj');
+    mkdirSync(join(showProj, 'spec'), { recursive: true });
+    writeFileSync(join(showProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(join(showProj, 'spec', 'us.md'), '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу вход, чтобы видеть заказы.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n', 'utf8');
+    const conf = await runCli(['showcase', '--target', 'confluence', '--out', 'page.xhtml'], showProj);
+    const notion = await runCli(['showcase', '--target', 'notion', '--badge-url', 'https://x/badge.svg', '--out', 'page.json'], showProj);
+    const badge = await runCli(['showcase', '--target', 'badge', '--out', 'badge.svg'], showProj);
+    const confText = existsSync(join(showProj, 'page.xhtml')) ? readFileSync(join(showProj, 'page.xhtml'), 'utf8') : '';
+    const notionJson = existsSync(join(showProj, 'page.json')) ? JSON.parse(readFileSync(join(showProj, 'page.json'), 'utf8')) : null;
+    const badgeText = existsSync(join(showProj, 'badge.svg')) ? readFileSync(join(showProj, 'badge.svg'), 'utf8') : '';
+    check(
+      'F-54.3: showcase пишет Confluence XHTML с бейджем, Notion blocks JSON и SVG badge',
+      conf.status === 0 &&
+        notion.status === 0 &&
+        badge.status === 0 &&
+        confText.includes('sa-kit-badge.svg') &&
+        notionJson?.results?.[1]?.type === 'image' &&
+        badgeText.startsWith('<svg'),
+      `conf=${conf.status} notion=${notion.status} badge=${badge.status}`,
+    );
+  } catch (err) {
+    check(`F-54.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-49.1: банковский профиль — содержательные правила 915..917 (required-tokens + whenPattern).
+  try {
+    const bankProj = join(tmp, 'bank-content-proj');
+    mkdirSync(join(bankProj, 'spec'), { recursive: true });
+    writeFileSync(join(bankProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank' }), 'utf8');
+    writeFileSync(
+      join(bankProj, 'spec', 'pay.md'),
+      '---\nid: FR-010\ntype: prd\ntitle: Платёж\nstatus: draft\nregulatoryBasis: <указать значение>\n---\n\n# Платёж\n\n## Формулировка\n\nПлатёж проходит через эквайринг. Лимит на перевод равен 1000 ₽.\n\n## Аудит операций\n\nЖурнал хранится 30 дней.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const bankRun = await runCli(['lint', '--format', 'json'], bankProj);
+    const bankDiags = JSON.parse(bankRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-49.1: SA-CUS-915/916/917 ловят отсутствие нормативной базы, идемпотентности/сверки/округления и иерархии лимитов',
+      bankRun.status === 0 &&
+        ['SA-CUS-915', 'SA-CUS-916', 'SA-CUS-917'].every((id) =>
+          bankDiags.some((d) => d.ruleId === id),
+        ),
+      `ids=${[...new Set(bankDiags.map((d) => d.ruleId))].join(',')}`,
+    );
+  } catch (err) {
+    check(`F-49.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-51.1: elicitation kit и RACI/conflict-реестры на собранном CLI.
+  try {
+    const elProj = join(tmp, 'elicitation-proj');
+    mkdirSync(join(elProj, 'spec'), { recursive: true });
+    writeFileSync(join(elProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const kitRun = await runCli(['elicitation', '--domain', 'bank', '--stage', 'raci', '--format', 'json'], elProj);
+    const kit = JSON.parse(kitRun.stdout);
+    writeFileSync(
+      join(elProj, 'spec', 'raci.md'),
+      '---\nid: FR-901\ntype: prd\ntitle: RACI\nstatus: draft\nregistry: raci\n---\n\n# RACI\n\n## Матрица RACI\n\nБез владельца и ролей.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const lintRun = await runCli(['lint', '--format', 'json'], elProj);
+    const diags = JSON.parse(lintRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-51.1: elicitation --domain bank --stage raci выдаёт шаги; SA-STR-035 ловит неполный RACI',
+      kitRun.status === 0 &&
+        kit.steps.length > 0 &&
+        kit.domainRules.length > 0 &&
+        lintRun.status === 0 &&
+        diags.some((d) => d.ruleId === 'SA-STR-035' && d.message.includes('роли RACI')),
+      `kit=${kitRun.status} steps=${kit.steps?.length} 035=${diags.filter((d) => d.ruleId === 'SA-STR-035').length}`,
+    );
+  } catch (err) {
+    check(`F-51.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');

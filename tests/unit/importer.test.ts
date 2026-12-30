@@ -2,6 +2,7 @@ import { deflateRawSync, deflateSync } from 'node:zlib';
 import {
   DEFAULT_CONFIG,
   detectImportFormat,
+  detectOpenApiDrift,
   formatReqif,
   importDocx,
   importDoorstop,
@@ -426,6 +427,33 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(lintErrors(docs)).toEqual([]);
   });
 
+  // P2-115: CP1251-байты «Привет» без ToUnicode → WinAnsi-fallback даёт «Ïðèâåò»,
+  // качество должно явно сигнализировать о риске mojibake; ToUnicode-кейсы — чисто.
+  it('P2-115: счётчик качества PDF различает WinAnsi-fallback и ToUnicode', () => {
+    const cp1251 = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]);
+    const pdf = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+      '<< /Length 0 >>',
+      pdfStream(`BT /F1 12 Tf 50 800 Td <${cp1251.toString('hex')}> Tj ET`),
+      '<< /Length 0 >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ]);
+    const quality = {
+      totalChars: 0,
+      winAnsiChars: 0,
+      replacementChars: 0,
+      riskyRatio: 0,
+    };
+    const docs = importPdf(pdf, 'cp1251.pdf', quality);
+    expect(docs[0]?.content).toContain('Ïðèâåò');
+    expect(quality.winAnsiChars).toBe(6);
+    expect(quality.totalChars).toBeGreaterThanOrEqual(6);
+    quality.riskyRatio = (quality.winAnsiChars + quality.replacementChars) / quality.totalChars;
+    expect(quality.riskyRatio).toBeGreaterThan(0.3);
+  });
+
   it('F-35.2: PDF с Type0-шрифтом и ToUnicode-CMap — кириллица из 2-байтных кодов', () => {
     const lines = ['FR-001 Оплата заказа', 'Система должна обрабатывать заказ за 2 секунды.'];
     const codes = new Map<string, number>();
@@ -453,7 +481,10 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
       '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FakeCyrillic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>',
       pdfStream(cmap, true),
     ]);
-    const docs = importPdf(pdf, 'spec.pdf');
+    const quality = { totalChars: 0, winAnsiChars: 0, replacementChars: 0, riskyRatio: 0 };
+    const docs = importPdf(pdf, 'spec.pdf', quality);
+    expect(quality.winAnsiChars).toBe(0);
+    expect(quality.replacementChars).toBe(0);
     expect(docs).toHaveLength(1);
     expect(docs[0]?.file).toBe('FR-001.md');
     expect(docs[0]?.content).toContain('Оплата заказа');
@@ -554,6 +585,56 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     const predDocs = importPdf(predPdf, 'pred.pdf');
     expect(predDocs[0]?.file).toBe('FR-009.md');
     expect(predDocs[0]?.content).toContain('must respond in 2 seconds');
+  });
+
+  // F-55.3: OpenAPI ↔ требования drift.
+  it('F-55.3: detectOpenApiDrift находит операции без требования, дрейф кодов и устаревшие ссылки', () => {
+    const spec = {
+      openapi: '3.0.0',
+      paths: {
+        '/orders': {
+          get: { summary: 'Список заказов', responses: { '200': {}, '404': {} } },
+          post: { summary: 'Создать заказ', responses: { '201': {}, '400': {} } },
+        },
+      },
+    };
+    const reqDocs = [
+      {
+        path: 'spec/orders.md',
+        content:
+          'GET /orders возвращает коды 200 и 404. Старая операция DELETE /legacy не поддерживается с 2024 года.',
+      },
+    ];
+    const drift = detectOpenApiDrift(spec, reqDocs);
+    expect(drift.operations).toBe(2);
+    expect(drift.uncovered).toEqual([
+      expect.objectContaining({ method: 'POST', reason: 'no-mention' }),
+    ]);
+    // Если операция упомянута, но не все коды спецификации описаны — status-code-drift.
+    const partialDrift = detectOpenApiDrift(spec, [
+      { path: 'spec/orders.md', content: 'GET /orders возвращает код 200.' },
+    ]);
+    expect(partialDrift.uncovered).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          method: 'GET',
+          path: '/orders',
+          reason: 'status-code-drift',
+          missingCodes: ['404'],
+        }),
+      ]),
+    );
+    expect(drift.staleRequirements).toEqual([
+      { id: 'spec/orders.md', path: 'spec/orders.md', ref: 'DELETE /legacy' },
+    ]);
+    const synced = detectOpenApiDrift(spec, [
+      {
+        path: 'spec/orders.md',
+        content: 'GET /orders (200, 404) и POST /orders (201, 400).',
+      },
+    ]);
+    expect(synced.uncovered).toEqual([]);
+    expect(synced.staleRequirements).toEqual([]);
   });
 
   it('P2-52.1: OpenAPI summary true/[x]/null/123/двоеточие/решётка — строковый YAML title', () => {

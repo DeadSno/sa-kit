@@ -136,4 +136,46 @@ describe('F-33.1: структурированная NFR-схема и отчё�
     expect(text).toContain('NFR-102');
     expect(formatNfrReport(buildNfrGapReport([]))).toBe('NFR-документов не найдено.');
   });
+
+  // F-44.1: ISO/IEC 25010 (8 характеристик) и QAS-полнота в отчёте пробелов.
+  it('F-44.1: compatibility как атрибут, ISO-покрытие и QAS в nfr-report', () => {
+    const docs = [
+      parseDocument(
+        'spec/nfr-201.md',
+        nfrDoc(
+          'NFR-201',
+          'Совместимость с внешними системами',
+          'attribute: compatibility\nqas:\n  stimulus: пик запросов\n  environment: продакшн\n  artifact: API\n  response: отвечает\n  responseMeasure: p95 < 200 мс\n',
+        ),
+      ),
+      parseDocument('spec/nfr-202.md', nfrDoc('NFR-202', 'Прочее', 'qas:\n  stimulus: запрос\n')),
+      parseDocument(
+        'spec/fr-201.md',
+        '---\nid: FR-201\ntype: prd\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nСистема должна принимать оплату.\n',
+      ),
+    ];
+    const report = buildNfrGapReport(docs);
+    const compat = report.byAttribute.find((a) => a.attribute === 'compatibility');
+    expect(compat?.docs).toBe(1);
+    expect(report.iso25010).toHaveLength(8);
+    const isoCompat = report.iso25010.find((c) => c.characteristic === 'compatibility');
+    expect(isoCompat?.docs).toBe(1);
+    const isoFunc = report.iso25010.find((c) => c.characteristic === 'functional-suitability');
+    expect(isoFunc?.docs).toBe(1);
+    expect(report.qasDeclared).toBe(2);
+    expect(report.qasComplete).toBe(1);
+    const incompleteQas = report.docs.find((d) => d.id === 'NFR-202');
+    expect(incompleteQas?.qasComplete).toBe(false);
+    expect(incompleteQas?.qasMissing).toEqual([
+      'environment',
+      'artifact',
+      'response',
+      'responseMeasure',
+    ]);
+    const text = formatNfrReport(report);
+    expect(text).toContain('Покрытие ISO/IEC 25010:');
+    expect(text).toContain('compatibility (Совместимость): 1');
+    expect(text).toContain('QAS-сценарии: объявлено 2, полностью заполнено 1');
+    expect(text).toContain('Неполный QAS');
+  });
 });

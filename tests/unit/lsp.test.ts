@@ -11,10 +11,54 @@ import {
   computeFoldingRanges,
   createLspDiagnosticsState,
   findDeclarationLocations,
+  SEMANTIC_REVIEW_COMMAND,
   safeCodeActions,
+  semanticProviderFromConfig,
   uriToRelPath,
 } from '../../src/lsp/server.js';
 import { callTool } from '../../src/mcp/tools.js';
+
+// F-40.2: graceful degradation фабрики провайдера по конфигу (off/host — причина,
+// agent/direct без параметров — причина, с параметрами — провайдер).
+describe('F-40: semanticProviderFromConfig', () => {
+  const reasonOf = (cfg: typeof DEFAULT_CONFIG): string => {
+    const resolved = semanticProviderFromConfig(cfg);
+    return 'unavailableReason' in resolved ? resolved.unavailableReason : '';
+  };
+
+  it('off и host недоступны generic LSP-клиенту с объяснением', () => {
+    const off = structuredClone(DEFAULT_CONFIG);
+    off.semantic.mode = 'off';
+    expect(reasonOf(off)).toContain('отключено');
+    const host = structuredClone(DEFAULT_CONFIG);
+    host.semantic.mode = 'host';
+    expect(reasonOf(host)).toContain('sa_semantic_start');
+  });
+
+  it('agent без команды — причина; с командой — провайдер', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.semantic.mode = 'agent';
+    cfg.semantic.command = undefined;
+    expect(reasonOf(cfg)).toContain('semantic.command');
+    cfg.semantic.command = process.execPath;
+    const resolved = semanticProviderFromConfig(cfg);
+    expect('provider' in resolved).toBe(true);
+  });
+
+  it('direct без модели — причина; команда зарегистрирована корректно', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.semantic.mode = 'direct';
+    cfg.semantic.model = undefined;
+    const prev = process.env.SA_KIT_LLM_MODEL;
+    delete process.env.SA_KIT_LLM_MODEL;
+    try {
+      expect(reasonOf(cfg)).toContain('SA_KIT_LLM_MODEL');
+    } finally {
+      if (prev !== undefined) process.env.SA_KIT_LLM_MODEL = prev;
+    }
+    expect(SEMANTIC_REVIEW_COMMAND).toBe('sa-kit.semanticReview');
+  });
+});
 
 describe('computeFoldingRanges', () => {
   it('диапазоны по заголовкам не выходят за секции', () => {

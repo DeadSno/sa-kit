@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "pattern": "(?:^|/)(?:specs?|requirements|docs)/.*\\.(?:md|adoc)$",
+        "command": "npx -y sa-kit lint \"$SA_KIT_LINT_TARGET\" || true",
+        "description": "Показать диагностики SA-Kit после правки требований (не блокирует запись)"
+      }
+    ]
+  }
+}

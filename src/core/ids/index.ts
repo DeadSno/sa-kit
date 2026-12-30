@@ -80,6 +80,8 @@ export const TYPE_PREFIX: Record<string, string> = {
   'use-case': 'UC',
   prd: 'FR',
   nfr: 'NFR',
+  // F-49.4: тип test-case с префиксом TC (комплект BRD→SRS→UC→TC и выбор тестов).
+  'test-case': 'TC',
 };
 
 export const KNOWN_TYPES = Object.keys(TYPE_PREFIX);

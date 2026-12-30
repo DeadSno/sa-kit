@@ -1,8 +1,21 @@
 # Каталог rule-паков (F-18.1)
 
-Rule-пак — JSON-файл `{ name?, rules: [...] }` по схеме `PackFileSchema`
+Rule-пак — JSON-файл `{ name?, version?, coreVersion?, rules: [...] }` по схеме `PackFileSchema`
 (`src/core/config/index.ts`). Подключение — через `packs: ["..."]` в
 `sa-kit.config.json` (пути относительно конфига) или общие настройки через `extends`.
+
+Установка локального пака (F-50.1): `sa-kit packs install <path.json>` или по имени из
+локального реестра (`--from <dir>` с файлами `<name>.json`, версия — `<name>@<version>`):
+пак валидируется по схеме и ReDoS-гарду, проверяется совместимость `coreVersion`
+(точная/`>=`/`^` относительно версии ядра) и запрошенной версии; без `--force`
+существующий файл не перезаписывается. Версионирование пака — его собственным полем
+`version`, независимо от релиза sa-kit.
+
+Каталог community-паков (F-50.2): `spec/packs/community-index.json` — index-манифест
+`{schemaVersion: 1, packs: [{name, version, coreVersion?, path, description?}]}`;
+`sa-kit packs list [--index <path>] [--format json]` показывает совместимость с ядром,
+`sa-kit packs install <name[@version]> --index <path>` берёт файл пака из индекса и
+отклоняет несовместимый `coreVersion` до записи.
 
 Виды правил (`kind`):
 
@@ -12,11 +25,14 @@ Rule-пак — JSON-файл `{ name?, rules: [...] }` по схеме `PackFil
 | `required-heading` | заголовок по `pattern` обязан существовать |
 | `required-field` (F-31.5) | frontmatter-полe `field` обязано быть непустым (реквизиты: регуляторное основание, ASIL/SIL, класс безопасности…) |
 | `required-section` (F-31.5) | раздел по `pattern` обязан существовать и иметь непустое содержимое |
+| `cross-doc` (F-41) | каждый узел с ID по `pattern` обязан иметь `minCount`..`maxCount` (default ≥1) связей `relation` в направлении `direction` (по умолчанию исходящих) на цели по `targetPattern`; непустой frontmatter-`field` засчитывается; `{id}`/`{found}`/`{min}`/`{max}`/`{relation}`/`{targetPattern}` в сообщении |
+| `graph-policy` (F-41) | запрет циклов связей `relation` (`forbidCycles`, default true) и/или границы числа связей на узел по `pattern`; `{cycle}` в сообщении |
+| `required-tokens` (F-49.1) | все регулярки из `tokens` обязаны встретиться в документе; `whenPattern` ограничивает применимость правила подтипом требований; `{missing}` в сообщении |
 | `section-order` (F-31.5) | разделы-регулярки через `>` (или `|`) обязаны существовать и идти в указанном порядке; `{section}`/`{order}` в сообщении |
-| `money-consistency` (F-31.2) | в документе не смешиваются валюты денежных сумм (`₽`/`руб`/`RUB`, `$`/`USD`, `€`/`EUR`) и не расходятся значения поименованного лимита; `{currencies}` в сообщении |
+| `money-consistency` (F-31.2/P2-111) | в документе не смешиваются валюты денежных сумм (`₽`/`руб`/`RUB`, `$`/`USD`, `€`/`EUR`, `£`/`GBP`, `CNY`/`JPY`, `₸`/`KZT`, `CHF`; суммы в обменном контексте вида «100 USD → 9000 ₽» исключены) и не расходятся значения поименованного лимита (RU «лимит…», EN «limit on … is …»); мультивалютность — info, противоречие лимита — на severity правила; `{currencies}` в сообщении; `pattern` не требуется |
 | `field-pattern` (P2-95) | поле frontmatter `field` обязано соответствовать регулярке `pattern`; `{field}`/`{pattern}` в сообщении |
-| `value-range` (P2-95) | числовые значения с единицей в тексте обязаны лежать в диапазоне `pattern: "min..max"`; `{match}`/`{range}` в сообщении |
-| `required-relation` (P2-95) | документ обязан ссылаться на цель по регулярке `pattern` (frontmatter `relations` или ID в тексте); `{pattern}` в сообщении |
+| `value-range` (P2-95/P1-63) | числовые значения именно в единице `unit` (обязательна) обязаны лежать в диапазоне `pattern: "min..max"` в этой единице; чужая размерность игнорируется, своя конвертируется (мс↔с, КБ↔ГБ…); `{match}`/`{range}`/`{unit}`/`{value}` в сообщении |
+| `required-relation` (P2-95/P1-62) | документ обязан объявить связь с целью по регулярке `pattern` в frontmatter `relations`; упоминание ID в прозе засчитывается только при явном `allowTextMentions: true`, собственные ID документа (frontmatter `id`, ID в заголовках) целью не бывают; `{pattern}` в сообщении |
 
 Доменные профили добавляют содержательные проверки: `bank` — SA-CUS-912 (валюты/лимиты),
 SA-CUS-913 (идемпотентность и 2FA/SCA), SA-CUS-914 (негативные сценарии платежей: отказ/оспаривание);

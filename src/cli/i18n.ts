@@ -375,8 +375,32 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['id правила для --pack-init', 'rule id for --pack-init'],
   ['title правила для --pack-init', 'rule title for --pack-init'],
   [
-    'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
-    'rule kind for --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation)',
+    'kind правила для --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation|cross-doc|graph-policy)',
+    'rule kind for --pack-init (pattern|required-heading|required-field|required-section|section-order|money-consistency|field-pattern|value-range|required-relation|cross-doc|graph-policy)',
+  ],
+  [
+    'для cross-doc: регулярка ID целевой стороны (F-41)',
+    'for cross-doc: target-side ID regex (F-41)',
+  ],
+  [
+    'для cross-doc/graph-policy: тип связи (F-41)',
+    'for cross-doc/graph-policy: relation type (F-41)',
+  ],
+  [
+    'для cross-doc/graph-policy: outgoing|incoming (F-41)',
+    'for cross-doc/graph-policy: outgoing|incoming (F-41)',
+  ],
+  [
+    'для cross-doc/graph-policy: минимум связей на узел (F-41)',
+    'for cross-doc/graph-policy: minimum links per node (F-41)',
+  ],
+  [
+    'для cross-doc/graph-policy: максимум связей на узел (F-41)',
+    'for cross-doc/graph-policy: maximum links per node (F-41)',
+  ],
+  [
+    'для graph-policy: запрещать циклы связей (F-41)',
+    'for graph-policy: forbid relation cycles (F-41)',
   ],
   ['pattern правила для --pack-init', 'rule pattern for --pack-init'],
   ['сообщение правила для --pack-init', 'rule message for --pack-init'],
@@ -388,7 +412,273 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'поле frontmatter для required-field/field-pattern',
     'frontmatter field for required-field/field-pattern',
   ],
+  ['единица измерения для value-range (P1-63)', 'measurement unit for value-range (P1-63)'],
+  [
+    'для required-relation: засчитывать упоминания ID в тексте (P1-62)',
+    'for required-relation: count ID mentions in text (P1-62)',
+  ],
   ['--write используется только с --pack-init', '--write is only allowed with --pack-init'],
+  // F-55.3: OpenAPI drift.
+  [
+    'Проверить расхождение OpenAPI-спецификации и требований (F-55.3)',
+    'Check drift between an OpenAPI spec and requirements (F-55.3)',
+  ],
+  ['путь к OpenAPI 3.x YAML/JSON', 'path to OpenAPI 3.x YAML/JSON'],
+  ['exit 1, если найдено расхождение', 'exit 1 when drift is detected'],
+  ['Операций OpenAPI:', 'OpenAPI operations:'],
+  ['Операции без актуального требования:', 'Operations without an up-to-date requirement:'],
+  ['нет требования/упоминания', 'no requirement or mention'],
+  ['в требовании не описаны коды', 'requirement does not document status codes'],
+  [
+    'Требования на отсутствующие в спецификации операции:',
+    'Requirements for operations absent from the spec:',
+  ],
+  ['(нет)', '(none)'],
+  ['Не читается OpenAPI', 'Cannot read OpenAPI'],
+  ['OpenAPI-спецификация не найдена:', 'OpenAPI spec not found:'],
+
+  // F-51.1: elicitation kits.
+  [
+    'Elicitation kit по домену: воркшоп, интервью, RACI или журнал конфликтов (F-51.1)',
+    'Domain elicitation kit: workshop, interview, RACI or conflict log (F-51.1)',
+  ],
+  ['доменный профиль', 'domain profile'],
+  ['сценарий: workshop|interview|raci|conflict', 'stage: workshop|interview|raci|conflict'],
+  ['Неизвестный сценарий', 'Unknown stage'],
+  ['Elicitation kit:', 'Elicitation kit:'],
+  ['Шаги:', 'Steps:'],
+  ['Вопросы:', 'Questions:'],
+  ['Доменные правила sa-kit:', 'sa-kit domain rules:'],
+
+  // F-54.3: витрина публикации.
+  [
+    'файлы/каталоги для линта (или --report <report.json>)',
+    'files/directories to lint (or --report <report.json>)',
+  ],
+  [
+    'Сформировать страницу Confluence/Notion или SVG-бейдж с score (F-54.3)',
+    'Build a Confluence/Notion page or score badge SVG (F-54.3)',
+  ],
+  [
+    'готовый JSON-отчёт lint вместо повторного прогона',
+    'existing lint JSON report instead of re-running lint',
+  ],
+  ['заголовок страницы', 'page title'],
+  ['внешний URL SVG-бейджа для Notion', 'external badge SVG URL for Notion'],
+  ['записать результат в файл', 'write output to a file'],
+  ['Витрина записана:', 'Showcase written:'],
+  ['Отчёт не найден:', 'Report not found:'],
+  ['Некорректный JSON-отчёт:', 'Invalid JSON report:'],
+  ['Неизвестный target', 'Unknown target'],
+
+  // F-48: volatility/defects.
+  [
+    'Volatility/churn требований из git и дефекты на требование (F-48)',
+    'Requirement volatility/churn from git and defects per requirement (F-48)',
+  ],
+  ['показывать коммиты не старше даты YYYY-MM-DD', 'only show commits since YYYY-MM-DD'],
+  ['сколько самых нестабильных требований показать', 'how many most volatile requirements to show'],
+  ['--top должен быть целым числом ≥1', '--top must be an integer ≥1'],
+  ['git log не выполнен для', 'git log failed for'],
+  ['(нужен git-репозиторий):', '(a git repository is required):'],
+  ['Коммитов по файлам корпуса:', 'Commits across corpus files:'],
+  ['Самые нестабильные требования:', 'Most volatile requirements:'],
+  [', последний', ', last'],
+  ['Дефекты на требование (по убыванию):', 'Defects per requirement (descending):'],
+  ['(нет дефектных связей в графе)', '(no defect edges in the graph)'],
+  ['коммитов', 'commits'],
+
+  // F-47: запросы графа/what-if/выбор тестов.
+  [
+    'GQL-lite запрос: impact <ID>|deps <ID>|without <PATTERN> <RELATION|any> <PATTERN>|cycles [RELATION]|orphans|hotspots [N] (F-47.1)',
+    'GQL-lite query: impact <ID>|deps <ID>|without <PATTERN> <RELATION|any> <PATTERN>|cycles [RELATION]|orphans|hotspots [N] (F-47.1)',
+  ],
+  [
+    'what-if: последствия удаления узла (F-47.2)',
+    'what-if: consequences of removing a node (F-47.2)',
+  ],
+  [
+    'risk hotspots: топ-N узлов по степени (F-47.2)',
+    'risk hotspots: top-N nodes by degree (F-47.2)',
+  ],
+  [
+    'выбор тестов по impact узла: pytest/jest команды (F-47.3)',
+    'test selection by node impact: pytest/jest commands (F-47.3)',
+  ],
+  ['осиротевшие:', 'orphaned:'],
+  ['зависимые (', 'dependents ('],
+  ['зависимости (', 'dependencies ('],
+  ['what-if remove', 'what-if remove'],
+  ['Тесты для', 'Tests for'],
+  ['степень', 'degree'],
+  ['Некорректное значение --hotspots', 'Invalid --hotspots value'],
+
+  // F-49.4: init --domain-template --full.
+  [
+    'с --domain-template: связный комплект BRD→SRS→UC→TC (F-49.4)',
+    'with --domain-template: linked BRD→SRS→UC→TC suite (F-49.4)',
+  ],
+  [
+    '--full используется только с --domain-template <name>',
+    '--full is only used with --domain-template <name>',
+  ],
+  [
+    '--name несовместим с --domain-template --full (имена файлов фиксированы)',
+    '--name is incompatible with --domain-template --full (file names are fixed)',
+  ],
+
+  // F-50.2: каталог community-паков.
+  [
+    'Показать каталог community-паков из index-манифеста (F-50.2)',
+    'List the community pack catalog from an index manifest (F-50.2)',
+  ],
+  ['путь к index-манифесту', 'path to the index manifest'],
+  [
+    'index-манифест каталога community-паков (F-50.2)',
+    'community pack catalog index manifest (F-50.2)',
+  ],
+  ['Каталог паков (ядро sa-kit', 'Pack catalog (sa-kit core'],
+  ['совместим', 'compatible'],
+  ['несовместим', 'incompatible'],
+  ['Не читается индекс паков', 'Cannot read pack index'],
+  ['Некорректный индекс паков', 'Invalid pack index'],
+  ['Пак «', 'Pack "'],
+  ['» не найден в индексе', '" not found in index'],
+  ['несовместим с ядром sa-kit', 'is incompatible with sa-kit core'],
+
+  // F-53: тренажёр требований.
+  [
+    'Тренажёр требований: испорченные документы для поиска нарушений',
+    'Requirements kata: mutated documents for finding violations',
+  ],
+  ['уровень 1|2|3 (число мутаций в упражнении)', 'level 1|2|3 (mutations per exercise)'],
+  ['число упражнений', 'number of exercises'],
+  ['индекс упражнения для --self-check', 'exercise index for --self-check'],
+  ['показать ожидаемые правила и подсказки', 'show expected rules and hints'],
+  [
+    'пролинтовать упражнение ядром и показать обратную связь',
+    'lint the exercise with the core and show feedback',
+  ],
+  ['сид генератора (воспроизводимость)', 'generator seed (reproducibility)'],
+  ['--level должен быть целым числом 1..3', '--level must be an integer 1..3'],
+  ['--count должен быть целым числом 1..20', '--count must be an integer 1..20'],
+  ['--seed должен быть целым числом', '--seed must be an integer'],
+  ['--index вне диапазона', '--index out of range'],
+  ['все ожидаемые нарушения найдены', 'all expected violations found'],
+  ['Упражнение', 'Exercise'],
+  ['пропущены нарушения:', 'missed violations:'],
+  ['(подсказки:', '(hints:'],
+  [
+    'Найдите нарушения: sa-kit lint <файл> покажет диагностики; --reveal покажет ответ.',
+    'Find the violations: sa-kit lint <file> shows diagnostics; --reveal shows the answer.',
+  ],
+  ['Ожидаемые нарушения:', 'Expected violations:'],
+  ['Подсказки:', 'Hints:'],
+
+  // F-50.1: packs install.
+  ['Управление rule-паками (F-50)', 'Manage rule packs (F-50)'],
+  [
+    'Установить rule-пак из локального файла или реестра (--from)',
+    'Install a rule pack from a local file or registry (--from)',
+  ],
+  [
+    'путь к .json пака либо имя[@version] из реестра --from',
+    'path to a pack .json file or name[@version] from the --from registry',
+  ],
+  [
+    'каталог локального реестра с файлами <name>.json',
+    'local registry directory with <name>.json files',
+  ],
+  ['каталог установки (по умолчанию packs/)', 'install directory (default packs/)'],
+  ['перезаписать уже установленный пак', 'overwrite an already installed pack'],
+  [
+    'Для установки по имени укажите --from <каталог-реестр> с файлом <name>.json',
+    'To install by name, specify --from <registry-dir> with a <name>.json file',
+  ],
+  ['Некорректное имя пака', 'Invalid pack name'],
+  [': строчные буквы, цифры, дефис', ': lowercase letters, digits, hyphen'],
+  ['Файл пака не найден:', 'Pack file not found:'],
+  ['Не читается rule-pack', 'Cannot read rule pack'],
+  ['Некорректный rule-pack', 'Invalid rule pack'],
+  ['не объявляет version — запрошена версия', 'does not declare a version — requested version'],
+  ['Версия пака', 'Pack version'],
+  ['не совпадает с запрошенной', 'does not match the requested'],
+  ['несовместим с ядром sa-kit', 'is incompatible with sa-kit core'],
+  ['Пак уже установлен:', 'Pack already installed:'],
+  ['(используйте --force для перезаписи)', '(use --force to overwrite)'],
+  ['Пак установлен:', 'Pack installed:'],
+  ['(правил:', '(rules:'],
+  [', версия пака', ', pack version'],
+
+  // F-52: семантический diff.
+  [
+    'Семантический diff: снимок (--save) или сравнение с ним (--against)',
+    'Semantic diff: snapshot (--save) or compare against it (--against)',
+  ],
+  [
+    'записать снимок текущего воркспейса (атомарно) и выйти',
+    'write a snapshot of the current workspace (atomically) and exit',
+  ],
+  [
+    'снимок для сравнения с текущим воркспейсом',
+    'snapshot to compare the current workspace against',
+  ],
+  ['exit 1, если семантический diff непуст', 'exit 1 when the semantic diff is non-empty'],
+  [
+    '--save и --against взаимоисключающие: выберите один режим',
+    '--save and --against are mutually exclusive: pick one mode',
+  ],
+  [
+    'Укажите --save <snapshot.json> или --against <snapshot.json>',
+    'Specify --save <snapshot.json> or --against <snapshot.json>',
+  ],
+  ['семантический снимок записан (', 'semantic snapshot written ('],
+  ['Семантический снимок не найден:', 'Semantic snapshot not found:'],
+  ['(создайте через --save)', '(create it with --save)'],
+  ['Документы добавлены:', 'Documents added:'],
+  ['Документы удалены:', 'Documents removed:'],
+  ['AC добавлены:', 'AC added:'],
+  ['AC удалены:', 'AC removed:'],
+  ['Пороги добавлены:', 'Thresholds added:'],
+  ['Пороги удалены:', 'Thresholds removed:'],
+  ['NFR-цели изменены:', 'NFR targets changed:'],
+  ['Переписанные формулировки (сходство):', 'Rewritten formulations (similarity):'],
+  ['Семантических изменений нет', 'No semantic changes'],
+  [
+    'Scope creep: новые документы без бизнес-цели',
+    'Scope creep: new documents without a business goal',
+  ],
+
+  // F-61.1: локальный FP/FN-репорт.
+  [
+    'Локальный репорт FP/FN в очередь разметки корпуса (без сети)',
+    'Local FP/FN report to the corpus annotation queue (no network)',
+  ],
+  [
+    'Markdown-файл с требованием (или документом целиком)',
+    'Markdown file with a requirement (or a full document)',
+  ],
+  [
+    'ожидаемые ruleId через запятую либо "none" (для FP-кейса без нарушений)',
+    'expected rule IDs comma-separated or "none" (for an FP case with no violations)',
+  ],
+  ['файл очереди JSONL', 'JSONL queue file'],
+  ['ID кейса (по умолчанию FPFN-YYYYMMDD-NNN)', 'Case ID (default FPFN-YYYYMMDD-NNN)'],
+  ['напечатать шаблон строки JSONL и выйти', 'print a JSONL line template and exit'],
+  ['--input обязателен (или используйте --template)', '--input is required (or use --template)'],
+  ['Файл требования не найден:', 'Requirement file not found:'],
+  [
+    'Файл требования превышает лимит 512000 байт:',
+    'Requirement file exceeds the 512000-byte limit:',
+  ],
+  ['FP/FN-кейс', 'FP/FN case'],
+  ['записан локально в', 'written locally to'],
+  ['(ложных:', '(false positives:'],
+  ['пропущенных:', 'missed:'],
+  [
+    '% текста декодировано WinAnsi без ToUnicode или с промахами CMap (возможен mojibake); проверьте результат импорта',
+    '% of text decoded via WinAnsi without ToUnicode or CMap misses (possible mojibake); check the import result',
+  ],
   ['rule-pack записан:', 'rule pack written:'],
   ['Внешних/живых кейсов:', 'External/live cases:'],
   [

@@ -195,9 +195,9 @@ export function runIncremental(
     return false;
   };
   const changedDocs = [...changedDocByPath.values()];
-  // P2-49: как в правиле SA-STR-025 — документы с ID в индексе, не уникальные ID.
-  const indexedDocCount = docs.filter((d) => collectDeclaredIds(d).length > 0).length;
-  const dedupEnabled = indexedDocCount <= config.thresholds.dedupMaxDocs;
+  // P2-112: дедупликация не отключается по dedupMaxDocs (инвертированный индекс
+  // в SA-STR-025); здесь перебор ограничен изменившимися документами — всегда включён.
+  const dedupEnabled = true;
   // P2-68: если набор слов дедупликации изменённого документа не изменился,
   // SA-STR-025 его сходство не могло сдвинуться — не пересчитываем всех соседей.
   const wordsChangedIn = (cd: ParsedDocument): boolean => {

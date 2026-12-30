@@ -12,12 +12,12 @@ import {
 } from '../../src/core/index.js';
 
 describe('P2-71: целостность реестра RULES', () => {
-  it('все 54 правила уникальны, определены и имеют корректный defaultSeverity', () => {
-    expect(RULES).toHaveLength(54);
+  it('все 56 правил уникальны, определены и имеют корректный defaultSeverity', () => {
+    expect(RULES).toHaveLength(56);
     const ids = RULES.map((r) => r.id);
-    expect(new Set(ids).size).toBe(54);
+    expect(new Set(ids).size).toBe(56);
     expect(ids[0]).toBe('SA-STR-001');
-    expect(ids[ids.length - 1]).toBe('SA-STR-054');
+    expect(ids[ids.length - 1]).toBe('SA-STR-056');
     for (const r of RULES) {
       expect(typeof r.check, r.id).toBe('function');
       expect(['error', 'warn', 'info'], r.id).toContain(r.defaultSeverity);
@@ -922,7 +922,7 @@ ${formulation}
     ]);
   });
 
-  it('P1-27.4: лимит дедупликации из конфига отключает проверку с явным notice', () => {
+  it('P2-112.3: превышение dedupMaxDocs не отключает проверку — дубликаты находятся без notice', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.thresholds.dedupMaxDocs = 1;
     const report = runStructural(
@@ -932,37 +932,62 @@ ${formulation}
       ],
       config,
     );
-    expect(report.files.flatMap((f) => f.diagnostics)).not.toEqual(
+    expect(report.files.flatMap((f) => f.diagnostics)).toEqual(
       expect.arrayContaining([expect.objectContaining({ ruleId: 'SA-STR-025' })]),
     );
-    expect(report.notice).toContain('SA-STR-025 отключена');
-    expect(report.notice).toContain('dedupMaxDocs=1');
+    expect(report.notice ?? '').not.toContain('SA-STR-025 отключена');
   });
 
-  it('P2-49: лимит считает документы в индексе, а не уникальные ID; документы без ID не участвуют', () => {
+  it('P2-112: документы сверх dedupMaxDocs по-прежнему проверяются; без ID не участвуют', () => {
     const files = [
       { path: 'a.md', source: dupDoc('US-001') },
       { path: 'b.md', source: dupDoc('US-001') },
       { path: 'c.md', source: dupDoc('US-002') },
       { path: 'plain.md', source: '# Без ID\n\nПросто текст.\n' },
     ];
+    // Документов с ID — 3 при dedupMaxDocs=2: раньше проверка отключалась целиком,
+    // теперь инвертированный индекс находит дубликаты и без notice об отключении.
     const limited = structuredClone(DEFAULT_CONFIG);
     limited.thresholds.dedupMaxDocs = 2;
-    const disabled = runStructural(files, limited);
-    // Документов с ID — 3 (a, b с тем же US-001, c) при уникальных ID = 2: проверка отключена.
-    expect(disabled.notice).toContain('в индексе 3 документов');
-    expect(disabled.files.flatMap((f) => f.diagnostics)).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ ruleId: 'SA-STR-025' })]),
-    );
-
-    const allowed = structuredClone(DEFAULT_CONFIG);
-    allowed.thresholds.dedupMaxDocs = 3;
-    const enabled = runStructural(files, allowed);
-    expect(enabled.notice).toBeUndefined();
-    const hits = enabled.files.flatMap((f) =>
+    const checked = runStructural(files, limited);
+    expect(checked.notice ?? '').not.toContain('отключена');
+    const hits = checked.files.flatMap((f) =>
       f.diagnostics.filter((d) => d.ruleId === 'SA-STR-025').map(() => f.path),
     );
     expect(hits).toContain('a.md');
+    expect(hits).toContain('c.md');
+    expect(hits).not.toContain('plain.md');
+  });
+
+  it('P2-112.2: prefix-filter точен на границе порога (1 замена из 20 — дубль, 4 — нет)', () => {
+    const words = Array.from({ length: 20 }, (_, i) => `слов${i}слов`);
+    const mk = (id: string, list: string[]) =>
+      `---\nid: ${id}\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\nСистема обрабатывает ${list.join(' ')}.\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n`;
+    const near = [...words];
+    near[0] = 'другоеслово';
+    const far = [...words];
+    far[0] = 'другоеслово';
+    far[1] = 'ещёсловоxx';
+    far[2] = 'третьеслово';
+    far[3] = 'четвёртоесл';
+    const report = runStructural(
+      [
+        { path: 'a.md', source: mk('US-001', words) },
+        { path: 'b.md', source: mk('US-002', near) },
+        { path: 'c.md', source: mk('US-003', far) },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    const hitsOf = (p: string) =>
+      report.files
+        .find((f) => f.path === p)
+        ?.diagnostics.filter((d) => d.ruleId === 'SA-STR-025')
+        .map((d) => d.message) ?? [];
+    // Пара a↔b (19/21 общих по списку) — дубликат виден на обоих; a↔c и b↔c — нет.
+    expect(hitsOf('a.md').some((m) => m.includes('US-002'))).toBe(true);
+    expect(hitsOf('b.md').some((m) => m.includes('US-001'))).toBe(true);
+    expect(hitsOf('a.md').some((m) => m.includes('US-003'))).toBe(false);
+    expect(hitsOf('c.md')).toHaveLength(0);
   });
 });
 
@@ -1552,6 +1577,52 @@ ${body}
   });
 });
 
+// F-42.3: языки словарей es/pt/uk/pl для SA-STR-006.
+describe('F-42.3: дополнительные языки словарей', () => {
+  const cases: { lang: 'es' | 'pt' | 'uk' | 'pl'; vague: string; clean: string }[] = [
+    {
+      lang: 'es',
+      vague: 'El sistema debe responder rápidamente las solicitudes.',
+      clean: 'El sistema debe responder en 2 segundos.',
+    },
+    {
+      lang: 'pt',
+      vague: 'O sistema deve responder rapidamente às solicitações.',
+      clean: 'O sistema deve responder em 2 segundos.',
+    },
+    {
+      lang: 'uk',
+      vague: 'Система має швидко відповідати на запити.',
+      clean: 'Система має відповідати за 2 секунди.',
+    },
+    {
+      lang: 'pl',
+      vague: 'System musi szybko odpowiadać na żądania.',
+      clean: 'System musi odpowiadać w ciągu 2 sekund.',
+    },
+  ];
+  it('каждый новый язык ловит своё слово-туман и не ловит измеримую формулировку', () => {
+    for (const c of cases) {
+      const cfg = structuredClone(DEFAULT_CONFIG);
+      cfg.dictionaries.languages = [c.lang];
+      const run = (text: string) =>
+        (
+          runStructural(
+            [
+              {
+                path: 'a.md',
+                source: `---\nid: FR-001\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${text}\n`,
+              },
+            ],
+            cfg,
+          ).files[0]?.diagnostics ?? []
+        ).filter((d) => d.ruleId === 'SA-STR-006');
+      expect(run(c.vague), c.lang).toHaveLength(1);
+      expect(run(c.clean), c.lang).toHaveLength(0);
+    }
+  });
+});
+
 describe('F-19.1: DE/FR словари и триада', () => {
   const mkConfig = (lang: 'de' | 'fr') => {
     const cfg = structuredClone(DEFAULT_CONFIG);
@@ -1655,6 +1726,15 @@ ${body}
     expect((report.files[0]?.diagnostics ?? []).filter((d) => d.ruleId === 'SA-STR-034')).toEqual(
       [],
     );
+  });
+
+  // F-44.3: среднее время отклика вместо перцентиля — отдельная диагностика 034.
+  it('F-44.3: «в среднем» без p95 флагается, с перцентилем — чисто', () => {
+    const averaged = run034('Система должна иметь среднее время отклика 200 мс.');
+    expect(averaged).toHaveLength(1);
+    expect(averaged[0]?.message).toContain('перцентиля');
+    expect(run034('Система должна иметь время отклика p95 < 200 мс.')).toHaveLength(0);
+    expect(run034('Система должна отвечать в течение 2 секунд.')).toHaveLength(0);
   });
 });
 
@@ -2005,6 +2085,34 @@ describe('F-33.3: SA-STR-050 таблицы истинности/решений'
     );
     expect(noOutcome.some((d) => d.message.includes('нет колонки результата'))).toBe(true);
   });
+
+  // F-43.2: полнота комбинаций условий (декартово произведение значений колонок).
+  it('F-43.2: неполная таблица — warn с счётчиком; полная и wildcard-таблицы — чисто', () => {
+    const incomplete = run050(
+      table('Таблица решений', [
+        '| да | да | скидка 10% |',
+        '| да | нет | скидка 5% |',
+        '| нет | да | без скидки |',
+      ]),
+    );
+    expect(incomplete.some((d) => d.message.includes('покрыто 3 из 4 комбинаций условий'))).toBe(
+      true,
+    );
+    const complete = run050(
+      table('Таблица решений', [
+        '| да | да | скидка 10% |',
+        '| да | нет | скидка 5% |',
+        '| нет | да | без скидки |',
+        '| нет | нет | без скидки |',
+      ]),
+    );
+    expect(complete).toHaveLength(0);
+    // Wildcard («любое») покрывает диапазон — полнота не требуется.
+    const wildcard = run050(
+      table('Таблица решений', ['| да | да | скидка 10% |', '| нет | любое | без скидки |']),
+    );
+    expect(wildcard).toHaveLength(0);
+  });
 });
 
 describe('F-33.3: SA-STR-051 аспекты сценариев (opt-in)', () => {
@@ -2074,6 +2182,39 @@ describe('F-33.3: SA-STR-054 обязательные позитивная/не�
     expect(negOnly[0]?.message).not.toContain('негативной ветки —');
     const fr = doc('Обычный текст без веток.', 'prd', 'FR-908');
     expect(run054(fr)).toHaveLength(0);
+  });
+});
+
+describe('F-46.1: SA-STR-055 решение под видом требования', () => {
+  const doc = (body: string, extraFm = ''): string =>
+    `---\nid: US-920\ntype: user-story\ntitle: T\nstatus: draft\n${extraFm}---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run055 = (src: string) =>
+    (
+      runStructural([{ path: 'us.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-055');
+
+  it('нормативное «использовать Redis» флагается; поведение без технологии — чисто', () => {
+    const flagged = run055(doc('Система должна использовать Redis для кэширования сессий.'));
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.message).toContain('Redis');
+    expect(run055(doc('Система должна отвечать в течение 2 секунд.'))).toHaveLength(0);
+    // Упоминание без модальности/глагола использования — не smell.
+    expect(run055(doc('Кэш Redis ускоряет чтение ответов для оператора.'))).toHaveLength(0);
+  });
+
+  it('allowlist: раздел ограничений и frontmatter designConstraints подавляют правило', () => {
+    const inConstraints = run055(
+      doc('## Ограничения проектирования\n\nСистема должна использовать Redis для кэширования.'),
+    );
+    expect(inConstraints).toHaveLength(0);
+    const withField = run055(
+      doc(
+        'Система должна использовать PostgreSQL для хранения заказов.',
+        'designConstraints: стек зафиксирован архитектурой\n',
+      ),
+    );
+    expect(withField).toHaveLength(0);
   });
 });
 
@@ -3043,6 +3184,8 @@ status: draft
       report.notices?.some((n) => n.code === 'diagnostics-truncated' && n.ruleId === 'SA-STR-006'),
     ).toBe(true);
 
+    // P2-112: превышение dedupMaxDocs больше не даёт dedup-disabled notice —
+    // дубликаты находятся по инвертированному индексу.
     const cfgLimit = structuredClone(DEFAULT_CONFIG);
     cfgLimit.thresholds.dedupMaxDocs = 1;
     const limited = runStructural(
@@ -3052,8 +3195,10 @@ status: draft
       ],
       cfgLimit,
     );
-    expect(limited.notice).toContain('SA-STR-025 отключена');
-    expect(limited.notices?.some((n) => n.code === 'dedup-disabled')).toBe(true);
+    expect(limited.notices?.some((n) => n.code === 'dedup-disabled')).not.toBe(true);
+    expect(limited.files.flatMap((f) => f.diagnostics).some((d) => d.ruleId === 'SA-STR-025')).toBe(
+      true,
+    );
   });
 
   it('P2-69.1: summary.minScore показывает худший файл при усреднении', () => {
@@ -3074,6 +3219,94 @@ status: draft
   });
 });
 
+// F-51.3: PM-поля MoSCoW/RICE валидируются SA-STR-004 как warn (формат, не наличие).
+describe('F-51.3: PM-поля priority (MoSCoW) и rice в SA-STR-004', () => {
+  const doc = (extraFm: string): string =>
+    `---\nid: US-930\ntype: user-story\ntitle: T\nstatus: draft\n${extraFm}---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const run004 = (src: string) =>
+    (
+      runStructural([{ path: 'us.md', source: src }], structuredClone(DEFAULT_CONFIG)).files[0]
+        ?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-004');
+
+  it('priority must — чисто; неизвестное значение — warn про MoSCoW', () => {
+    expect(run004(doc('priority: must\n'))).toHaveLength(0);
+    const bad = run004(doc('priority: urgent-ish\n'));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.message).toContain('MoSCoW');
+    expect(bad[0]?.severity).toBe('warn');
+  });
+
+  it('rice: полный объект и плоские поля — чисто; неполный/невалидный — warn', () => {
+    expect(
+      run004(doc('rice:\n  reach: 100\n  impact: 2\n  confidence: 0.8\n  effort: 4\n')),
+    ).toHaveLength(0);
+    expect(
+      run004(doc('riceReach: 100\nriceImpact: 1\nriceConfidence: 80\nriceEffort: 2\n')),
+    ).toHaveLength(0);
+    const partial = run004(doc('rice:\n  reach: 100\n  effort: 0\n'));
+    expect(partial).toHaveLength(1);
+    expect(partial[0]?.message).toContain('rice.impact');
+    expect(partial[0]?.message).toContain('rice.effort');
+    const badImpact = run004(
+      doc('rice:\n  reach: 10\n  impact: 9\n  confidence: 120\n  effort: 1\n'),
+    );
+    expect(badImpact[0]?.message).toContain('rice.impact должно быть числом 0..3');
+    expect(badImpact[0]?.message).toContain('rice.confidence');
+  });
+});
+
+// F-43.3: opt-in проверка граничных AC и given/when/then (SA-STR-056).
+describe('F-43.3: SA-STR-056 границы AC и триплеты given/when/then', () => {
+  const doc = (acLines: string, negative = ''): string =>
+    `---\nid: US-940\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n## Критерии приёмки\n\n${acLines}\n\n## Негативный сценарий\n\n${negative || 'Ошибка ввода.'}\n`;
+  const run056 = (src: string) => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.requirements.requireAcBoundaries = true;
+    return (
+      runStructural([{ path: 'us.md', source: src }], cfg).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-056');
+  };
+
+  it('off по умолчанию; граница без негативной ветки флагается; с веткой — чисто', () => {
+    const boundary = doc('- AC1: Отвечает не более чем за 2 секунды.');
+    expect(
+      (
+        runStructural([{ path: 'us.md', source: boundary }], structuredClone(DEFAULT_CONFIG))
+          .files[0]?.diagnostics ?? []
+      ).filter((d) => d.ruleId === 'SA-STR-056'),
+    ).toHaveLength(0);
+    const flagged = run056(boundary);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.message).toContain('без негативной ветки');
+    expect(
+      run056(
+        doc(
+          '- AC1: Отвечает не более чем за 2 секунды.',
+          'При превышении 2 с запрос отклоняется с ошибкой.',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('неполный given/when/then флагается; полный триплет — чисто', () => {
+    const partial = run056(
+      doc(
+        '- AC1: При условии существующей учётной записи, когда пользователь вводит пароль, система открывает главную страницу.',
+        'Превышение лимита попыток блокирует доступ.',
+      ),
+    );
+    expect(partial.some((d) => d.message.includes('given/when/then'))).toBe(true);
+    const full = run056(
+      doc(
+        '- AC1: Дано: учётная запись существует; Когда: пользователь вводит верный пароль; Тогда: открывается главная страница.',
+        'Превышение лимита попыток блокирует доступ.',
+      ),
+    );
+    expect(full).toHaveLength(0);
+  });
+});
+
 describe('F-05: метрики качества', () => {
   it('хорошая фикстура: completeness/clarity/testability/consistency заполнены, traceability=null', () => {
     const report = runStructural(
@@ -3089,6 +3322,8 @@ describe('F-05: метрики качества', () => {
       ambiguityRate: 0,
       duplicateRate: 0,
       nfrCompleteness: null,
+      penaltyPerRequirement: 0,
+      penaltyPerThousandWords: 0,
     });
   });
 
@@ -3133,6 +3368,88 @@ status: draft
 `;
     const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
     expect(report.summary.metrics?.testability).toBe(25);
+  });
+
+  // P2-113.1: completeness зависит от типа: UC без акторов/цели/потоков — не 100.
+  it('P2-113.1: UC с одними 4 полями frontmatter — completeness 50, полный UC — 100', () => {
+    const bareUc = `---\nid: UC-001\ntype: use-case\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nСистема должна принимать оплату.\n\n## Критерии приёмки\n\n- AC1: Оплата проходит за 2 с.\n`;
+    const bare = runStructural(
+      [{ path: 'uc.md', source: bareUc }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(bare.summary.metrics?.completeness).toBe(50);
+
+    const fullUc = bareUc.replace(
+      '## Критерии приёмки',
+      '## Акторы\n\nОператор.\n\n## Цель\n\nЦель: принять оплату.\n\n## Основной поток\n\nШаг 1.\n\n## Альтернативные потоки и исключения\n\nОтказ терминала.\n\n## Критерии приёмки',
+    );
+    const full = runStructural(
+      [{ path: 'uc.md', source: fullUc }],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(full.summary.metrics?.completeness).toBe(100);
+  });
+
+  // P2-113.2: документ с SA-STR-028 без SA-STR-006 больше не clarity=100/ambiguityRate=0.
+  it('P2-113.2: SA-STR-028 снижает clarity и поднимает ambiguityRate', () => {
+    const source = `---
+id: US-903
+type: user-story
+title: T
+status: draft
+---
+
+# T
+
+Как пользователь, я хочу действие, чтобы была польза.
+
+Система должен хранить записи и должен выдавать выписки.
+
+## Критерии приёмки
+
+- AC1: Проверяемо за 2 с.
+
+## Негативный сценарий
+
+Ошибка.
+`;
+    const report = runStructural([{ path: 'a.md', source }], structuredClone(DEFAULT_CONFIG));
+    const ids = report.files[0]?.diagnostics.map((d) => d.ruleId) ?? [];
+    expect(ids).toContain('SA-STR-028');
+    const m = report.summary.metrics;
+    expect(m?.clarity).toBeLessThan(100);
+    expect(m?.ambiguityRate).toBe(100);
+  });
+
+  // P2-114: худший файл виден гейту только с minFileScore (opt-in); без него —
+  // прежняя семантика среднего score. Плотность штрафа — рядом со scoreBreakdown.
+  it('P2-114: 9 хороших + 1 катастрофический: minFileScore=70 → exit 1 при среднем score ≥90', () => {
+    const good = (i: number): string =>
+      `---\nid: US-10${i}\ntype: user-story\ntitle: T${i}\nstatus: draft\n---\n\n# T${i}\n\nКак пользователь, я хочу действие номер ${i} особым способом ${i}, чтобы была польза случаю ${i}.\n\n## Критерии приёмки\n\n- AC1: Проверяемо за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const catastrophic =
+      '---\nid: US-999\ntype: user-story\ntitle: Плохой\nstatus: draft\n---\n\n# Плохой\n\nКак пользователь, я хочу действие, чтобы была польза.\n\n' +
+      'Система работает быстро и удобно и просто и качественно. '.repeat(20) +
+      '\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка.\n';
+    const files = [
+      ...Array.from({ length: 9 }, (_, i) => ({ path: `g${i}.md`, source: good(i) })),
+      { path: 'bad.md', source: catastrophic },
+    ];
+    const base = structuredClone(DEFAULT_CONFIG);
+    base.thresholds.maxDiagnosticsPerRule = 200;
+    const legacy = runStructural(files, structuredClone(base));
+    expect(legacy.summary.minScore).toBe(0);
+    expect(legacy.summary.score).toBeGreaterThanOrEqual(base.thresholds.failUnder);
+    expect(legacy.exitCode).toBe(0);
+
+    const gated = structuredClone(base);
+    gated.thresholds.minFileScore = 70;
+    const withGate = runStructural(files, gated);
+    expect(withGate.summary.minScore).toBe(0);
+    expect(withGate.exitCode).toBe(1);
+
+    // P2-114.2: плотность — сырой штраф на документ у катастрофы > 0.
+    expect(withGate.summary.metrics?.penaltyPerRequirement).toBeGreaterThan(0);
+    expect(withGate.summary.metrics?.penaltyPerThousandWords).not.toBeNull();
   });
 
   it('плохая фикстура: completeness и clarity ниже 100', () => {

@@ -7,6 +7,7 @@ import {
   ARTIFACT_TEMPLATES,
   type ArtifactTemplate,
   domainTemplateDoc,
+  domainTemplateSuite,
   isArtifactTemplate,
   isTargetTemplateType,
   isTemplateType,
@@ -39,6 +40,7 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
       '--domain-template <name>',
       'доменный шаблон документа по профилю domain/domainProfiles (F-31.1)',
     )
+    .option('--full', 'с --domain-template: связный комплект BRD→SRS→UC→TC (F-49.4)')
     .action((opts) => {
       try {
         const type = opts.type as string;
@@ -52,6 +54,10 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
           typeof opts.domainTemplate === 'string' && opts.domainTemplate
             ? (opts.domainTemplate as string)
             : undefined;
+        if (opts.full === true && domainTemplate === undefined) {
+          io.fail('--full используется только с --domain-template <name>');
+          return;
+        }
         if (artifact !== undefined || domainTemplate !== undefined) {
           if (artifact !== undefined && domainTemplate !== undefined) {
             io.fail('--domain-template несовместим с --artifact');
@@ -81,6 +87,55 @@ export function registerInitCommand(program: Command, io: CliIo, collector: DocC
                 : ARTIFACT_TEMPLATE_FILES[artifact as ArtifactTemplate]),
           );
           const config = workspaceFor(process.cwd(), opts.config as string | undefined).getConfig();
+          // F-49.4: --domain-template --full — связный комплект BRD→SRS→UC→TC.
+          if (domainTemplate && opts.full === true) {
+            const suite = domainTemplateSuite(domainTemplate, config.externalDomainProfiles);
+            if (opts.name !== undefined) {
+              io.fail('--name несовместим с --domain-template --full (имена файлов фиксированы)');
+              return;
+            }
+            for (const entry of suite) {
+              if (existsSync(join(dir, entry.file)) && opts.force !== true) {
+                io.fail(`Файл уже существует: ${join(dir, entry.file)} (используйте --force)`);
+                return;
+              }
+            }
+            const corpus = readInputs(
+              collectFiles(['**/*.{md,adoc}'], config, process.cwd()),
+              process.cwd(),
+            );
+            const used = new Set<string>();
+            for (const f of corpus) {
+              for (const m of f.source.matchAll(/^id:\s*"?([\w.-]+)"?/m)) {
+                if (m[1]) used.add(m[1]);
+              }
+            }
+            const nextId = (prefix: string, start: number): string => {
+              let n = start;
+              while (used.has(`${prefix}-${String(n).padStart(3, '0')}`)) n++;
+              const id = `${prefix}-${String(n).padStart(3, '0')}`;
+              used.add(id);
+              return id;
+            };
+            const ids = {
+              'FR-001': nextId('FR', 1),
+              'FR-002': nextId('FR', 1),
+              'UC-001': nextId('UC', 1),
+              'TC-001': nextId('TC', 1),
+            };
+            mkdirSync(dir, { recursive: true });
+            for (const entry of suite) {
+              let content = entry.content;
+              for (const [placeholder, id] of Object.entries(ids)) {
+                content = content.split(placeholder).join(id);
+              }
+              writeFileSync(join(dir, entry.file), content, 'utf8');
+              io.log(
+                `Создан ${join(dir, entry.file)} (id: ${content.match(/^id:\s*(\S+)/m)?.[1]})`,
+              );
+            }
+            return;
+          }
           const content = domainTemplate
             ? domainTemplateDoc(domainTemplate, config.externalDomainProfiles)
             : ARTIFACT_TEMPLATE_DOCS[artifact as ArtifactTemplate];

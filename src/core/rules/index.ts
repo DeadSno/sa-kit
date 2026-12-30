@@ -1,5 +1,11 @@
 import type { CustomRuleConfig } from '../config/index.js';
-import { idTokenRegex } from '../ids/index.js';
+import {
+  buildRequirementGraph,
+  findGraphCycles,
+  type GraphRelation,
+  type RequirementGraph,
+} from '../graph/index.js';
+import { baseId, collectDeclaredIds, idTokenRegex } from '../ids/index.js';
 import { locateInSegment, topRange } from '../parser/index.js';
 import { SEMANTIC_RULES } from '../semantic/prompts.js';
 import type { Diagnostic, Severity } from '../types/index.js';
@@ -17,10 +23,13 @@ import { BASIC_RULES } from './families/basic.js';
 import { CLARITY_RULES } from './families/clarity.js';
 import { STRUCTURE_RULES } from './families/structure.js';
 import { hasHeading, protectEarsDots } from './helpers.js';
+import { convertValue, UNIT_SRC } from './units.js';
 
 export type { RuleContext, RuleDef } from './context.js';
 export {
   cachedRegExp,
+  dedupIndexOf,
+  dedupMatchesOf,
   dedupWordsOf,
   indexDocCount,
   isMeasurableAcItem,
@@ -96,6 +105,8 @@ export const RULES: RuleDef[] = [
   pickRule('SA-STR-052'),
   pickRule('SA-STR-053'),
   pickRule('SA-STR-054'),
+  pickRule('SA-STR-055'),
+  pickRule('SA-STR-056'),
 ];
 if (used.size !== ALL_FAMILY_RULES.length) {
   const missing = ALL_FAMILY_RULES.filter((r) => !used.has(r.id)).map((r) => r.id);
@@ -106,17 +117,128 @@ registerRuleRegistry(RULES);
 export {
   DE_VAGUE_WORDS,
   EN_VAGUE_WORDS,
+  ES_VAGUE_WORDS,
   FR_VAGUE_WORDS,
+  PL_VAGUE_WORDS,
+  PT_VAGUE_WORDS,
   RU_STEM_BY_WORD,
   RU_VAGUE_WORDS,
+  UK_VAGUE_WORDS,
 } from './dictionaries.js';
 
 export function listRuleDefinitions(): { id: string; title: string; defaultSeverity: Severity }[] {
   return RULES.map((r) => ({ id: r.id, title: r.title, defaultSeverity: r.defaultSeverity }));
 }
 
+const GRAPH_CACHE = new WeakMap<object, RequirementGraph>();
+
+function graphOf(ctx: RuleContext): RequirementGraph {
+  const cached = GRAPH_CACHE.get(ctx.index);
+  if (cached) return cached;
+  const docs = new Set([...ctx.index.values()].flat());
+  docs.add(ctx.doc);
+  const graph = buildRequirementGraph([...docs]);
+  GRAPH_CACHE.set(ctx.index, graph);
+  return graph;
+}
+
+/**
+ * F-41.1/F-41.2: декларативные политики поверх графа воркспейса.
+ * cross-doc: каждый выбранный узел (declared ID по `pattern`, либо все при пустом
+ * pattern/`types`) обязан иметь min..max связей `relation` (по умолчанию ≥1) в
+ * направлении `direction` на цели по `targetPattern`; непустой frontmatter-`field`
+ * (например, владелец NFR) засчитывается выполненной связью.
+ * graph-policy: запрет циклов `relation` (`forbidCycles`, по умолчанию true) и
+ * опциональные границы числа связей на узел.
+ */
+function crossDocDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagnostic[] {
+  const { doc } = ctx;
+  const graph = graphOf(ctx);
+  const sourceRe = rule.pattern ? new RegExp(rule.pattern, 'u') : undefined;
+  const targetRe =
+    rule.kind === 'cross-doc' ? new RegExp(rule.targetPattern ?? '', 'u') : undefined;
+  const ownIds = [...new Set(collectDeclaredIds(doc).map(baseId))];
+  const selected = ownIds.filter((id) => !sourceRe || sourceRe.test(id));
+  if (selected.length === 0) return [];
+  const relationOk = (rel: string): boolean => !rule.relation || rule.relation === rel;
+  const countLinks = (id: string): number => {
+    const seen = new Set<string>();
+    for (const e of graph.edges) {
+      if (!relationOk(e.relation)) continue;
+      if (rule.direction === 'incoming') {
+        if (e.to === id && (!targetRe || targetRe.test(e.from))) seen.add(e.from);
+      } else if (e.from === id && (!targetRe || targetRe.test(e.to))) {
+        seen.add(e.to);
+      }
+    }
+    return seen.size;
+  };
+  const out: Diagnostic[] = [];
+  const fill = (id: string, found: number, extra: Record<string, string> = {}): string =>
+    rule.message
+      .replaceAll('{id}', id)
+      .replaceAll('{found}', String(found))
+      .replaceAll('{min}', String(rule.minCount ?? (rule.kind === 'cross-doc' ? 1 : 0)))
+      .replaceAll('{max}', rule.maxCount !== undefined ? String(rule.maxCount) : '')
+      .replaceAll('{relation}', rule.relation ?? '*')
+      .replaceAll('{targetPattern}', rule.targetPattern ?? '')
+      .replaceAll('{pattern}', rule.pattern)
+      .replaceAll('{cycle}', extra.cycle ?? '');
+  const fieldValue = rule.field ? doc.frontmatter?.[rule.field] : undefined;
+  const fieldSatisfies =
+    rule.kind === 'cross-doc' &&
+    fieldValue !== undefined &&
+    fieldValue !== null &&
+    !(typeof fieldValue === 'string' && fieldValue.trim() === '');
+  for (const id of selected) {
+    const found = countLinks(id);
+    const min = rule.minCount ?? (rule.kind === 'cross-doc' ? 1 : 0);
+    if (!fieldSatisfies && found < min) {
+      out.push(diag(rule.id, fill(id, found), topRange(), rule.severity));
+    } else if (rule.maxCount !== undefined && found > rule.maxCount) {
+      out.push(diag(rule.id, fill(id, found), topRange(), rule.severity));
+    }
+  }
+  if (rule.kind === 'graph-policy' && rule.forbidCycles !== false) {
+    const cycles = findGraphCycles(
+      graph,
+      rule.relation ? [rule.relation as GraphRelation] : undefined,
+    );
+    for (const cycle of cycles) {
+      if (!cycle.some((n) => selected.includes(n))) continue;
+      out.push(
+        diag(
+          rule.id,
+          fill(selected[0] ?? '', 0, { cycle: cycle.join(' → ') }),
+          topRange(),
+          rule.severity,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
 function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagnostic[] {
   const { doc } = ctx;
+  // F-49.1: доменная адресация — правило исполняется только на подходящих документах.
+  if (rule.whenPattern && !new RegExp(rule.whenPattern, 'iu').test(doc.source)) return [];
+  if (rule.kind === 'required-tokens') {
+    const tokens = rule.tokens ?? [];
+    const missing = tokens.filter((t) => !new RegExp(t, 'iu').test(doc.source));
+    return missing.length === 0
+      ? []
+      : [
+          diag(
+            rule.id,
+            rule.message
+              .replaceAll('{missing}', missing.join(', '))
+              .replaceAll('{pattern}', rule.pattern),
+            topRange(),
+            rule.severity,
+          ),
+        ];
+  }
   if (rule.kind === 'required-heading') {
     return hasHeading(doc, new RegExp(rule.pattern, 'iu'))
       ? []
@@ -138,20 +260,33 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           ),
         ];
   }
-  // F-31.2: согласованность валют/лимитов одного параметра в документе:
+  // F-31.2/P2-111: согласованность валют/лимитов одного параметра в документе:
   // не более одной валюты на денежную сумму, не более одного значения у поименованного лимита.
+  // Валюты расширены (GBP/CNY/JPY/KZT…), суммы в контексте обмена/конвертации
+  // («100 USD → 9000 ₽») мультивалютностью не считаются; сама мультивалютность —
+  // info-диагностика, противоречия лимитов — на severity правила.
   if (rule.kind === 'money-consistency') {
     const out: Diagnostic[] = [];
     const moneyRe =
-      /(?<![A-Za-zА-Яа-яЁё0-9])(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+)(?:[.,](\d+))?\s*(₽|руб(?:лей|ля|ль)?|RUB|\$|USD|€|EUR)/giu;
+      /(?<![A-Za-zА-Яа-яЁё0-9])(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+)(?:[.,](\d+))?\s*(₽|руб(?:лей|ля|ль)?|RUB|\$|USD|€|EUR|£|GBP|¥|CNY|JPY|₸|KZT|CHF)/giu;
+    const exchangeContextRe =
+      /(?:→|->|=>|⇄|обмен|конвертац|эквивалент|по курсу|курс[а-яё]*\s|exchange|convert|equivalent|at the rate)/iu;
     const seenCurrencies = new Set<string>();
     for (const segment of doc.segments) {
       const text = protectEarsDots(segment.text);
       for (const m of text.matchAll(moneyRe)) {
-        const cur = (m[3] ?? '')
-          .toLowerCase()
-          .replace(/^[₽$€]/, (c) => ({ '₽': 'rub', $: 'usd', '€': 'eur' })[c] ?? c);
-        const canonical = /^руб/.test(cur) ? 'rub' : cur;
+        // P2-111.2: сумма в обменном контексте (окно ±60 символов) — легитимная
+        // пара конвертации, в набор валют документа не входит.
+        const from = Math.max(0, (m.index ?? 0) - 60);
+        const window = text.slice(from, (m.index ?? 0) + m[0].length + 60);
+        if (exchangeContextRe.test(window)) continue;
+        const cur = (m[3] ?? '').toLowerCase();
+        // ¥ сам по себе неоднозначен (CNY/JPY) — честно помечаем обе возможности;
+        // буквенные коды CNY/JPY различаются.
+        const canonical = /^руб/.test(cur)
+          ? 'rub'
+          : ({ '₽': 'rub', $: 'usd', '€': 'eur', '£': 'gbp', '¥': 'cny/jpy', '₸': 'kzt' }[cur] ??
+            cur);
         seenCurrencies.add(canonical);
       }
     }
@@ -161,12 +296,14 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           rule.id,
           rule.message.replaceAll('{currencies}', [...seenCurrencies].sort().join(', ')),
           topRange(),
-          rule.severity,
+          'info',
         ),
       );
     }
+    // P2-111.1: лимиты не только RU — EN limit / FR limite / DE Limit (+ «on/of/de»),
+    // соединители «is/equals/at most/no more than» рядом с русскими.
     const limitRe =
-      /лимит\w*\s+(?:на\s+)?([а-яёa-z_ ]{3,40}?)\s*(?:составляет|равен|равно|не\s+более|не\s+превышает|=|:)\s*(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+(?:[.,]\d+)?)/giu;
+      /(?:лимит\w*|limits?(?![A-Za-zА-Яа-яЁё])|limites?(?![A-Za-zА-Яа-яЁё]))\s+(?:на\s+|on\s+|of\s+|de\s+|für\s+)?([а-яёa-z_ ]{0,40}?)\s*(?:составляет|равен|равно|не\s+более|не\s+превышает|no\s+more\s+than|at\s+most|up\s+to|is|equals?|=|:)\s*(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+(?:[.,]\d+)?)/giu;
     const byLimit = new Map<string, { value: string; line: number }>();
     for (const segment of doc.segments) {
       const text = protectEarsDots(segment.text);
@@ -264,7 +401,9 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           ),
         ];
   }
-  // P2-95: числовое значение с единицей вне допустимого диапазона `min..max`.
+  // P2-95/P1-63: числовое значение вне диапазона `min..max`, но только в единице
+  // правила (поле unit обязательно): чужая размерность игнорируется, своя —
+  // конвертируется в единицу правила (1500 мс при unit=с — это 1.5, а не 1500).
   if (rule.kind === 'value-range') {
     const m = /^(\d+(?:[.,]\d+)?)\.\.(\d+(?:[.,]\d+)?)$/.exec(rule.pattern.trim());
     if (!m?.[1] || !m[2]) {
@@ -272,19 +411,33 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
         `Правило ${rule.id}: value-range требует диапазон «min..max», получено «${rule.pattern}»`,
       );
     }
+    if (!rule.unit?.trim()) {
+      throw new Error(
+        `Правило ${rule.id}: kind=value-range требует поле unit (единицу измерения диапазона)`,
+      );
+    }
     const min = Number(m[1].replace(',', '.'));
     const max = Number(m[2].replace(',', '.'));
-    const valueRe =
-      /(?<![A-Za-zА-Яа-яЁё0-9])(\d+(?:[.,]\d+)?)\s*(с|сек|мс|мин|ч|В|Вт|кг|м|см|мм|%|s|ms|min|h|V|W|kg|m|cm|mm)(?![A-Za-zА-Яа-яЁё0-9])/giu;
+    const valueRe = new RegExp(
+      `(?<![A-Za-zА-Яа-яЁё0-9])(\\d+(?:[.,]\\d+)?)\\s*(${UNIT_SRC})(?![A-Za-zА-Яа-яЁё0-9])`,
+      'giu',
+    );
     const out: Diagnostic[] = [];
     for (const segment of doc.segments) {
       for (const hit of segment.text.matchAll(valueRe)) {
-        const val = Number((hit[1] ?? '').replace(',', '.'));
-        if (val < min || val > max) {
+        const rawVal = Number((hit[1] ?? '').replace(',', '.'));
+        // Чужая размерность (600 кг при диапазоне «под мс») — не это правило.
+        const converted = convertValue(rawVal, hit[2] ?? '', rule.unit);
+        if (converted === undefined) continue;
+        if (converted < min || converted > max) {
           out.push(
             diag(
               rule.id,
-              rule.message.replaceAll('{match}', hit[0]).replaceAll('{range}', `${m[1]}..${m[2]}`),
+              rule.message
+                .replaceAll('{match}', hit[0])
+                .replaceAll('{range}', `${m[1]}..${m[2]}`)
+                .replaceAll('{unit}', rule.unit)
+                .replaceAll('{value}', String(converted)),
               locateInSegment(segment, hit.index ?? 0, hit[0].length),
               rule.severity,
             ),
@@ -294,10 +447,14 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
     }
     return out;
   }
-  // P2-95: документ обязан ссылаться на требование с target по pattern (frontmatter.relations или текст).
+  // P2-95/P1-62: документ обязан объявить связь с целью по pattern в frontmatter.relations.
+  // Упоминание ID в прозе связью по умолчанию НЕ считается (allowTextMentions=true — явный opt-in);
+  // собственные объявленные ID (frontmatter id и ID в заголовках) целями никогда не бывают:
+  // иначе документ самоудовлетворял required-relation собственным заголовком.
   if (rule.kind === 'required-relation') {
     const re = new RegExp(rule.pattern, 'u');
     const raw = doc.frontmatter?.relations;
+    const ownId = typeof doc.frontmatter?.id === 'string' ? doc.frontmatter.id : undefined;
     const targets: string[] = [];
     if (Array.isArray(raw)) {
       for (const entry of raw) {
@@ -305,14 +462,39 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
           targets.push(entry.includes(':') ? (entry.split(':')[1] ?? '').trim() : entry.trim());
         } else if (entry && typeof entry === 'object') {
           const rec = entry as Record<string, unknown>;
-          targets.push(String(rec.target ?? rec.id ?? rec.to ?? ''));
+          const explicit = rec.target ?? rec.id ?? rec.to;
+          if (explicit !== undefined && explicit !== null && String(explicit)) {
+            targets.push(String(explicit));
+          } else {
+            // P1-62: форма «метка связи — цель» одним объектом (`implements: FR-001`):
+            // цель — строковое значение не мета-ключа. Раньше такая связь засчитывалась
+            // лишь по совпадению через скан текста frontmatter.
+            for (const [key, value] of Object.entries(rec)) {
+              if (['relation', 'type', 'kind', 'mandatory', 'cardinality'].includes(key)) continue;
+              if (typeof value === 'string' && value.trim()) targets.push(value.trim());
+            }
+          }
         }
       }
     }
-    const textTargets = [...doc.source.matchAll(idTokenRegex(ctx.config.ids.prefixes))].map(
-      (x) => x[0],
-    );
-    return [...targets, ...textTargets].some((t) => re.test(t))
+    // Целью не может быть сам документ: связь «на себя» не засчитываем.
+    const declaredTargets = targets.filter((t) => t !== ownId);
+    const textTargets: string[] = [];
+    if (rule.allowTextMentions === true) {
+      // Opt-in: сканируем только сегменты прозы (frontmatter-блок туда не входит),
+      // исключая собственные ID и все ID, объявленные в заголовках.
+      const excluded = new Set<string>(ownId ? [ownId] : []);
+      const idRe = idTokenRegex(ctx.config.ids.prefixes);
+      for (const heading of doc.headings) {
+        for (const m of heading.text.matchAll(idRe)) excluded.add(m[0]);
+      }
+      for (const segment of doc.segments) {
+        for (const m of segment.text.matchAll(idRe)) {
+          if (!excluded.has(m[0])) textTargets.push(m[0]);
+        }
+      }
+    }
+    return [...declaredTargets, ...textTargets].some((t) => re.test(t))
       ? []
       : [
           diag(
@@ -322,6 +504,10 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
             rule.severity,
           ),
         ];
+  }
+  // F-41: кросс-документные кардинальности и graph-политики поверх индекса.
+  if (rule.kind === 'cross-doc' || rule.kind === 'graph-policy') {
+    return crossDocDiagnostics(rule, ctx);
   }
   // F-31.5: обязательный раздел с непустым содержимым (не только заголовок).
   if (rule.kind === 'required-section') {

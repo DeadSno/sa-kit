@@ -519,7 +519,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-001': 'Identifier is required (id field in frontmatter)',
   'SA-STR-002': 'Identifier does not match the document type format',
   'SA-STR-003': 'Duplicate identifier in the workspace',
-  'SA-STR-004': 'Required frontmatter fields: type, title, status',
+  'SA-STR-004': 'Required frontmatter fields: type, title, status; priority/RICE field formats',
   'SA-STR-005': 'User-story triad "role → want → value" (RU/EN/DE/FR)',
   'SA-STR-006': 'Vague words (unverifiable wording, RU/EN/DE/FR dictionaries)',
   'SA-STR-007': 'Acceptance criteria section is missing',
@@ -570,7 +570,7 @@ const RULE_TITLE_EN: Record<string, string> = {
     'ER data model: undeclared entity in a relationship, duplicate entity/attribute, or empty invariant',
   'SA-STR-049': 'DFD diagram: dangling flow, duplicate node, isolated node, or self-flow',
   'SA-STR-050':
-    'Decision table: empty cells or contradictory rows (same conditions, different outcome)',
+    'Decision table: empty cells, contradictory rows, or incomplete condition combinations',
   'SA-STR-051':
     'Scenario aspects missing: boundaries, authorization, concurrency, pre/postconditions',
   'SA-STR-052':
@@ -578,12 +578,16 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-053':
     'UML class diagram: dangling class in a relationship, duplicate member, or unclosed class block',
   'SA-STR-054': 'Scenario without a positive or negative branch',
+  'SA-STR-055': 'Solution masquerading as a requirement: named technology instead of behaviour',
+  'SA-STR-056': 'Boundary AC without a negative branch or incomplete given/when/then triplet',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
   'SA-SEM-004': 'Incompleteness: boundary conditions and error behaviour are not described',
   'SA-SEM-005': 'Infeasible or undefined in terms of timeline/resources',
   'SA-SEM-006': 'Contradiction between documents (different constraints for one entity)',
+  'SA-SEM-007':
+    'Solution/technology masquerading as a requirement, or a requirement without an actor',
 };
 
 export function translateRuleTitle(ruleId: string, title: string, locale: 'ru' | 'en'): string {

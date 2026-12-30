@@ -10,7 +10,14 @@ IO — конфиг, воркспейс, кэш, атомарная запись
 
 ## Решения
 
-- **ADR-1** Node ≥22.12, ESM. **ADR-2** Парсер — remark/mdast: сохраняем `position` узлов,
+- **ADR-1** Node ≥22.12, ESM. Обоснование минимума (аудит P2-117.3, 2026-12-29): в собственном
+  коде используются только долгоживущие API (`node:fs/path/crypto/zlib/http/child_process`,
+  `structuredClone` с Node 17), но **рантайм-зависимость** `@hono/node-server@2.2.0` (транзитивно
+  через `@modelcontextprotocol/server@2.6.0`) требует `engines.node >=22.12.0`, а dev-тулчейн
+  `vitest@5.1.2` — `^22.12.0 || ^24.0.0 || >=26.0.0` (`vite@8.4.6`/`rolldown@1.6.0` —
+  `^20.19.0 || >=22.12.0`). Снижение до Node 20 LTS без даунгрейда MCP-стека/Vitest сломало бы
+  `npm install`/CI; поэтому порог 22.12 сохранён и проверен по `pnpm-lock.yaml`, CI-матрице 22/24.
+  **ADR-2** Парсер — remark/mdast: сохраняем `position` узлов,
   без неё diagnostics невозможны. **ADR-3** Конфиг `sa-kit.config.json` + Zod; секреты только env.
 - **ADR-4** Семантика host-first и stateless: `sa_semantic_start` → промпт+схема →
   модель хоста → `sa_semantic_submit` (валидация Zod, `evidenceQuote` обязан встречаться
@@ -26,7 +33,8 @@ IO — конфиг, воркспейс, кэш, атомарная запись
 
 `Diagnostic {ruleId, severity, message, range{line,column}, source}`,
 `Report {schemaVersion: 1, files[], summary, exitCode}`. Scoring: error=10, warn=3, info=1;
-`score=max(0,100−Σ)`; exit 1 при ошибках или `score < thresholds.failUnder` (дефолт 70), exit 2 — конфиг/IO.
+`score=max(0,100−Σ)`; exit 1 при ошибках, `score < thresholds.failUnder` (дефолт 70) или
+`summary.minScore < thresholds.minFileScore` (опционально, P2-114), exit 2 — конфиг/IO.
 ID правил не переиспользуются. `summary.scoreBreakdown.byRule` (аддитивно, F-27.2) —
 сырые очки штрафа по правилам до floor на файле и усреднения `score`.
 
@@ -34,8 +42,8 @@ ID правил не переиспользуются. `summary.scoreBreakdown.b
 
 `parser` (frontmatter+mdast+suppression; адаптер шапки-таблицы, сплит коллекций по `### FR-01`,
 AsciiDoc-заголовки) · `ids` (паттерны только со встроенными префиксами US|UC|FR|NFR|TC, индекс с
-heading-ID, ссылки) · `rules` (правила SA-STR-001…054: встроенные + декларативные кастомные
-`SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr в `src/core/rules/dictionaries.ts`) ·
+heading-ID, ссылки) · `rules` (правила SA-STR-001…056: встроенные + декларативные кастомные
+`SA-CUS-NNN` из конфига/паков; словари RU/EN/de/fr/es/pt/uk/pl в `src/core/rules/dictionaries.ts` (F-42.3)) ·
 `validator` (structural runner, `runStructural`, метрики качества, `rebuildReport`/`mergeDiagnostics`) ·
 `semantic` (порт `SemanticProvider`: openai-compatible/anthropic fetch-адаптеры, agent-cli
 сабпроцесс, кэш, egress-контур `assertEgressAllowed`/`fetchJsonGuarded`, промпты
@@ -70,8 +78,10 @@ ru|en) · `config` (Zod strict-схема, extends с перебазирован
 `docHash`), `sa_baseline` (create пишет baseline-файл), `sa_sync_jira` (СЕТЕВОЙ:
 Jira/YouTrack/GitLab/Azure DevOps/Confluence/Notion, push/pull/bidirectional, `dryRun`,
 `conflictPolicy`/`sourceOfTruth` через egress-контур и OIDC), `sa_init_template` (читает шаблоны).
-Prompts: `review-requirement`, `analyst-interview`. Resources: `sa-kit://rules`,
-`sa-kit://templates/{user-story,use-case,prd}`, `sa-kit://config/schema`. Пути инструментов
+Prompts: `review-requirement`, `analyst-interview` и 21 доменный `<domain>-{elicitation|review|interview}`
+(F-62.1: переиспользуют `DOMAIN_PROFILES`, ничего не пишут). Resources: `sa-kit://rules`,
+`sa-kit://templates/{user-story,use-case,prd}`, `sa-kit://config/schema`, `sa-kit://domains`,
+`sa-kit://domains/{name}`. Пути инструментов
 ограничены корнем воркспейса (confinement + symlink),
 логи только в stderr. Транспорт — официальный SDK v2 (`@modelcontextprotocol/server`,
 `src/mcp/server.ts`): регистрация tools/prompts/resources с Zod-схемами; чистая логика — в

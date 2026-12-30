@@ -113,6 +113,32 @@ try {
     `title=${actionResp.result?.[0]?.title ?? '(нет)'} range=${JSON.stringify(actionRange)}`,
   );
 
+  // F-40: executeCommandProvider зарегистрирован, code action запускает semantic review,
+  // а при выключенной семантике клиент получает graceful уведомление (без падения).
+  const execCaps = init.result?.capabilities?.executeCommandProvider?.commands ?? [];
+  const semanticAction = (actionResp.result ?? []).find(
+    (a) => a.command?.command === 'sa-kit.semanticReview',
+  );
+  const execId = request('workspace/executeCommand', {
+    command: 'sa-kit.semanticReview',
+    arguments: [{ uri: badUri }],
+  });
+  await waitFor((m) => m.id === execId, 'executeCommand result', 0, 20000);
+  // Уведомление сервер шлёт до ответа на executeCommand — ищем с начала потока.
+  const showMessage = await waitFor(
+    (m) => m.method === 'window/showMessage',
+    'window/showMessage после semantic review',
+    0,
+  );
+  check(
+    'F-40: capabilities.executeCommandProvider + code action + graceful degradation (off)',
+    execCaps.includes('sa-kit.semanticReview') &&
+      semanticAction !== undefined &&
+      semanticAction.title.includes('semantic review') &&
+      typeof showMessage.params?.message === 'string',
+    `commands=${execCaps.join(',')} message=${String(showMessage.params?.message ?? '').slice(0, 100)}`,
+  );
+
   // F-07.1: workspace/symbol по ID требований
   const wsSymId = request('workspace/symbol', { query: 'US-001' });
   const wsSymResp = await waitFor((m) => m.id === wsSymId, 'workspace/symbol result');

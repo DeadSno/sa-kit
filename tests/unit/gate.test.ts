@@ -26,6 +26,7 @@ describe('F-32.2: история в gate-политике', () => {
 const baseReport = (
   over: {
     score?: number;
+    minScore?: number;
     errors?: number;
     warnings?: number;
     metrics?: Record<string, number> | null;
@@ -39,6 +40,7 @@ const baseReport = (
       warnings: over.warnings ?? 0,
       infos: 0,
       score: over.score ?? 100,
+      minScore: over.minScore ?? over.score ?? 100,
       ...(over.metrics === null
         ? { metrics: null }
         : {
@@ -57,6 +59,19 @@ const baseReport = (
     },
     exitCode: 0 as const,
   }) as unknown as Parameters<typeof evaluateGatePolicy>[0];
+
+describe('P2-114.1: gate minFileScore смотрит худший файл (minScore), не средний score', () => {
+  it('средний score проходит, худший файл — нет; валидация поля', () => {
+    const report = baseReport({ score: 90, minScore: 0 });
+    const evaluation = evaluateGatePolicy(report, { minScore: 80, minFileScore: 50 });
+    expect(evaluation.passed).toBe(false);
+    expect(evaluation.violations.map((v) => v.field)).toEqual(['minFileScore']);
+    expect(evaluation.violations[0]?.actual).toBe(0);
+    expect(evaluateGatePolicy(report, { minFileScore: 0 }).passed).toBe(true);
+    expect(() => validateGatePolicy({ minFileScore: 120 })).toThrow(/minFileScore.*0\.\.100/);
+    expect(validateGatePolicy({ minFileScore: 50 }).minFileScore).toBe(50);
+  });
+});
 
 describe('F-37.2: декларативные политики гейта', () => {
   it('validateGatePolicy: валидная политика, ошибки называют поле/путь', () => {

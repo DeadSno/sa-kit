@@ -15,6 +15,7 @@ import {
   importSphinxNeeds,
   importStrictDoc,
   importXlsx,
+  type PdfDecodeQuality,
   parseReqif,
   workspaceFor,
 } from '../../core/index.js';
@@ -104,6 +105,8 @@ export function registerExchangeCommand(
           format = detectImportFormat(file, isDir);
         }
         let docs: ReturnType<typeof importOpenApi>;
+        // P2-115: качество декодирования PDF для текущего файла (сбрасывается на каждом файле).
+        let pdfQuality: PdfDecodeQuality | undefined;
         if (format === 'doorstop') {
           const dir = existsSync(abs) && statSync(abs).isDirectory() ? abs : dirname(abs);
           const tree = readYamlTree(dir);
@@ -161,12 +164,20 @@ export function registerExchangeCommand(
             );
             return;
           }
+          pdfQuality = undefined;
+          const quality: PdfDecodeQuality = {
+            totalChars: 0,
+            winAnsiChars: 0,
+            replacementChars: 0,
+            riskyRatio: 0,
+          };
           docs =
             format === 'docx'
               ? importDocx(buf, basename(abs))
               : format === 'xlsx'
                 ? importXlsx(buf, basename(abs))
-                : importPdf(buf, basename(abs));
+                : importPdf(buf, basename(abs), quality);
+          if (format === 'pdf') pdfQuality = quality;
         } else {
           let spec: unknown;
           try {
@@ -200,6 +211,17 @@ export function registerExchangeCommand(
         io.log(
           `import: сгенерировано документов: ${written}${skipped.length > 0 ? `, пропущено: ${skipped.length}` : ''}`,
         );
+        // P2-115.1: WinAnsi-fallback без ToUnicode даёт mojibake латиницей —
+        // предупреждаем при доле risky-символов выше порога, вместо молчаливого мусора.
+        if (pdfQuality && pdfQuality.totalChars > 0) {
+          pdfQuality.riskyRatio =
+            (pdfQuality.winAnsiChars + pdfQuality.replacementChars) / pdfQuality.totalChars;
+          if (pdfQuality.riskyRatio > 0.3) {
+            io.err(
+              `sa-kit: предупреждение: PDF ${file}: ${Math.round(pdfQuality.riskyRatio * 100)}% текста декодировано WinAnsi без ToUnicode или с промахами CMap (возможен mojibake); проверьте результат импорта`,
+            );
+          }
+        }
       } catch (err) {
         io.fail(err instanceof Error ? err.message : String(err));
       }

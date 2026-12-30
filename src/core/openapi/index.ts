@@ -114,3 +114,131 @@ export function importOpenApi(spec: unknown): ImportedDoc[] {
   }
   return out;
 }
+
+/** F-55.3: одна операция OpenAPI для сверки с требованиями. */
+export interface OpenApiOperationRef {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  codes: string[];
+  title: string;
+}
+
+/** F-55.3: результат сверки спецификации с требованиями воркспейса. */
+export interface OpenApiDriftReport {
+  operations: number;
+  /** Операции, для которых нет требования-покрытия (по ID, пути или summary). */
+  uncovered: {
+    id: string;
+    method: string;
+    path: string;
+    reason: 'no-mention' | 'status-code-drift';
+    missingCodes?: string[];
+  }[];
+  /** Требования, ссылающиеся на METHOD path, отсутствующий в спецификации. */
+  staleRequirements: { id: string; path: string; ref: string }[];
+}
+
+function flattenOperations(spec: unknown): OpenApiOperationRef[] {
+  if (!isRecord(spec) || !isRecord(spec.paths)) {
+    throw new Error('Не OpenAPI-документ: отсутствует объект paths');
+  }
+  const counters = new Map<string, number>();
+  const out: OpenApiOperationRef[] = [];
+  for (const path of Object.keys(spec.paths).sort()) {
+    const item = spec.paths[path];
+    if (!isRecord(item)) continue;
+    for (const method of METHOD_ORDER) {
+      const op = item[method];
+      if (!isRecord(op)) continue;
+      const domain = domainOf(path);
+      const n = (counters.get(domain) ?? 0) + 1;
+      counters.set(domain, n);
+      const methodUpper = method.toUpperCase();
+      const title =
+        (typeof op.summary === 'string' && op.summary) ||
+        (typeof op.operationId === 'string' && op.operationId) ||
+        `${methodUpper} ${path}`;
+      const codes = isRecord(op.responses) ? Object.keys(op.responses).sort() : [];
+      out.push({
+        id: `UC-${domain}-${String(n).padStart(2, '0')}`,
+        method: methodUpper,
+        path,
+        summary: oneLine(title),
+        codes,
+        title: oneLine(title),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * F-55.3: drift-детект «спецификация изменилась, требование не обновлено».
+ * Покрытие ищется в теле/frontmatter документов по:
+ * - `METHOD /path` (например, `GET /orders/{id}`),
+ * - пути `/orders/{id}` вместе с методом в том же документе,
+ * - summary/operationId операции,
+ * - ID операции из сгенерированного импорта (`UC-ORD-01`).
+ * Если операция упомянута, но в требовании перечислены не все коды ответов
+ * спецификации — сообщается `status-code-drift` с пропущенными кодами.
+ */
+export function detectOpenApiDrift(
+  spec: unknown,
+  reqDocs: { path: string; content: string }[],
+): OpenApiDriftReport {
+  const operations = flattenOperations(spec);
+  const uncovered: OpenApiDriftReport['uncovered'] = [];
+  const specPaths = new Set(operations.map((o) => `${o.method} ${o.path}`));
+  const rawRe =
+    /(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\s+(\/[A-Za-z0-9_{}\-/]*(?:\.[A-Za-z0-9_{}\-/]+)*)/gi;
+  for (const op of operations) {
+    const exactRef = `${op.method} ${op.path}`.toLowerCase();
+    const softRefs = [op.path, op.summary, op.id]
+      .map((r) => r.toLowerCase())
+      .filter((r) => r.length >= 4);
+    const matching = reqDocs.filter((d) => {
+      const text = d.content.toLowerCase();
+      if (text.includes(exactRef)) return true;
+      // Мягкое совпадение (путь/summary/ID) засчитывается только при совпадении
+      // метода в том же документе: иначе GET /orders покрывает и POST /orders.
+      const hasMethod = new RegExp(`\\b${op.method}\\b`, 'i').test(d.content);
+      return hasMethod && softRefs.some((r) => text.includes(r));
+    });
+    if (matching.length === 0) {
+      uncovered.push({ id: op.id, method: op.method, path: op.path, reason: 'no-mention' });
+      continue;
+    }
+    const documentedCodes = new Set<string>();
+    for (const d of matching) {
+      for (const m of d.content.matchAll(/\b([1-5]\d\d)\b/g)) documentedCodes.add(m[1] as string);
+    }
+    const missingCodes = op.codes.filter((c) => /^[1-5]\d\d$/.test(c) && !documentedCodes.has(c));
+    if (missingCodes.length > 0 && documentedCodes.size > 0) {
+      uncovered.push({
+        id: op.id,
+        method: op.method,
+        path: op.path,
+        reason: 'status-code-drift',
+        missingCodes,
+      });
+    }
+  }
+  const staleRequirements: OpenApiDriftReport['staleRequirements'] = [];
+  for (const d of reqDocs) {
+    for (const m of d.content.matchAll(rawRe)) {
+      const ref = `${m[1]?.toUpperCase()} ${m[2]}`;
+      if (!specPaths.has(ref)) {
+        staleRequirements.push({ id: d.path, path: d.path, ref });
+      }
+    }
+  }
+  return {
+    operations: operations.length,
+    uncovered,
+    staleRequirements: staleRequirements.filter(
+      (x, i, arr) => arr.findIndex((y) => y.id === x.id && y.ref === x.ref) === i,
+    ),
+  };
+}

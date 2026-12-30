@@ -27,11 +27,50 @@ export const CustomRuleSchema = z.strictObject({
       'field-pattern',
       'value-range',
       'required-relation',
+      // F-41: кросс-документные кардинальности связей и graph-политики поверх индекса.
+      'cross-doc',
+      'graph-policy',
+      'required-tokens',
     ])
     .default('pattern'),
   pattern: z.string().default(''),
   /** F-31.5: имя frontmatter-поля для kind=required-field. */
   field: z.string().min(1).optional(),
+  /**
+   * P1-62: для kind=required-relation — засчитывать упоминания ID в тексте
+   * (прозе) документа. По умолчанию (undefined/false) связь обязан объявить
+   * сам документ в frontmatter.relations; прозовое упоминание связью не считается.
+   */
+  allowTextMentions: z.boolean().optional(),
+  /**
+   * P1-63: единица измерения для kind=value-range (обязательна там): диапазон
+   * min..max задан в этой единице; значения в тексте матчат только свою
+   * размерность, с конверсией внутри неё (1500 мс при unit=с → 1.5).
+   */
+  unit: z.string().min(1).optional(),
+  /**
+   * F-41: для kind=cross-doc/graph-policy — тип связи графа (implements|supersedes|
+   * depends-on|related|covers|verifies|derives|conflicts-with|refines|references);
+   * без значения — любая связь.
+   */
+  relation: z.string().min(1).optional(),
+  /** F-41 (cross-doc): регулярка ID целевой стороны связи (обязательна). */
+  targetPattern: z.string().min(1).optional(),
+  /** F-41: направление подсчёта связей — исходящие от документа (default) или входящие. */
+  direction: z.enum(['outgoing', 'incoming']).optional(),
+  /** F-41: минимум связей на выбранный узел (cross-doc default 1; graph-policy — только если задано). */
+  minCount: z.number().int().min(0).optional(),
+  /** F-41: максимум связей на выбранный узел; если задан — превышение диагностируется. */
+  maxCount: z.number().int().min(0).optional(),
+  /** F-41 (graph-policy): запрещать циклы выбранного типа связей (default true). */
+  forbidCycles: z.boolean().optional(),
+  /** F-49.1: обязательные регулярки-токены для kind=required-tokens (все должны встретиться). */
+  tokens: z.array(z.string().min(1)).min(1).optional(),
+  /**
+   * F-49.1: правило применяется только к документам, где эта регулярка
+   * встречается (доменная адресация: например, только платёжные требования).
+   */
+  whenPattern: z.string().min(1).optional(),
   message: z.string().min(1),
   severity: z.enum(['error', 'warn', 'info']).default('warn'),
   types: z.array(z.enum(['user-story', 'use-case', 'prd', 'nfr'])).optional(),
@@ -41,8 +80,49 @@ export type CustomRuleConfig = z.infer<typeof CustomRuleSchema>;
 export const PackFileSchema = z.strictObject({
   name: z.string().optional(),
   rules: z.array(CustomRuleSchema),
+  /** F-50.1: версия пака независимо от релиза sa-kit (например, "1.2.0"). */
+  version: z.string().min(1).optional(),
+  /**
+   * F-50.1: требуемая версия ядра — точная "0.0.5", диапазон ">=0.0.5" или
+   * caret "^0.0.5" (та же мажорная); проверяется при `packs install`.
+   */
+  coreVersion: z.string().min(1).optional(),
 });
 export type PackFile = z.infer<typeof PackFileSchema>;
+
+/** F-50.1: проверка совместимости пака с версией ядра; null — совместим. */
+export function packCompatibilityError(pack: PackFile, coreVersion: string): string | null {
+  const required = pack.coreVersion?.trim();
+  if (!required) return null;
+  const parse = (v: string): [number, number, number] | null => {
+    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const cmp = (a: [number, number, number], b: [number, number, number]): number =>
+    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const core = parse(coreVersion);
+  if (!core) return `некорректная версия ядра «${coreVersion}»`;
+  if (required.startsWith('>=')) {
+    const want = parse(required.slice(2));
+    if (!want) return `некорректное требование coreVersion «${required}» (ожидается >=X.Y.Z)`;
+    return cmp(core, want) >= 0
+      ? null
+      : `пак требует ядро >=${required.slice(2)}, установлена версия ${coreVersion}`;
+  }
+  if (required.startsWith('^')) {
+    const want = parse(required.slice(1));
+    if (!want) return `некорректное требование coreVersion «${required}» (ожидается ^X.Y.Z)`;
+    return core[0] === want[0] && cmp(core, want) >= 0
+      ? null
+      : `пак требует ядро ^${required.slice(1)}, установлена версия ${coreVersion}`;
+  }
+  const want = parse(required);
+  if (!want)
+    return `некорректное требование coreVersion «${required}» (ожидается X.Y.Z, >=X.Y.Z или ^X.Y.Z)`;
+  return cmp(core, want) === 0
+    ? null
+    : `пак требует ядро версии ${required}, установлена версия ${coreVersion}`;
+}
 
 /** F-31.1: внешний манифест доменного профиля (файл JSON из `domainProfiles`). */
 export const DomainProfileManifestSchema = z.strictObject({
@@ -289,7 +369,17 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
     if (rule.kind === 'required-field' && !rule.field) {
       throw new Error(`Правило ${rule.id} в ${sourcePath}: kind=required-field требует поле field`);
     }
-    if (rule.kind !== 'required-field' && !rule.pattern) {
+    // P2-111.3: money-consistency не использует pattern (как required-field не использует
+    // pattern, а поле field) — требовать его было ложным барьером для CLI-паков.
+    // F-41: у cross-doc/graph-policy pattern — необязательная регулярка исходной стороны.
+    if (
+      rule.kind !== 'required-field' &&
+      rule.kind !== 'money-consistency' &&
+      rule.kind !== 'cross-doc' &&
+      rule.kind !== 'graph-policy' &&
+      rule.kind !== 'required-tokens' &&
+      !rule.pattern
+    ) {
       throw new Error(
         `Правило ${rule.id} в ${sourcePath}: pattern обязателен для kind=${rule.kind}`,
       );
@@ -326,22 +416,98 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       }
       continue;
     }
-    if (
-      rule.kind === 'value-range' &&
-      !/^\d+(?:[.,]\d+)?\.\.\d+(?:[.,]\d+)?$/.test(rule.pattern.trim())
-    ) {
-      throw new Error(
-        `Правило ${rule.id} в ${sourcePath}: value-range требует диапазон «min..max», получено «${rule.pattern}»`,
-      );
+    // F-41: валидация кросс-документных/graph-политик — цели, связи и границы кардинальности.
+    if (rule.kind === 'cross-doc' || rule.kind === 'graph-policy') {
+      const RELATIONS = [
+        'implements',
+        'supersedes',
+        'depends-on',
+        'related',
+        'covers',
+        'verifies',
+        'derives',
+        'conflicts-with',
+        'refines',
+        'references',
+      ];
+      if (rule.relation && !RELATIONS.includes(rule.relation)) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: неизвестный тип связи «${rule.relation}» (ожидается: ${RELATIONS.join('|')})`,
+        );
+      }
+      if (
+        rule.minCount !== undefined &&
+        rule.maxCount !== undefined &&
+        rule.minCount > rule.maxCount
+      ) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: minCount (${rule.minCount}) больше maxCount (${rule.maxCount})`,
+        );
+      }
+      if (rule.kind === 'cross-doc') {
+        if (!rule.targetPattern) {
+          throw new Error(
+            `Правило ${rule.id} в ${sourcePath}: kind=cross-doc требует targetPattern (регулярку ID целевой стороны)`,
+          );
+        }
+        assertSafePattern(rule.targetPattern, rule.id, sourcePath);
+        try {
+          new RegExp(rule.targetPattern, 'u');
+        } catch (err) {
+          throw new Error(
+            `Правило ${rule.id} в ${sourcePath}: некорректная регулярка targetPattern «${rule.targetPattern}» (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+      // pattern исходной стороны (если задан) компилируется ниже общим путём.
     }
-    assertSafePattern(rule.pattern, rule.id, sourcePath);
-    try {
-      // codeql[js/regex-injection] только проверка синтаксиса, результат выбрасывается, перед этим assertSafePattern
-      new RegExp(rule.pattern, 'iu');
-    } catch (err) {
-      throw new Error(
-        `Правило ${rule.id} в ${sourcePath}: некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
-      );
+    if (rule.kind === 'value-range') {
+      if (!/^\d+(?:[.,]\d+)?\.\.\d+(?:[.,]\d+)?$/.test(rule.pattern.trim())) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: value-range требует диапазон «min..max», получено «${rule.pattern}»`,
+        );
+      }
+      // P1-63.3: единица обязательна — без неё диапазон матчил любое число
+      // с любой единицей из whitelist (600 кг при «под мс» диапазоне).
+      if (!rule.unit?.trim()) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: kind=value-range требует поле unit (единицу измерения диапазона, напр. unit: "мс")`,
+        );
+      }
+      if (!/^[\p{L}%][\p{L}\p{M}%/ .-]*$/u.test(rule.unit.trim()) || rule.unit.trim().length > 30) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: некорректная единица измерения «${rule.unit}» (ожидается слово/символ единицы до 30 символов)`,
+        );
+      }
+    }
+    if (rule.kind === 'required-tokens') {
+      if (!rule.tokens || rule.tokens.length === 0) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: kind=required-tokens требует непустой массив tokens`,
+        );
+      }
+      for (const token of rule.tokens) assertSafePattern(token, rule.id, sourcePath);
+    }
+    if (rule.whenPattern) {
+      assertSafePattern(rule.whenPattern, rule.id, sourcePath);
+      try {
+        new RegExp(rule.whenPattern, 'iu');
+      } catch (err) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: некорректная регулярка whenPattern «${rule.whenPattern}» (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+    }
+    if (rule.pattern) {
+      assertSafePattern(rule.pattern, rule.id, sourcePath);
+      try {
+        // codeql[js/regex-injection] только проверка синтаксиса, результат выбрасывается, перед этим assertSafePattern
+        new RegExp(rule.pattern, 'iu');
+      } catch (err) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: некорректная регулярка (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
     }
   }
 }
@@ -532,7 +698,9 @@ export const SaKitConfigSchema = z.strictObject({
     .default(['node_modules/**', 'dist/**', '.git/**', 'coverage/**', '.sa-kit/**']),
   dictionaries: z
     .strictObject({
-      languages: z.array(z.enum(['ru', 'en', 'de', 'fr'])).default(['ru', 'en']),
+      languages: z
+        .array(z.enum(['ru', 'en', 'de', 'fr', 'es', 'pt', 'uk', 'pl']))
+        .default(['ru', 'en']),
       extra: z.array(z.string()).default([]),
       allow: z.array(z.string()).default([]),
       stemmed: z.boolean().default(true),
@@ -569,11 +737,15 @@ export const SaKitConfigSchema = z.strictObject({
       requireBusinessGoal: z.boolean().default(false),
       requireScenarioAspects: z.boolean().default(false),
       requireScenarioBranches: z.boolean().default(false),
+      // F-43.3: opt-in проверка граничных AC (негативная ветка за границей) и
+      // полноты given/when/then-триплетов.
+      requireAcBoundaries: z.boolean().default(false),
     })
     .default(() => ({
       requireBusinessGoal: false,
       requireScenarioAspects: false,
       requireScenarioBranches: false,
+      requireAcBoundaries: false,
     })),
   ids: z
     .strictObject({
@@ -586,10 +758,26 @@ export const SaKitConfigSchema = z.strictObject({
   rules: z.record(z.string(), RuleSeverityOverride).default({}),
   thresholds: z
     .strictObject({
+      // P2-116.2: настраиваемый кап размера документа; файлы больше капа
+      // разрезаются по заголовкам на части до капа вместо полного пропуска.
+      maxDocBytes: z
+        .number()
+        .int()
+        .min(1024)
+        .max(16 * 1024 * 1024)
+        .optional(),
       failUnder: z.number().int().min(0).max(100).default(70),
+      // P2-112: историческое поле совместимости — SA-STR-025 по инвертированному
+      // индексу не отключается при любом размере корпуса; значение больше не гейтит.
       dedupMaxDocs: z.number().int().positive().default(500),
       // P2-56: лимит показанных диагностик на правило в документе; сверх лимита — счётчик в notice.
       maxDiagnosticsPerRule: z.number().int().positive().default(20),
+      /**
+       * P2-114.1: порог худшего файла — exit 1, если minScore (score самого слабого
+       * документа) ниже значения. Опционален (нет поля — гейт только по среднему score
+       * vs failUnder, как раньше); работает синхронно в CLI-линте и workspace/MCP-пути.
+       */
+      minFileScore: z.number().int().min(0).max(100).optional(),
     })
     .default(() => ({ failUnder: 70, dedupMaxDocs: 500, maxDiagnosticsPerRule: 20 })),
   // Допустимые статусы документов для SA-STR-023 (P1-28.1); кастомные проекты
@@ -962,6 +1150,45 @@ export const DOMAIN_PROFILES: Record<
           'Нет раздела негативных сценариев платёжных операций: отказ платежа, оспаривание/chargeback, возврат средств (требование F-31.2)',
         severity: 'warn',
       },
+      // F-49.1: содержательные проверки платёжного домена (не только наличие раздела).
+      {
+        id: 'SA-CUS-915',
+        title: 'Нормативная база платёжного требования (115-ФЗ/161-ФЗ/PCI DSS)',
+        kind: 'required-tokens',
+        pattern: '',
+        whenPattern: 'PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation',
+        tokens: ['115-ФЗ|161-ФЗ|152-ФЗ|PCI DSS|Положени[ея]|Банк России'],
+        message:
+          'В платёжном требовании не названа нормативная база (115-ФЗ/161-ФЗ/PCI DSS/акт ЦБ): отсутствует {missing}',
+        severity: 'warn',
+      },
+      {
+        id: 'SA-CUS-916',
+        title: 'Идемпотентность, сверка и округление в платёжном требовании',
+        kind: 'required-tokens',
+        pattern: '',
+        whenPattern: 'PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation',
+        tokens: [
+          'идемпотентн|idempotenc|ключ[а-яё]*\\s+идемпотент',
+          'сверк|reconcil|реконсиляц',
+          'округлен|rounding',
+        ],
+        message:
+          'Не раскрыты платёжные реквизиты (ключ идемпотентности, reconciliation, rounding modes): отсутствует {missing}',
+        severity: 'warn',
+      },
+      {
+        id: 'SA-CUS-917',
+        title: 'Иерархия лимитов в платёжном требовании',
+        kind: 'required-tokens',
+        pattern: '',
+        whenPattern:
+          'лимит.{0,80}(перевод|сняти|плат[её]ж)|(?:перевод|сняти|плат[её]ж).{0,80}лимит',
+        tokens: ['иерарх|уровен|разгранич|client|клиентск|суммарн|агрегир|дневн|месячн'],
+        message:
+          'Не описана иерархия/агрегация лимитов (разовый, дневной, месячный, уровень клиента): отсутствует {missing}',
+        severity: 'warn',
+      },
     ],
     failUnder: 80,
   },
@@ -1330,13 +1557,7 @@ export function domainTemplateDoc(
     ].join(', ');
     throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
   }
-  const fieldLines = profile.customRules
-    .filter((r) => r.kind === 'required-field' && r.field)
-    .map((r) => `${r.field}: <указать значение>`)
-    .join('\n');
-  const sectionTitles = profile.customRules
-    .filter((r) => r.kind === 'required-section')
-    .map((r) => r.title.replace(/\s*\([^)]*\)\s*$/, '').trim());
+  const { fieldLines, sectionTitles } = domainTemplateParts(profile);
   return `---
 id: FR-001
 type: prd
@@ -1358,6 +1579,86 @@ ${sectionTitles.map((title) => `## ${title}\n\nТребования и пров�
 
 При ошибке ввода или недоступности сервиса система возвращает понятную ошибку за 1 секунду.
 `;
+}
+
+function domainTemplateParts(
+  profile: DomainProfileManifest | (typeof DOMAIN_PROFILES)[SaKitDomain],
+): {
+  fieldLines: string;
+  sectionTitles: string[];
+} {
+  return {
+    fieldLines: profile.customRules
+      .filter((r) => r.kind === 'required-field' && r.field)
+      .map((r) => `${r.field}: <указать значение>`)
+      .join('\n'),
+    sectionTitles: profile.customRules
+      .filter((r) => r.kind === 'required-section')
+      .map((r) => r.title.replace(/\s*\([^)]*\)\s*$/, '').trim()),
+  };
+}
+
+/**
+ * F-49.4: связный комплект документов домена BRD → SRS → UC → TC одним прогоном.
+ * placeholder-ID (`FR-001`, `FR-002`, `UC-001`, `TC-001`) заменяются вызывающим
+ * кодом на свободные ID воркспейса; доменные required-field/required-section
+ * включаются в каждый документ, чтобы комплект проходил профиль без ручной правки.
+ */
+export function domainTemplateSuite(
+  domain: string,
+  manifests?: readonly DomainProfileManifest[],
+): { file: string; content: string }[] {
+  const profile =
+    DOMAIN_PROFILES[domain as SaKitDomain] ??
+    (manifests ? manifests.find((m) => m.name === domain) : EXTERNAL_DOMAIN_PROFILES.get(domain));
+  if (!profile) {
+    const known = [
+      ...SA_KIT_DOMAINS,
+      ...(manifests ? manifests.map((m) => m.name) : EXTERNAL_DOMAIN_PROFILES.keys()),
+    ].join(', ');
+    throw new Error(`Неизвестный домен "${domain}": ожидается ${known}`);
+  }
+  const { fieldLines, sectionTitles } = domainTemplateParts(profile);
+  const fm = (id: string, type: string, title: string, relations: string[] = []): string =>
+    [
+      '---',
+      `id: ${id}`,
+      `type: ${type}`,
+      `title: ${JSON.stringify(title)}`,
+      'status: draft',
+      ...(fieldLines ? [fieldLines] : []),
+      ...(relations.length > 0 ? ['relations:', ...relations.map((r) => `  - ${r}`)] : []),
+      '---',
+    ].join('\n');
+  const sections = sectionTitles
+    .map((t) => `## ${t}\n\nТребования и проверки по разделу «${t}».\n`)
+    .join('\n');
+  const acAndNegative = `## Критерии приёмки
+
+- AC1: Операция выполняется и проверяется за 2 секунды.
+
+## Негативный сценарий
+
+При ошибке ввода или недоступности сервиса система возвращает понятную ошибку за 1 секунду.
+`;
+  return [
+    {
+      file: 'brd.md',
+      content: `${fm('FR-001', 'prd', `BRD (${domain})`)}\n\n# BRD (${domain})\n\n## Бизнес-цель\n\nЗаказчик: владелец продукта; цель — описать бизнес-потребность домена «${domain}».\n\n## Формулировка\n\nБизнес требует выполнять операцию домена «${domain}» за 2 секунды.\n\n${sections}${acAndNegative}`,
+    },
+    {
+      file: 'srs.md',
+      content: `${fm('FR-002', 'prd', `SRS (${domain})`, ['derives: FR-001'])}\n\n# SRS (${domain})\n\n## Формулировка\n\nСистема должна выполнять операцию за 2 секунды.\n\n${sections}${acAndNegative}`,
+    },
+    {
+      file: 'uc.md',
+      content: `${fm('UC-001', 'use-case', `UC (${domain})`, ['refines: FR-002'])}\n\n# UC (${domain})\n\n## Цель\n\nПользователь выполняет операцию домена «${domain}».\n\n## Акторы\n\nПользователь, система.\n\n## Формулировка\n\nКак пользователь, я хочу выполнять операцию, чтобы получить результат.\n\n## Основной поток\n\nШаг 1: пользователь инициирует операцию, система отвечает за 2 с.\n\n## Альтернативный поток и негативный сценарий\n\nПри неверном вводе система возвращает понятную ошибку за 1 с.\n\n${sections}${acAndNegative}`,
+    },
+    {
+      file: 'tc.md',
+      content: `${fm('TC-001', 'test-case', `TC (${domain})`, ['verifies: FR-002', 'verifies: UC-001'])}\n\n# TC (${domain})\n\n## Формулировка\n\nТест-кейс проверяет выполнение операции за 2 с и обработку ошибки за 1 с.\n\n${sections}${acAndNegative}`,
+    },
+  ];
 }
 
 export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {

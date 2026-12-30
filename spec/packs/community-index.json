@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-29",
+  "description": "Локальный index-манифест community-паков SA-Kit (установка проверяет совместимость с CORE_VERSION)",
+  "packs": [
+    {
+      "name": "technical",
+      "version": "1.0.0",
+      "coreVersion": ">=0.0.1",
+      "path": "technical.json",
+      "description": "Технические туманные формулировки (встроенный пак репозитория)"
+    },
+    {
+      "name": "bureaucratic",
+      "version": "1.0.0",
+      "coreVersion": ">=0.0.1",
+      "path": "bureaucratic.json",
+      "description": "Канцеляризмы вместо прямых формулировок (встроенный пак репозитория)"
+    },
+    {
+      "name": "example",
+      "version": "1.0.0",
+      "coreVersion": ">=0.0.1",
+      "path": "example.json",
+      "description": "Пример подключения rule-пака"
+    }
+  ]
+}

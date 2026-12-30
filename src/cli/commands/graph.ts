@@ -6,6 +6,10 @@ import {
   formatGraph,
   formatNfrReport,
   type GraphFormat,
+  graphHotspots,
+  graphTestSelection,
+  graphWhatIfRemove,
+  queryGraph,
   workspaceFor,
 } from '../../core/index.js';
 import type { DocCollector } from '../collect.js';
@@ -20,6 +24,13 @@ export function registerGraphCommand(program: Command, io: CliIo, collector: Doc
     .option('--format <format>', 'mermaid|dot|json', 'mermaid')
     .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
     .option('--ac', 'включить AC-узлы ID.ACn (рёбра derives) в граф (F-30.1)')
+    .option(
+      '--query <q>',
+      'GQL-lite запрос: impact <ID>|deps <ID>|without <PATTERN> <RELATION|any> <PATTERN>|cycles [RELATION]|orphans|hotspots [N] (F-47.1)',
+    )
+    .option('--what-if <id>', 'what-if: последствия удаления узла (F-47.2)')
+    .option('--hotspots [n]', 'risk hotspots: топ-N узлов по степени (F-47.2)')
+    .option('--select-tests <id>', 'выбор тестов по impact узла: pytest/jest команды (F-47.3)')
     .option(
       '--preset <name>',
       'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
@@ -39,12 +50,68 @@ export function registerGraphCommand(program: Command, io: CliIo, collector: Doc
           config = applySaKitPreset(config, preset);
         if (opts.collections) config.collections.enabled = true;
         const docs = collector.collectDocs([], config, cwd);
-        io.log(
-          formatGraph(
-            buildRequirementGraph(docs, { includeAc: opts.ac === true }),
-            format as GraphFormat,
-          ),
-        );
+        const graph = buildRequirementGraph(docs, { includeAc: opts.ac === true });
+        const queryMode =
+          typeof opts.query === 'string' ||
+          typeof opts.whatIf === 'string' ||
+          opts.hotspots !== undefined ||
+          typeof opts.selectTests === 'string';
+        if (queryMode) {
+          if (format !== 'mermaid' && format !== 'dot' && format !== 'json') {
+            io.fail(`Неизвестный формат "${format}": ожидается mermaid|dot|json`);
+            return;
+          }
+          const asJson = format === 'json';
+          if (typeof opts.query === 'string') {
+            const result = queryGraph(graph, opts.query);
+            io.log(
+              asJson
+                ? JSON.stringify(result, null, 2)
+                : `${result.mode}: ${result.nodes.join(', ') || '(пусто)'}`,
+            );
+          } else if (typeof opts.whatIf === 'string') {
+            const result = graphWhatIfRemove(graph, opts.whatIf);
+            io.log(
+              asJson
+                ? JSON.stringify(result, null, 2)
+                : [
+                    `what-if remove ${result.removed}:`,
+                    `осиротевшие: ${result.orphaned.join(', ') || '(нет)'}`,
+                    `зависимые (${result.affectedDependents.length}): ${result.affectedDependents.join(', ') || '(нет)'}`,
+                    `зависимости (${result.affectedDependencies.length}): ${result.affectedDependencies.join(', ') || '(нет)'}`,
+                  ].join('\n'),
+            );
+          } else if (typeof opts.selectTests === 'string') {
+            const result = graphTestSelection(graph, opts.selectTests);
+            io.log(
+              asJson
+                ? JSON.stringify(result, null, 2)
+                : [
+                    `Тесты для ${result.forId}: ${result.tests.join(', ') || '(нет)'}`,
+                    ...(result.pytest ? [result.pytest] : []),
+                    ...(result.jest ? [result.jest] : []),
+                  ].join('\n'),
+            );
+          } else {
+            const limit = opts.hotspots === true ? 10 : Number(opts.hotspots as string);
+            if (!Number.isInteger(limit) || limit < 1) {
+              io.fail(`Некорректное значение --hotspots «${opts.hotspots}»: ожидается целое ≥1`);
+              return;
+            }
+            const result = graphHotspots(graph, limit);
+            io.log(
+              asJson
+                ? JSON.stringify(result, null, 2)
+                : result
+                    .map(
+                      (h) => `${h.id}: степень ${h.degree} (in ${h.inDegree}, out ${h.outDegree})`,
+                    )
+                    .join('\n'),
+            );
+          }
+          return;
+        }
+        io.log(formatGraph(graph, format as GraphFormat));
       } catch (err) {
         io.fail(err instanceof Error ? err.message : String(err));
       }
