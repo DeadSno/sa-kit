@@ -1,0 +1,51 @@
+# F-58.1: нативный GitLab CI/CD component для SA-Kit.
+# Подключение:
+#   include:
+#     - component: $CI_SERVER_FQDN/<group>/sa-kit-ci/lint@1.0.0
+#       inputs:
+#         paths: "spec/**/*.md"
+#         fail-under: 70
+spec:
+  inputs:
+    paths:
+      description: 'Glob/пути требований для sa-kit lint'
+      type: string
+      default: 'spec/**/*.md'
+    fail-under:
+      description: 'Порог summary.score (0..100)'
+      type: number
+      default: 70
+    privacy:
+      description: 'Контур приватности (local-only|standard)'
+      type: string
+      default: 'local-only'
+    image:
+      description: 'Образ Node >=22.12'
+      type: string
+      default: 'node:22'
+    version:
+      description: 'Версия sa-kit в npx'
+      type: string
+      default: '0.0.5'
+
+---
+
+sa-kit:lint:
+  image: $[[ inputs.image ]]
+  variables:
+    SA_KIT_PRIVACY: $[[ inputs.privacy ]]
+  script:
+    - >-
+      npx -y sa-kit@$[[ inputs.version ]] lint "$[[ inputs.paths ]]"
+      --format sarif > sa-kit.sarif || true
+    - >-
+      npx -y sa-kit@$[[ inputs.version ]] lint "$[[ inputs.paths ]]"
+      --format json --fail-under $[[ inputs.fail-under ]] > sa-kit-report.json
+  artifacts:
+    when: always
+    paths:
+      - sa-kit.sarif
+      - sa-kit-report.json
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

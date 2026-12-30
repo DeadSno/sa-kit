@@ -5,6 +5,43 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (149): закрытие F-55.1 (импорт HTML / Confluence storage)
+
+- **F-55.1**: `src/core/importer/html.ts` (`decodeHtmlEntities`, `extractHtmlLines`, `htmlLinesToMarkdown`, `importHtml`) — импорт `.html/.htm/.xhtml` и Confluence storage format без новых зависимостей: заголовки, абзацы, списки, таблицы (`<tr>/<td>`), отброс `<script>/<style>/<ac:structured-macro>/<ac:image>`, развод ID-секций по документам с провенансом. `detectImportFormat` и CLI `import` расширены форматом `html`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (148): закрытие F-51.2 (review workflow, approval, DoR/DoD)
+
+- **F-51.2**: ядро `src/core/review-workflow/index.ts` (`parseReviewComments` для `- [APPROVE|CHANGES|BLOCK] @name` и `<!-- review: ... -->`, `computeApprovalState` со статусной машиной `block > changes > approve > pending`, `evaluateWorkflowGates` для DoR/DoD), gate-политика дополнительно поддерживает `minApprovals`/`requireReady`/`requireDone`, CLI `sa-kit review-status <review.md> [paths...]`. Generator `domainTemplateParts` выдаёт валидный образец для `safetyClass: B`/`asil: D`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%. Задача F-51 закрыта целиком.
+
+### Проход 2026-12-30 (147): закрытие F-58.1 (GitLab component, Azure task, reviewdog/Danger)
+
+- **F-58.1**: нативные артефакты поверх существующих example-конфигов: GitLab CI/CD component `ci/gitlab-component/template.yml` + README (`spec.inputs`, SARIF+JSON артефакты), Azure DevOps task `ci/azure-task/{task.json,index.cjs}` (`INPUT_PATHS/INPUT_FAILUNDER/INPUT_PRIVACY`, `SA_KIT_CLI`, SARIF и quality gate), примеры `ci/reviewdog.example.yml` и `ci/dangerfile.sa-kit.cjs` (SARIF error-level). Unit-тест манифестов и физический прогон task+Danger на tmp-фикстуре (exit 0/1, SARIF на диске).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%. Остаток F-58.2 (GitHub App/Telegram-бот) открыт.
+
+### Проход 2026-12-30 (146): закрытие F-49.3 и остатка F-49.2 (ГОСТ/ТЗ, класс безопасности A/B/C)
+
+- **F-49.3**: в манифест `gost.json` (version 1.1.0) добавлены SA-CUS-963/964/965 (`required-tokens` + `whenPattern`): комплектность ТЗ по ГОСТ Р 34.602-2009 (введение/назначение/требования/испытания), стадии и экспертиза, привязка модели к нотациям IDEF0/IDEF1X; генератор ТЗ — `domainTemplateSuite('gost')` добавляет `tz.md` с разделами введения, назначения, требований (IDEF0/IDEF1X), стадий и испытаний, комплект `init --domain-template gost --full` проходит gost-профиль lint'ом.
+- **F-49.2 (остаток)**: SA-CUS-955 `field-pattern` `^[ABC]$` на `safetyClass` в `iec62304.json`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS (включая `rules --domain-metrics` по 7 доменам), `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (145): закрытие F-49.2 (ASPICE/IEC 62304: трассировка, hazard-цепочка, SOUP)
+
+- **F-49.2**: в версионируемые манифесты `aspice.json`/`iec62304.json` (version 1.1.0) добавлены данные-правила без изменения кода ядра: SA-CUS-944 (`cross-doc` входящий `verifies` от `TC-` на каждый `FR-` при двусторонней трассировке), SA-CUS-945 (критерии/метод верификации), SA-CUS-953 (цепочка hazard→risk control→verification), SA-CUS-954 (ссылка на `soupRegistry` для SOUP-компонентов). Золотые/анти-кейсы доменов сохранены, unit- и физический CLI-сценарии.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (144): закрытие P2-117.1 (домены и валюты — версионируемые данные)
+
+- **P2-117.1**: `DOMAIN_PROFILES` вынесены из кода в 7 версионируемых JSON-манифестов `src/core/config/domains/*.json` (`schemaVersion: 1, version: "1.0.0"`), загружаются статическим импортом и валидируются `DomainProfileManifestSchema` (добавлены опциональные `schemaVersion`/`version`); валютные словари и лимитные термины `money-consistency` вынесены в `src/core/rules/data/money-currencies.json` (регулярки собираются из данных). Экспорты и поведение сохранены.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS (включая `rules --domain-metrics` и bank-профиль), `corpus-eval` 100%/100%. Остаток P2-117.2 (разрезание монолитов) и P2-117.4 (ADR-7) не трогать.
+
 ### Проход 2026-12-30 (143): закрытие F-51.1 (elicitation kits, RACI, conflict log)
 
 - **F-51.1**: ядро `src/core/elicitation/index.ts` (воркшоп/интервью-сценарии по 7 доменам + шаблоны RACI и журнала конфликтов, переиспользует `DOMAIN_PROFILES`), CLI `sa-kit elicitation --domain <name> --stage workshop|interview|raci|conflict`; `registryKindFromHeading` распознаёт `raci`/`conflict`, SA-STR-035 проверяет `owner`, роли RACI и activity/role, ссылку на конфликтующие требования в прозе; `docs/INTEGRATION.md`, unit- и физический CLI-сценарии. F-51.2 (review workflow / DoR-DoD) остаётся открытой подзадачей.

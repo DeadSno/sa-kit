@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "name": "telecom",
+  "description": "Телеком: SLA, доступность, трафик, протоколы",
+  "dictionariesExtra": ["качественная связь", "высокая скорость"],
+  "glossaryTerms": [
+    {
+      "preferred": "абонент",
+      "forbidden": ["пользователь сети"]
+    }
+  ],
+  "rules": {
+    "SA-STR-030": "error",
+    "SA-STR-034": "error"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-930",
+      "title": "SLA-цель (телеком)",
+      "kind": "required-field",
+      "field": "sla",
+      "pattern": "",
+      "message": "Нет SLA-цели (поле sla): доступность/задержка с границей",
+      "severity": "warn",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-931",
+      "title": "SLA/доступность (телеком)",
+      "kind": "required-section",
+      "pattern": "^sla|доступност.*sla|availability",
+      "message": "Нет раздела SLA/доступности (требование F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-932",
+      "title": "Трафик, протоколы, интерфейсы и время (телеком)",
+      "kind": "required-section",
+      "pattern": "трафик|протокол|интерфейс|время задерж|latency|throughput|protocol",
+      "message": "Нет раздела трафика/протоколов/интерфейсов с временными характеристиками (F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-933",
+      "title": "Измерение SLA и мониторинг доступности (телеком)",
+      "kind": "required-section",
+      "pattern": "(sla|доступност).*(измер|мониторинг|тест|верификац)|(измер|мониторинг|тест|верификац).*(sla|доступност)",
+      "message": "Нет раздела измерения/мониторинга SLA и доступности (связь целевого SLA с измерениями и тестами, F-31.3)",
+      "severity": "warn"
+    }
+  ]
+}

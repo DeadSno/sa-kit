@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "description": "Валютные словари и лимитные термины исполнителя money-consistency (P2-117.1)",
+  "currencySymbols": ["₽", "$", "€", "£", "¥", "₸"],
+  "currencyCodes": ["RUB", "USD", "EUR", "GBP", "CNY", "JPY", "KZT", "CHF"],
+  "rubWord": "руб(?:лей|ля|ль)?",
+  "canonicalBySymbol": {
+    "₽": "rub",
+    "$": "usd",
+    "€": "eur",
+    "£": "gbp",
+    "¥": "cny/jpy",
+    "₸": "kzt"
+  },
+  "limitNouns": ["лимит\\w*", "limits?(?![A-Za-zА-Яа-яЁё])", "limites?(?![A-Za-zА-Яа-яЁё])"],
+  "limitPrepositions": ["на\\s+", "on\\s+", "of\\s+", "de\\s+", "für\\s+"],
+  "limitVerbs": [
+    "составляет",
+    "равен",
+    "равно",
+    "не\\s+более",
+    "не\\s+превышает",
+    "no\\s+more\\s+than",
+    "at\\s+most",
+    "up\\s+to",
+    "is",
+    "equals?"
+  ],
+  "exchangeContext": "→|->|=>|⇄|обмен|конвертац|эквивалент|по курсу|курс[а-яё]*\\s|exchange|convert|equivalent|at the rate"
+}

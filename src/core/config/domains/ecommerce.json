@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "name": "ecommerce",
+  "description": "E-commerce: цены, скидки, остатки, возвраты, оплата",
+  "dictionariesExtra": ["быстрая доставка", "выгодные условия"],
+  "glossaryTerms": [
+    {
+      "preferred": "покупатель",
+      "forbidden": ["клиент магазина"]
+    }
+  ],
+  "rules": {
+    "SA-STR-009": "error",
+    "SA-STR-021": "error"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-970",
+      "title": "Условия возврата (e-commerce)",
+      "kind": "required-field",
+      "field": "returnTerms",
+      "pattern": "",
+      "message": "Нет условий возврата (поле returnTerms)",
+      "severity": "warn",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-971",
+      "title": "Возвраты и возврат средств (e-commerce)",
+      "kind": "required-section",
+      "pattern": "возврат|return",
+      "message": "Нет раздела возвратов/возврата средств (требование F-31.2)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-972",
+      "title": "Негативные сценарии заказа и оплаты (e-commerce)",
+      "kind": "required-section",
+      "pattern": "(негативн|ошибк|отказ|недоступ|отсутств).*(товар|заказ|оплат|доставк|возврат)|(товар|заказ|оплат|доставк|возврат).*(негативн|ошибк|отказ|недоступ|отсутств)",
+      "message": "Нет раздела негативных сценариев заказа/оплаты: недоступность товара, неуспешная оплата, отказ в возврате (требование F-31.2)",
+      "severity": "warn"
+    }
+  ]
+}

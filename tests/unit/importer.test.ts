@@ -3,9 +3,11 @@ import {
   DEFAULT_CONFIG,
   detectImportFormat,
   detectOpenApiDrift,
+  extractHtmlLines,
   formatReqif,
   importDocx,
   importDoorstop,
+  importHtml,
   importOpenApi,
   importPdf,
   importReqif,
@@ -302,6 +304,8 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(detectImportFormat('spec.docx')).toBe('docx');
     expect(detectImportFormat('spec.xlsx')).toBe('xlsx');
     expect(detectImportFormat('spec.pdf')).toBe('pdf');
+    expect(detectImportFormat('spec.html')).toBe('html');
+    expect(detectImportFormat('spec.xhtml')).toBe('html');
   });
 
   it('F-35.2: DOCX импортируется с провенансом (секции по Heading1, fallback по модальности)', () => {
@@ -585,6 +589,29 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     const predDocs = importPdf(predPdf, 'pred.pdf');
     expect(predDocs[0]?.file).toBe('FR-009.md');
     expect(predDocs[0]?.content).toContain('must respond in 2 seconds');
+  });
+
+  // F-55.1: HTML / Confluence storage format.
+  it('F-55.1: importHtml разбирает заголовки, списки, таблицы и сущности, игнорирует script/macro', () => {
+    const html = `<html><head><script>alert('x')</script></head><body>
+      <h1>Требования &amp; проверки</h1>
+      <h2>FR-001 Оплата заказа</h2>
+      <p>Система должна принимать оплату за 2 секунды.</p>
+      <table><tr><td>Роль</td><td>Клиент</td></tr></table>
+      <ac:structured-macro ac:name="status"><ac:parameter>draft</ac:parameter></ac:structured-macro>
+      <h2>FR-002 Возврат</h2>
+      <ul><li>Система должна возвращать средства за 1 день.</li></ul>
+    </body></html>`;
+    const docs = importHtml(html, 'spec.html');
+    expect(docs.map((d) => d.file)).toEqual(['FR-001.md', 'FR-002.md']);
+    expect(docs[0]?.content).toContain('Оплата заказа');
+    expect(extractHtmlLines(html)[0]?.text).toBe('Требования & проверки');
+    expect(docs[0]?.content).toContain('| Роль | Клиент |');
+    expect(docs[0]?.content).toContain('Источник: spec.html');
+    expect(docs[0]?.content).not.toContain('alert');
+    expect(docs[0]?.content).not.toContain('ac:structured-macro');
+    expect(docs[1]?.content).toContain('возвращать средства за 1 день');
+    expect(() => importHtml('просто текст', 'bad.html')).toThrow(/Не HTML/);
   });
 
   // F-55.3: OpenAPI ↔ требования drift.

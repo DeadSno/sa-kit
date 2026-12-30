@@ -1,0 +1,39 @@
+{
+  "id": "sa-kit-lint-task",
+  "name": "SA-KitLint",
+  "friendlyName": "SA-Kit requirements lint",
+  "description": "Структурный линт требований SA-Kit: SARIF-артефакт и quality gate (F-58.1)",
+  "helpMarkDown": "Параметры: paths (glob), failUnder (0..100), privacy (local-only|standard).",
+  "category": "Build",
+  "author": "SA-Kit",
+  "version": { "Major": 1, "Minor": 0, "Patch": 0 },
+  "minimumAgentVersion": "2.206.0",
+  "instanceNameFormat": "SA-Kit lint $(paths)",
+  "inputs": [
+    {
+      "name": "paths",
+      "type": "string",
+      "label": "Пути/glob требований",
+      "defaultValue": "spec/**/*.md",
+      "required": true
+    },
+    {
+      "name": "failUnder",
+      "type": "number",
+      "label": "Порог score (0..100)",
+      "defaultValue": "70",
+      "required": false
+    },
+    {
+      "name": "privacy",
+      "type": "pickList",
+      "label": "Контур приватности",
+      "defaultValue": "local-only",
+      "options": { "local-only": "local-only", "standard": "standard" },
+      "required": false
+    }
+  ],
+  "execution": {
+    "Node": { "target": "index.cjs" }
+  }
+}

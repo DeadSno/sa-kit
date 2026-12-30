@@ -1056,6 +1056,7 @@ try {
     await runCli(['showcase', '--help'], cliEnProj),
     await runCli(['rules', '--pack-init', '--help'], cliEnProj),
     await runCli(['elicitation', '--help'], cliEnProj),
+    await runCli(['review-status', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),
     await runCli(['volatility', '--help'], cliEnProj),
     await runCli(['openapi-drift', '--help'], cliEnProj),
@@ -3670,6 +3671,59 @@ try {
     check(`F-54.3: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-49.3: ГОСТ — генератор ТЗ (tz.md) и правила 963/964/965 на собранном CLI.
+  try {
+    const gostProj = join(tmp, 'gost-tz-proj');
+    mkdirSync(join(gostProj, 'spec'), { recursive: true });
+    writeFileSync(join(gostProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'], domain: 'gost' }), 'utf8');
+    const gostInit = await runCli(['init', '--domain-template', 'gost', '--full', '--dir', 'spec/suite'], gostProj);
+    const tzFile = join(gostProj, 'spec', 'suite', 'tz.md');
+    const tzText = existsSync(tzFile) ? readFileSync(tzFile, 'utf8') : '';
+    const gostLint = await runCli(['lint', '--format', 'json'], gostProj);
+    const gostDiags = JSON.parse(gostLint.stdout).files?.flatMap((f) => f.diagnostics) ?? [];
+    check(
+      'F-49.3: init --domain-template gost --full создаёт tz.md по 34.602; комплект проходит gost-профиль',
+      gostInit.status === 0 &&
+        tzText.includes('ГОСТ Р 34.602-2009') &&
+        tzText.includes('IDEF0') &&
+        gostLint.status === 0 &&
+        !gostDiags.some((d) => ['SA-CUS-963', 'SA-CUS-964', 'SA-CUS-965'].includes(d.ruleId)),
+      `init=${gostInit.status} tz=${tzText.length} lint=${gostLint.status} gostNew=${gostDiags.filter((d) => /SA-CUS-96[345]/.test(d.ruleId)).length}`,
+    );
+  } catch (err) {
+    check(`F-49.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-49.2: ASPICE и IEC 62304 — трассировка, критерии верификации, hazard-цепочка, SOUP.
+  try {
+    const safetyProj = join(tmp, 'safety-profiles-proj');
+    mkdirSync(join(safetyProj, 'spec'), { recursive: true });
+    writeFileSync(join(safetyProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const safeDoc = (fm, body) =>
+      `---\nid: FR-010\ntype: prd\ntitle: T\nstatus: draft\n${fm}---\n\n# T\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(
+      join(safetyProj, 'spec', 'a.md'),
+      safeDoc('asil: D\nsafetyClass: B\n', 'Двусторонняя трассировка требуется. Критерии верификации требуются. Hazard устройства; SOUP-компонент.'),
+      'utf8',
+    );
+    const aspiceRun = await runCli(['lint', '--format', 'json', '--domain', 'aspice'], safetyProj);
+    const iecRun = await runCli(['lint', '--format', 'json', '--domain', 'iec62304'], safetyProj);
+    const aspiceIds = (JSON.parse(aspiceRun.stdout).files?.[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    const iecIds = (JSON.parse(iecRun.stdout).files?.[0]?.diagnostics ?? []).map((d) => d.ruleId);
+    check(
+      'F-49.2: SA-CUS-944/945 (ASPICE) и SA-CUS-953/954 (IEC 62304) срабатывают на собранном CLI',
+      aspiceRun.status === 0 &&
+        aspiceIds.includes('SA-CUS-944') &&
+        aspiceIds.includes('SA-CUS-945') &&
+        iecRun.status === 0 &&
+        iecIds.includes('SA-CUS-953') &&
+        iecIds.includes('SA-CUS-954'),
+      `aspice=${aspiceIds.filter((x) => x.startsWith('SA-CUS-94')).join(',')} iec=${iecIds.filter((x) => x.startsWith('SA-CUS-95')).join(',')}`,
+    );
+  } catch (err) {
+    check(`F-49.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-49.1: банковский профиль — содержательные правила 915..917 (required-tokens + whenPattern).
   try {
     const bankProj = join(tmp, 'bank-content-proj');
@@ -3719,6 +3773,115 @@ try {
     );
   } catch (err) {
     check(`F-51.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-58.1: физический прогон Azure task (index.js) и Danger по SARIF.
+  try {
+    const ciProj = join(tmp, 'ci-artifacts-proj');
+    mkdirSync(join(ciProj, 'spec'), { recursive: true });
+    mkdirSync(join(ciProj, 'artifacts'), { recursive: true });
+    writeFileSync(join(ciProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const goodDoc =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nКак пользователь, я хочу вход, чтобы видеть заказы.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    writeFileSync(join(ciProj, 'spec', 'a.md'), goodDoc, 'utf8');
+    const envBase = {
+      ...process.env,
+      INPUT_PATHS: 'spec/**/*.md',
+      INPUT_FAILUNDER: '70',
+      BUILD_ARTIFACTSTAGINGDIRECTORY: join(ciProj, 'artifacts'),
+      SA_KIT_CLI: JSON.stringify([process.execPath, cli]),
+    };
+    const taskPath = join(repoRoot, 'ci', 'azure-task', 'index.cjs');
+    const okRun = spawnSync(process.execPath, [taskPath], { cwd: ciProj, env: envBase, encoding: 'utf8' });
+    const sarifText = readFileSync(join(ciProj, 'artifacts', 'sa-kit.sarif'), 'utf8');
+    const sarif = JSON.parse(sarifText);
+    writeFileSync(join(ciProj, 'spec', 'a.md'), goodDoc.replace('id: US-001', 'id: XX-001'), 'utf8');
+    const badRun = spawnSync(process.execPath, [taskPath], { cwd: ciProj, env: envBase, encoding: 'utf8' });
+    const dangerRun = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "global.fail=(m)=>{console.log('FAIL:'+m)};global.message=(m)=>{console.log('MSG:'+m)};require(process.argv[1])",
+        join(repoRoot, 'ci', 'dangerfile.sa-kit.cjs'),
+      ],
+      { cwd: ciProj, env: { ...process.env, SA_KIT_SARIF: join(ciProj, 'artifacts', 'sa-kit.sarif') }, encoding: 'utf8' },
+    );
+    check(
+      'F-58.1: Azure task пишет SARIF и гейтит exit 0/1; Danger видит error в SARIF',
+      okRun.status === 0 &&
+        sarif.runs?.length === 1 &&
+        badRun.status === 1 &&
+        dangerRun.status === 0 &&
+        dangerRun.stdout.includes('FAIL:SA-Kit:'),
+      `ok=${okRun.status} bad=${badRun.status} danger=${dangerRun.stdout.slice(0, 60)}`,
+    );
+  } catch (err) {
+    check(`F-58.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-51.2: review-status — multi-reviewer approval + DoR/DoD + gate-политика.
+  try {
+    const revProj = join(tmp, 'review-workflow-proj');
+    mkdirSync(join(revProj, 'spec'), { recursive: true });
+    writeFileSync(join(revProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(revProj, 'spec', 'a.md'),
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nbusinessGoal: рост конверсии\n---\n\n# T\n\nКак пользователь, я хочу вход, чтобы видеть заказы.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    writeFileSync(join(revProj, 'review-pending.md'), '- [APPROVE] @alice: ок\n', 'utf8');
+    writeFileSync(join(revProj, 'review-ok.md'), '- [APPROVE] @alice: ок\n- [APPROVE] @bob: ок\n', 'utf8');
+    writeFileSync(
+      join(revProj, 'policy.json'),
+      JSON.stringify({ minApprovals: 2, requireReady: true, requireDone: true }),
+      'utf8',
+    );
+    const pending = await runCli(['review-status', 'review-pending.md', '--reviewers', '2', '--policy', 'policy.json', '--format', 'json', '--fail-on-pending'], revProj);
+    const ok = await runCli(['review-status', 'review-ok.md', '--reviewers', '2', '--policy', 'policy.json', '--format', 'json', '--fail-on-pending'], revProj);
+    const pendingJson = JSON.parse(pending.stdout);
+    const okJson = JSON.parse(ok.stdout);
+    check(
+      'F-51.2: review-status distinguishes pending vs approved + DoR/DoD + gate policy',
+      pending.status === 1 &&
+        pendingJson.approval.status === 'pending' &&
+        ok.status === 0 &&
+        okJson.approval.status === 'approved' &&
+        okJson.gates.definitionOfReady === true &&
+        okJson.gates.definitionOfDone === true &&
+        okJson.gate.passed === true,
+      `pending=${pending.status}/${pendingJson.approval.status} ok=${ok.status}/${okJson.approval.status}`,
+    );
+  } catch (err) {
+    check(`F-51.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-55.1: import HTML / Confluence storage → markdown-документы с проверкой lint.
+  try {
+    const htmlProj = join(tmp, 'html-import-proj');
+    mkdirSync(join(htmlProj, 'spec'), { recursive: true });
+    writeFileSync(join(htmlProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(htmlProj, 'spec.html'),
+      '<html><body><h1>Требования</h1><h2>FR-001 Оплата</h2><p>Система должна принимать оплату за 2 секунды.</p><table><tr><td>Роль</td><td>Клиент</td></tr></table><script>alert(1)</script></body></html>',
+      'utf8',
+    );
+    const htmlRun = await runCli(['import', 'spec.html', '--output', 'spec'], htmlProj);
+    const docPath = join(htmlProj, 'spec', 'FR-001.md');
+    const docText = existsSync(docPath) ? readFileSync(docPath, 'utf8') : '';
+    const htmlLint = await runCli(['lint', '--format', 'json'], htmlProj);
+    const htmlDiags = JSON.parse(htmlLint.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-55.1: import HTML создаёт FR-001.md с таблицей и провенансом; lint без error',
+      htmlRun.status === 0 &&
+        docText.includes('| Роль | Клиент |') &&
+        docText.includes('Источник: spec.html') &&
+        !docText.includes('alert') &&
+        htmlLint.status === 0 &&
+        !htmlDiags.some((d) => d.severity === 'error'),
+      `import=${htmlRun.status} lint=${htmlLint.status} errors=${htmlDiags.filter((d) => d.severity === 'error').length}`,
+    );
+  } catch (err) {
+    check(`F-55.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');

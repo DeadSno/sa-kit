@@ -1,6 +1,7 @@
 import {
   applyDomainProfile,
   DEFAULT_CONFIG,
+  domainTemplateSuite,
   runStructural,
   type SaKitConfig,
   validateCustomRules,
@@ -67,7 +68,7 @@ id: FR-001
 type: prd
 title: Требование домена
 status: draft
-${field}: domain-value
+${field}: ${field === 'safetyClass' ? 'B' : field === 'asil' ? 'D' : 'domain-value'}
 ---
 
 # Требование домена
@@ -270,6 +271,105 @@ describe('F-31.2: согласованность валют и лимитов (m
     expect(
       good.filter((d) => ['SA-CUS-915', 'SA-CUS-916', 'SA-CUS-917'].includes(d.ruleId)),
     ).toEqual([]);
+  });
+
+  // F-49.2: ASPICE двусторонняя трассировка/критерии верификации, IEC hazard→control→verification и SOUP.
+  it('F-49.2: ASPICE SA-CUS-944/945 и IEC SA-CUS-953/954 проверяют содержимое по графу и токенам', () => {
+    const mk = (fm: string, body: string) =>
+      [
+        '---',
+        'id: FR-010',
+        'type: prd',
+        'title: T',
+        'status: draft',
+        ...fm.split('\n').filter(Boolean),
+        '---',
+        '',
+        '# T',
+        '',
+        '## Формулировка',
+        '',
+        body,
+        '',
+        '## Критерии приёмки',
+        '',
+        '- AC1: за 2 с.',
+        '',
+        '## Негативный сценарий',
+        '',
+        'Ошибка.',
+      ].join('\n');
+    const runDomain = (
+      domain: string,
+      src: string,
+      extra: { path: string; source: string }[] = [],
+    ) =>
+      (
+        runStructural(
+          [{ path: 'a.md', source: src }, ...extra],
+          applyDomainProfile(structuredClone(DEFAULT_CONFIG), domain),
+        ).files[0]?.diagnostics ?? []
+      ).map((d) => d.ruleId);
+
+    const aspiceBad = mk(
+      'asil: D',
+      'Двусторонняя трассировка требуется. Критерии верификации требуются.',
+    );
+    expect(runDomain('aspice', aspiceBad)).toEqual(
+      expect.arrayContaining(['SA-CUS-944', 'SA-CUS-945']),
+    );
+    const tcDoc =
+      '---\nid: TC-010\ntype: prd\ntitle: TC\nstatus: draft\nrelations:\n  - verifies: FR-010\n---\n\n# TC\n\nТест проверяет FR-010.\n';
+    const aspiceGood = mk(
+      'asil: D',
+      'Двусторонняя трассировка sys→sw→test. Критерии верификации: метод тестирования и критерий прохождения.',
+    );
+    expect(runDomain('aspice', aspiceGood, [{ path: 'tc.md', source: tcDoc }])).not.toEqual(
+      expect.arrayContaining(['SA-CUS-944', 'SA-CUS-945']),
+    );
+
+    const iecBad = mk(
+      'safetyClass: B',
+      'Hazard повреждения устройства; используется SOUP-компонент.',
+    );
+    expect(runDomain('iec62304', iecBad)).toEqual(
+      expect.arrayContaining(['SA-CUS-953', 'SA-CUS-954']),
+    );
+    const iecGood = mk(
+      'safetyClass: B\nsoupRegistry: spec/soup.json',
+      'Hazard повреждения устройства; риск-контроль проверяется верификацией и тестами; SOUP-компонент зарегистрирован.',
+    );
+    expect(runDomain('iec62304', iecGood)).not.toEqual(
+      expect.arrayContaining(['SA-CUS-953', 'SA-CUS-954']),
+    );
+    // F-49.2 остаток: класс безопасности как проверяемый атрибут связи A/B/C.
+    const badClass = mk('safetyClass: X\nsoupRegistry: spec/soup.json', 'Hazard устройства.');
+    expect(runDomain('iec62304', badClass)).toEqual(expect.arrayContaining(['SA-CUS-955']));
+    expect(runDomain('iec62304', iecGood)).not.toEqual(expect.arrayContaining(['SA-CUS-955']));
+  });
+
+  // F-49.3: комплектность ТЗ по 34.602, стадии, IDEF0/1X и генератор ТЗ.
+  it('F-49.3: SA-CUS-963/964/965 и domainTemplateSuite("gost") с tz.md', () => {
+    const suite = domainTemplateSuite('gost');
+    expect(suite.map((s) => s.file)).toContain('tz.md');
+    const tz = suite.find((s) => s.file === 'tz.md');
+    expect(tz?.content).toContain('ГОСТ Р 34.602-2009');
+    expect(tz?.content).toContain('IDEF0');
+    expect(tz?.content).toContain('IDEF1X');
+
+    const gostCfg = applyDomainProfile(structuredClone(DEFAULT_CONFIG), 'gost');
+    const idsOf = (src: string) =>
+      (runStructural([{ path: 'tz.md', source: src }], gostCfg).files[0]?.diagnostics ?? []).map(
+        (d) => d.ruleId,
+      );
+    const base = (body: string) =>
+      `---\nid: FR-003\ntype: prd\ntitle: ТЗ\nstatus: draft\ngostRef: ГОСТ Р 34.602-2009\n---\n\n# ТЗ\n\n${body}\n\n## Критерии проверки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    expect(idsOf(base('Техническое задание по ГОСТ.'))).toContain('SA-CUS-963');
+    expect(idsOf(base('Разработка по стадиям без согласования.'))).toContain('SA-CUS-964');
+    expect(idsOf(base('Модель данных без нотации.'))).toContain('SA-CUS-965');
+    expect(idsOf(tz?.content ?? '')).not.toEqual(
+      expect.arrayContaining(['SA-CUS-963', 'SA-CUS-964', 'SA-CUS-965']),
+    );
   });
 
   it('P2-111.3: pattern:"" допустим для money-consistency', () => {

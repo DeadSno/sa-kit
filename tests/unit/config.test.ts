@@ -8,6 +8,8 @@ import {
   applyRoleProfile,
   configToJsonSchema,
   DEFAULT_CONFIG,
+  DOMAIN_PROFILES,
+  DomainProfileManifestSchema,
   detectPresets,
   domainTemplateDoc,
   domainTemplateSuite,
@@ -385,6 +387,28 @@ describe('config', () => {
       'utf8',
     );
     expect(() => loadConfig(root2)).toThrow(/уже занято встроенным профилем/);
+  });
+
+  // P2-117.1: встроенные профили — версионируемые JSON-манифесты, проходящие DomainProfileManifestSchema.
+  it('P2-117.1: domain manifests версионированы и валидны по DomainProfileManifestSchema', () => {
+    const dir = join(process.cwd(), 'src', 'core', 'config', 'domains');
+    expect(Object.keys(DOMAIN_PROFILES)).toHaveLength(7);
+    for (const name of Object.keys(DOMAIN_PROFILES)) {
+      const raw = JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8')) as unknown;
+      const parsed = DomainProfileManifestSchema.safeParse(raw);
+      expect(parsed.success, name).toBe(true);
+      expect(parsed.success ? parsed.data.name : null).toBe(name);
+      expect(parsed.success ? parsed.data.version : null).toMatch(/^1\.\d+\.\d+$/);
+      expect(parsed.success ? parsed.data.schemaVersion : null).toBe(1);
+    }
+    const money = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src', 'core', 'rules', 'data', 'money-currencies.json'),
+        'utf8',
+      ),
+    ) as { version: string; currencyCodes: string[] };
+    expect(money.version).toBe('1.0.0');
+    expect(money.currencyCodes).toEqual(expect.arrayContaining(['RUB', 'USD', 'GBP', 'KZT']));
   });
 
   it('F-31.1: domainTemplateDoc генерирует скелет из профиля (реквизит + разделы)', () => {

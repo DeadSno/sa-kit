@@ -1,0 +1,14 @@
+# F-58.1: reviewdog / Danger поверх SARIF-отчёта SA-Kit (без сетевых секретов в файле).
+sa-kit-reviewdog:
+  stage: lint
+  script:
+    - npx -y sa-kit@0.0.5 lint "spec/**/*.md" --format sarif > sa-kit.sarif || true
+    - |
+      reviewdog -f=sarif -name=sa-kit \
+        -reporter=${REVIEWDOG_REPORTER:-github-pr-check} \
+        -level=warning \
+        -fail-level=error < sa-kit.sarif
+  artifacts:
+    when: always
+    paths:
+      - sa-kit.sarif

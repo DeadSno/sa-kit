@@ -9,6 +9,7 @@ import {
   type ImportFile,
   importDocx,
   importDoorstop,
+  importHtml,
   importOpenApi,
   importPdf,
   importReqif,
@@ -69,12 +70,12 @@ export function registerExchangeCommand(
   program
     .command('import')
     .description(
-      'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (формат определяется по --format или расширению)',
+      'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (формат определяется по --format или расширению)',
     )
     .argument('<file>', 'path к файлу/каталогу источника')
     .option(
       '--format <format>',
-      'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (по умолчанию — автоопределение)',
+      'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (по умолчанию — автоопределение)',
     )
     .option('--output <dir>', 'каталог вывода', 'spec')
     .option('--force', 'перезаписывать существующие импортированные документы')
@@ -93,10 +94,11 @@ export function registerExchangeCommand(
             'docx',
             'xlsx',
             'pdf',
+            'html',
           ].includes(format)
         ) {
           io.fail(
-            `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf`,
+            `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html`,
           );
           return;
         }
@@ -154,6 +156,17 @@ export function registerExchangeCommand(
             return;
           }
           docs = importReqif(parseReqifChecked(source, file));
+        } else if (format === 'html') {
+          let source: string;
+          try {
+            source = readFileSync(abs, 'utf8');
+          } catch (err) {
+            io.fail(
+              `Не читается HTML ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importHtml(source, basename(abs));
         } else if (format === 'docx' || format === 'xlsx' || format === 'pdf') {
           let buf: Buffer;
           try {

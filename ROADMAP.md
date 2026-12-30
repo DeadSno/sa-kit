@@ -24,7 +24,7 @@
 
 ### Задача P2-117 (остаток): монолиты config/mcp, домены зашиты в ядро
 Подтверждено подсчётом и кодом на HEAD `4bf577c`: `src/core/config/index.ts` — 1734 строки, `src/mcp/tools.ts` — 1631 строка (совпало с аудитом Qwen дословно); `DOMAIN_PROFILES` — 7 доменов в коде (`config/index.ts:899-1210`, список `:885-891`), доменная логика money-consistency живёт в ядре (`src/core/rules/index.ts:143-192`). Инфраструктура выноса уже есть: `DomainProfileManifestSchema` (`config:48-64`), `externalDomainProfiles`, `PackFileSchema` (`:41-45`). Аудит Node-минимума закрыт: `@hono/node-server@2.2.0` и `vitest@5.1.2` требуют `>=22.12.0`, обоснование в ADR-1 (`docs/ARCHITECTURE.md`).
-- Подзадача P2-117.1: встроенные DOMAIN_PROFILES → версионируемые JSON-манифесты (данные рядом с кодом/сборкой); ядро — только generic kinds, домены — данные; валютные словари money-consistency — тоже данными (связь с P2-111).
+- Подзадача P2-117.1: закрыта проходом 144 (`src/core/config/domains/*.json`, `src/core/rules/data/money-currencies.json`).
 - Подзадача P2-117.2: разрезать `config/index.ts` и `src/mcp/tools.ts` по швам при касаниях (домены — по P2-117.1, группы MCP-инструментов), без big-bang переписывания.
 - Подзадача P2-117.4: ADR-7 «один пакет» (`docs/ARCHITECTURE.md:22`) пересматривать только при появлении browser-core/паков как отдельных артефактов (связь — F-50, F-57), сейчас не трогать.
 
@@ -85,20 +85,13 @@
 
 ## Деталь: Доменные профили и паки
 
-### Задача F-49: Углубление доменных профилей из regex-заглушек в содержательные чек-листы + полный комплект init
-Подтверждено по коду: `DOMAIN_PROFILES` (`src/core/config/index.ts:899-1210`, 7 доменов). Банк — 5 правил required-field/required-section/money-consistency (`:918-965`): нет 115-ФЗ/161-ФЗ/PCI DSS, ключей идемпотентности, reconciliation, rounding modes, иерархии лимитов. ASPICE (`:1057-1098`) и IEC 62304 (`:1099-1135`) — только наличие разделов regex; двусторонней трассировки sys→sw→test как политики нет (нужен F-41), цепочек hazard→risk control→verification и SOUP-реестра нет. ГОСТ (`:1136-1172`) — gostRef/разделы; комплектности ТЗ по 34.602, стадий и генератора ТЗ нет. `init --domain-template` генерирует один FR-001 (`domainTemplateDoc`, `config:1319-1361`), комплекта BRD→SRS→UC→TC нет.
-- Подзадача F-49.1: закрыта проходом 142 (SA-CUS-915/916/917, `required-tokens` + `whenPattern`).
-- Подзадача F-49.2: ASPICE/IEC 62304 — двусторонняя трассировка graph-policy (F-41), verification criteria; IEC 62304: цепочки hazard→risk control→verification, SOUP-реестр, класс безопасности как связь.
-- Подзадача F-49.3: ГОСТ — комплектность ТЗ (34.602-2009), стадии; нотации IDEF0/IDEF1X; генератор ТЗ.
-- Подзадача F-49.4: закрыта проходом 138 (`sa-kit init --domain-template <domain> --full`).
+
 
 
 
 ## Деталь: Процесс, роли и baseline
 
-### Задача F-51 (остаток): review workflow и DoR/DoD-гейты
-Закрыто: PM-поля MoSCoW/RICE + scope-creep (проход 134), elicitation kits/RACI/conflict log (проход 143). Review-команда есть (F-39), history-approved метки и их подсчёт есть (`src/core/dashboard/index.ts:19,57-91`, F-37.1).
-- Подзадача F-51.2: review workflow: multi-reviewer комментарии в Markdown, статусная машина approval поверх history-approved, DoR/DoD-гейты в gate-политике.
+
 
 ## Деталь: Интеграции, форматы и экосистема
 
@@ -109,7 +102,7 @@
 
 ### Задача F-55 (остаток): форматы импорта и нотаций по спросу
 Подтверждено по коду: импорт — doorstop/strictdoc/sphinx-needs/reqif/docx/xlsx/pdf (`src/core/importer/index.ts:197-580`) и OpenAPI (`src/core/openapi/index.ts:45`); парсинг md+adoc (`config:526`). Отсутствуют: ODT/RTF/HTML/DITA/MediaWiki/Confluence-storage/Google Docs, нотации rst/org/typ. Проверки диаграмм есть (Mermaid/PlantUML/Graphviz/BPMN/DFD/ER/UML — SA-STR-037/040/046/048/049/052/053), импорта диаграмм как узлов графа нет. OpenAPI drift закрыт проходом 135 (`detectOpenApiDrift`, CLI `openapi-drift`).
-- Подзадача F-55.1: импорт по спросу: HTML, ODT/RTF, Confluence storage format, Google Docs export, Obsidian vault как источник.
+- Подзадача F-55.1: закрыта проходом 149 (HTML/Confluence storage); остаток — ODT/RTF, Google Docs export, Obsidian vault как источник.
 - Подзадача F-55.2: парсеры rst/org/typ (+include); импорт диаграмм BPMN XML (Camunda), draw.io, Structurizr/C4, SysML v2, IDEF0/IDEF1X в граф.
 
 ### Задача F-57: Browser-playground на сайте и (позже) team server
@@ -118,9 +111,8 @@
 - Подзадача F-57.2: пересмотр ADR-7 при появлении browser-артефакта (`docs/ARCHITECTURE.md:22`, связь с P2-117.4).
 - Подзадача F-57.3 (только после первых живых пользователей): self-hosted team server — history storage + командный дашборд; local-first сохранить как дефолт.
 
-### Задача F-58: CI-экосистема и боты (нативные артефакты, reviewdog, GitHub App/Telegram)
-Подтверждено по коду (часть H-08 аудита опровергнута): примеры `ci/gitlab-ci.example.yml` и `ci/azure-pipelines.example.yml` уже есть — нет нативных GitLab component/Azure task; reviewdog/Danger/SonarQube отсутствуют (файлов нет); GitHub Action composite есть, Slack-notify в нём уже реализован (`action/action.yml:49-54`) — Telegram-бота и GitHub App нет.
-- Подзадача F-58.1: нативные артефакты GitLab component и Azure DevOps task поверх существующих example-конфигов; reviewdog/Danger через SARIF-формат отчёта; SonarQube plugin по спросу.
+### Задача F-58 (остаток): GitHub App и Telegram-бот ревью
+Закрыто: нативный GitLab component (`ci/gitlab-component/`), Azure DevOps task (`ci/azure-task/`), reviewdog/Danger поверх SARIF (проход 147); GitHub Action composite есть, Slack-notify реализован (`action/action.yml:49-54`).
 - Подзадача F-58.2: GitHub App PR-review поверх SARIF/PR-comment; Telegram-бот ревью (Slack — не дублировать существующий notify).
 
 

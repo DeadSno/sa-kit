@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "version": "1.1.0",
+  "name": "aspice",
+  "description": "Embedded/ASPICE: ASIL/SIL, безопасность, интерфейсы, верификация",
+  "dictionariesExtra": ["надлежащим образом", "своевременно и качественно"],
+  "glossaryTerms": [],
+  "rules": {
+    "SA-STR-034": "error",
+    "SA-STR-023": "error"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-940",
+      "title": "ASIL/SIL (ASPICE)",
+      "kind": "required-field",
+      "field": "asil",
+      "pattern": "",
+      "message": "Нет ASIL/SIL (поле asil) для требования безопасности",
+      "severity": "error",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-942",
+      "title": "Интерфейсы и временные ограничения (ASPICE)",
+      "kind": "required-section",
+      "pattern": "интерфейс|врем[яен]|тайминг| timing|interface|postmarket|постмаркет",
+      "message": "Нет раздела интерфейсов/времени/постмаркета (требование F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-941",
+      "title": "Безопасность/риски (ASPICE)",
+      "kind": "required-section",
+      "pattern": "безопасност|safety|hazard",
+      "message": "Нет раздела безопасности/рисков (требование F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-943",
+      "title": "Верификация и трассировка требований к тестам (ASPICE)",
+      "kind": "required-section",
+      "pattern": "(верификац|тестирован|трассиров).*(тест|требован|риск)|(тест).*(верификац|трассиров)",
+      "message": "Нет раздела верификации/тестирования и трассировки требований к тестам и рискам (F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-944",
+      "title": "Двусторонняя трассировка FR→TC (ASPICE, F-49.2)",
+      "kind": "cross-doc",
+      "pattern": "^FR-",
+      "targetPattern": "^TC-",
+      "relation": "verifies",
+      "direction": "incoming",
+      "minCount": 1,
+      "whenPattern": "двусторонн|traceability|sys\\s*(?:→|->)\\s*sw|TC-\\d",
+      "message": "FR {id}: нет входящей verifies-связи от теста (найдено {found}, минимум {min}) — обеспечьте двустороннюю трассировку sys→sw→test",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-945",
+      "title": "Критерии верификации (ASPICE, F-49.2)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "критери[ийя]\\s+верификац|verification\\s+criteria",
+      "tokens": ["критери[ийя]|criteria|проходн|pass", "метод|method|тест|test|процедур|procedure"],
+      "message": "Не заданы критерии/метод верификации: отсутствует {missing}",
+      "severity": "warn"
+    }
+  ],
+  "failUnder": 85
+}

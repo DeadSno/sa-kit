@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "name": "insurance",
+  "description": "Страхование: покрытия, исключения, урегулирование убытков",
+  "dictionariesExtra": ["в разумные сроки", "надлежащим образом"],
+  "glossaryTerms": [
+    {
+      "preferred": "страхователь",
+      "forbidden": ["клиент страховой"]
+    }
+  ],
+  "rules": {
+    "SA-STR-009": "error",
+    "SA-STR-021": "error"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-920",
+      "title": "Условия покрытия (страхование)",
+      "kind": "required-field",
+      "field": "insuranceCoverage",
+      "pattern": "",
+      "message": "Нет условий покрытия (поле insuranceCoverage)",
+      "severity": "error",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-921",
+      "title": "Исключения покрытия (страхование)",
+      "kind": "required-section",
+      "pattern": "исключен|exclusion",
+      "message": "Нет раздела исключений покрытия (требование F-31.2)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-922",
+      "title": "Отказ в покрытии и споры по убыткам (страхование)",
+      "kind": "required-section",
+      "pattern": "(негативн|ошибк|отказ|спор).*(покрыт|страхов|убытк|выплат)|(покрыт|страхов|убытк|выплат).*(негативн|ошибк|отказ|спор)",
+      "message": "Нет раздела негативных сценариев страхования: отказ в покрытии, спор по убытку/выплате (требование F-31.2)",
+      "severity": "warn"
+    }
+  ]
+}

@@ -3,6 +3,12 @@ import type { ReqifItem } from '../exporter/index.js';
 import { extractDocxParagraphs, extractXlsxRows } from './office.js';
 import { extractPdfLines, type PdfDecodeQuality } from './pdf.js';
 
+export {
+  decodeHtmlEntities,
+  extractHtmlLines,
+  htmlLinesToMarkdown,
+  importHtml,
+} from './html.js';
 export { buildXlsxWorkbook, extractXlsxRows, readZipEntries, writeZipEntries } from './office.js';
 export type { PdfDecodeQuality, PdfLine } from './pdf.js';
 export { extractPdfLines } from './pdf.js';
@@ -132,7 +138,7 @@ export function normalizeImportStatus(raw: unknown): { status: string; original?
   return status === original ? { status } : { status, original };
 }
 
-function buildDoc(opts: {
+export function buildDoc(opts: {
   id: string;
   type: string;
   title: string;
@@ -670,7 +676,16 @@ export function importPdf(
 export function detectImportFormat(
   input: string,
   isDirectory = false,
-): 'doorstop' | 'strictdoc' | 'sphinx-needs' | 'openapi' | 'reqif' | 'docx' | 'xlsx' | 'pdf' {
+):
+  | 'doorstop'
+  | 'strictdoc'
+  | 'sphinx-needs'
+  | 'openapi'
+  | 'reqif'
+  | 'docx'
+  | 'xlsx'
+  | 'pdf'
+  | 'html' {
   const lower = input.toLowerCase();
   if (isDirectory || /(?:^|[\\/])(?:doorstop\.ya?ml|\.doorstop\.yml)$/.test(lower))
     return 'doorstop';
@@ -679,6 +694,7 @@ export function detectImportFormat(
   if (lower.endsWith('.docx')) return 'docx';
   if (lower.endsWith('.xlsx')) return 'xlsx';
   if (lower.endsWith('.pdf')) return 'pdf';
+  if (lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.xhtml')) return 'html';
   if (lower.endsWith('.reqif') || lower.endsWith('.xml')) return 'reqif';
   return 'openapi';
 }

@@ -126,6 +126,8 @@ export function packCompatibilityError(pack: PackFile, coreVersion: string): str
 
 /** F-31.1: внешний манифест доменного профиля (файл JSON из `domainProfiles`). */
 export const DomainProfileManifestSchema = z.strictObject({
+  schemaVersion: z.number().int().positive().optional(),
+  version: z.string().min(1).optional(),
   name: z.string().regex(/^[a-z][a-z0-9-]*$/, 'имя домена: строчные буквы, цифры, дефис'),
   description: z.string().default(''),
   dictionariesExtra: z.array(z.string()).default([]),
@@ -1078,11 +1080,30 @@ export const SA_KIT_DOMAINS: readonly SaKitDomain[] = [
   'ecommerce',
 ];
 
+import aspiceJson from './domains/aspice.json';
+// P2-117.1: встроенные доменные профили — версионируемые JSON-манифесты
+// (данные рядом с кодом, статический импорт встраивается в сборку без runtime-fs).
+import bankJson from './domains/bank.json';
+import ecommerceJson from './domains/ecommerce.json';
+import gostJson from './domains/gost.json';
+import iec62304Json from './domains/iec62304.json';
+import insuranceJson from './domains/insurance.json';
+import telecomJson from './domains/telecom.json';
+
+const DOMAIN_MANIFEST_RAW: Record<SaKitDomain, unknown> = {
+  bank: bankJson,
+  insurance: insuranceJson,
+  telecom: telecomJson,
+  aspice: aspiceJson,
+  iec62304: iec62304Json,
+  gost: gostJson,
+  ecommerce: ecommerceJson,
+};
+
 /**
- * F-31.1: реестр доменных профилей (манифесты в коде; версионируются с релизом).
- * Профиль — оверлей поверх конфига: словарь, глоссарий, custom-правила (kind
- * required-field/pattern), severity и порог. Явные настройки пользователя сильнее профиля.
- * Профиль НЕ является сертификацией соответствия отраслевому стандарту.
+ * F-31.1/P2-117.1: реестр доменных профилей из версионируемых JSON-манифестов
+ * (проверка схемой при загрузке). Профиль — оверлей поверх конфига: словарь,
+ * глоссарий, custom-правила, severity и порог. Профиль НЕ является сертификацией.
  */
 export const DOMAIN_PROFILES: Record<
   SaKitDomain,
@@ -1094,347 +1115,32 @@ export const DOMAIN_PROFILES: Record<
     customRules: CustomRuleConfig[];
     failUnder?: number;
   }
-> = {
-  bank: {
-    description: 'Банк/финтех: деньги, лимиты, комиссии, аудит, 2FA/SCA',
-    dictionariesExtra: ['оперативно решить вопрос', 'в кратчайшие сроки'],
-    glossaryTerms: [
-      { preferred: 'клиент', forbidden: ['пользователь банка'] },
-      { preferred: 'комиссия', forbidden: ['сбор за операцию'] },
-    ],
-    rules: { 'SA-STR-021': 'error', 'SA-STR-030': 'error', 'SA-STR-034': 'warn' },
-    customRules: [
+> = Object.fromEntries(
+  Object.entries(DOMAIN_MANIFEST_RAW).map(([name, raw]) => {
+    const parsed = DomainProfileManifestSchema.parse(raw);
+    return [
+      name,
       {
-        id: 'SA-CUS-910',
-        title: 'Регуляторное основание (банк)',
-        kind: 'required-field',
-        field: 'regulatoryBasis',
-        pattern: '',
-        message:
-          'Нет регуляторного основания (поле regulatoryBasis): закон/норматив для требования',
-        severity: 'error',
-        types: ['prd', 'nfr'],
+        description: parsed.description,
+        dictionariesExtra: parsed.dictionariesExtra,
+        glossaryTerms: parsed.glossaryTerms,
+        rules: parsed.rules,
+        customRules: parsed.customRules,
+        ...(parsed.failUnder !== undefined ? { failUnder: parsed.failUnder } : {}),
       },
-      {
-        id: 'SA-CUS-911',
-        title: 'Аудит операций (банк)',
-        kind: 'required-section',
-        pattern: 'аудит|журнал операций|audit trail',
-        message: 'Нет раздела об аудите/журнале операций (требование F-31.2)',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-912',
-        title: 'Согласованность валют и лимитов (банк)',
-        kind: 'money-consistency',
-        pattern: '',
-        message: 'Несогласованные валюты в документе: {currencies} — уточните валюту сумм',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-913',
-        title: 'Идемпотентность, 2FA и SCA для платёжных операций (банк)',
-        kind: 'required-section',
-        pattern: 'идемпотент|2fa|двухфактор|sca|сильная аутентификац',
-        message: 'Нет мер идемпотентности, 2FA/SCA (раздел «Идемпотентность и 2FA/SCA»)',
-        severity: 'warn',
-      },
-      {
-        // F-31.2 (остаток): негативные доменные сценарии платёжных операций.
-        id: 'SA-CUS-914',
-        title: 'Негативные сценарии платежей: отказ и оспаривание (банк)',
-        kind: 'required-section',
-        pattern:
-          '(негативн|ошибк|отказ|оспариван|chargeback).*(плат[её]ж|перевод|транзакц|операц)|(плат[её]ж|перевод|транзакц|операц).*(негативн|ошибк|отказ|оспариван|chargeback)',
-        message:
-          'Нет раздела негативных сценариев платёжных операций: отказ платежа, оспаривание/chargeback, возврат средств (требование F-31.2)',
-        severity: 'warn',
-      },
-      // F-49.1: содержательные проверки платёжного домена (не только наличие раздела).
-      {
-        id: 'SA-CUS-915',
-        title: 'Нормативная база платёжного требования (115-ФЗ/161-ФЗ/PCI DSS)',
-        kind: 'required-tokens',
-        pattern: '',
-        whenPattern: 'PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation',
-        tokens: ['115-ФЗ|161-ФЗ|152-ФЗ|PCI DSS|Положени[ея]|Банк России'],
-        message:
-          'В платёжном требовании не названа нормативная база (115-ФЗ/161-ФЗ/PCI DSS/акт ЦБ): отсутствует {missing}',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-916',
-        title: 'Идемпотентность, сверка и округление в платёжном требовании',
-        kind: 'required-tokens',
-        pattern: '',
-        whenPattern: 'PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation',
-        tokens: [
-          'идемпотентн|idempotenc|ключ[а-яё]*\\s+идемпотент',
-          'сверк|reconcil|реконсиляц',
-          'округлен|rounding',
-        ],
-        message:
-          'Не раскрыты платёжные реквизиты (ключ идемпотентности, reconciliation, rounding modes): отсутствует {missing}',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-917',
-        title: 'Иерархия лимитов в платёжном требовании',
-        kind: 'required-tokens',
-        pattern: '',
-        whenPattern:
-          'лимит.{0,80}(перевод|сняти|плат[её]ж)|(?:перевод|сняти|плат[её]ж).{0,80}лимит',
-        tokens: ['иерарх|уровен|разгранич|client|клиентск|суммарн|агрегир|дневн|месячн'],
-        message:
-          'Не описана иерархия/агрегация лимитов (разовый, дневной, месячный, уровень клиента): отсутствует {missing}',
-        severity: 'warn',
-      },
-    ],
-    failUnder: 80,
-  },
-  insurance: {
-    description: 'Страхование: покрытия, исключения, урегулирование убытков',
-    dictionariesExtra: ['в разумные сроки', 'надлежащим образом'],
-    glossaryTerms: [{ preferred: 'страхователь', forbidden: ['клиент страховой'] }],
-    rules: { 'SA-STR-009': 'error', 'SA-STR-021': 'error' },
-    customRules: [
-      {
-        id: 'SA-CUS-920',
-        title: 'Условия покрытия (страхование)',
-        kind: 'required-field',
-        field: 'insuranceCoverage',
-        pattern: '',
-        message: 'Нет условий покрытия (поле insuranceCoverage)',
-        severity: 'error',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-921',
-        title: 'Исключения покрытия (страхование)',
-        kind: 'required-section',
-        pattern: 'исключен|exclusion',
-        message: 'Нет раздела исключений покрытия (требование F-31.2)',
-        severity: 'warn',
-      },
-      {
-        // F-31.2 (остаток): негативные доменные сценарии страхования.
-        id: 'SA-CUS-922',
-        title: 'Отказ в покрытии и споры по убыткам (страхование)',
-        kind: 'required-section',
-        pattern:
-          '(негативн|ошибк|отказ|спор).*(покрыт|страхов|убытк|выплат)|(покрыт|страхов|убытк|выплат).*(негативн|ошибк|отказ|спор)',
-        message:
-          'Нет раздела негативных сценариев страхования: отказ в покрытии, спор по убытку/выплате (требование F-31.2)',
-        severity: 'warn',
-      },
-    ],
-  },
-  telecom: {
-    description: 'Телеком: SLA, доступность, трафик, протоколы',
-    dictionariesExtra: ['качественная связь', 'высокая скорость'],
-    glossaryTerms: [{ preferred: 'абонент', forbidden: ['пользователь сети'] }],
-    rules: { 'SA-STR-030': 'error', 'SA-STR-034': 'error' },
-    customRules: [
-      {
-        id: 'SA-CUS-930',
-        title: 'SLA-цель (телеком)',
-        kind: 'required-field',
-        field: 'sla',
-        pattern: '',
-        message: 'Нет SLA-цели (поле sla): доступность/задержка с границей',
-        severity: 'warn',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-931',
-        title: 'SLA/доступность (телеком)',
-        kind: 'required-section',
-        // F-31.3: заголовок именно про целевое SLA (не про его измерение — это SA-CUS-933).
-        pattern: '^sla|доступност.*sla|availability',
-        message: 'Нет раздела SLA/доступности (требование F-31.3)',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-932',
-        title: 'Трафик, протоколы, интерфейсы и время (телеком)',
-        kind: 'required-section',
-        pattern: 'трафик|протокол|интерфейс|время задерж|latency|throughput|protocol',
-        message:
-          'Нет раздела трафика/протоколов/интерфейсов с временными характеристиками (F-31.3)',
-        severity: 'warn',
-      },
-      {
-        // F-31.3 (остаток): связь SLA с измерениями/тестами.
-        id: 'SA-CUS-933',
-        title: 'Измерение SLA и мониторинг доступности (телеком)',
-        kind: 'required-section',
-        pattern:
-          '(sla|доступност).*(измер|мониторинг|тест|верификац)|(измер|мониторинг|тест|верификац).*(sla|доступност)',
-        message:
-          'Нет раздела измерения/мониторинга SLA и доступности (связь целевого SLA с измерениями и тестами, F-31.3)',
-        severity: 'warn',
-      },
-    ],
-  },
-  aspice: {
-    description: 'Embedded/ASPICE: ASIL/SIL, безопасность, интерфейсы, верификация',
-    dictionariesExtra: ['надлежащим образом', 'своевременно и качественно'],
-    glossaryTerms: [],
-    rules: { 'SA-STR-034': 'error', 'SA-STR-023': 'error' },
-    customRules: [
-      {
-        id: 'SA-CUS-940',
-        title: 'ASIL/SIL (ASPICE)',
-        kind: 'required-field',
-        field: 'asil',
-        pattern: '',
-        message: 'Нет ASIL/SIL (поле asil) для требования безопасности',
-        severity: 'error',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-942',
-        title: 'Интерфейсы и временные ограничения (ASPICE)',
-        kind: 'required-section',
-        pattern: 'интерфейс|врем[яен]|тайминг| timing|interface|postmarket|постмаркет',
-        message: 'Нет раздела интерфейсов/времени/постмаркета (требование F-31.3)',
-        severity: 'warn',
-      },
-      {
-        id: 'SA-CUS-941',
-        title: 'Безопасность/риски (ASPICE)',
-        kind: 'required-section',
-        // F-31.3: риск-верификационная связь — SA-CUS-943/952, здесь нужен раздел безопасности.
-        pattern: 'безопасност|safety|hazard',
-        message: 'Нет раздела безопасности/рисков (требование F-31.3)',
-        severity: 'warn',
-      },
-      {
-        // F-31.3 (остаток): связь требований с тестами/верификацией и рисками.
-        id: 'SA-CUS-943',
-        title: 'Верификация и трассировка требований к тестам (ASPICE)',
-        kind: 'required-section',
-        pattern:
-          '(верификац|тестирован|трассиров).*(тест|требован|риск)|(тест).*(верификац|трассиров)',
-        message:
-          'Нет раздела верификации/тестирования и трассировки требований к тестам и рискам (F-31.3)',
-        severity: 'warn',
-      },
-    ],
-    failUnder: 85,
-  },
-  iec62304: {
-    description: 'Medical/IEC 62304: класс безопасности ПО, риск-контроли, верификация',
-    dictionariesExtra: ['безопасно и надёжно', 'надлежащим образом'],
-    glossaryTerms: [],
-    rules: { 'SA-STR-009': 'error', 'SA-STR-034': 'error' },
-    customRules: [
-      {
-        id: 'SA-CUS-950',
-        title: 'Класс безопасности ПО (IEC 62304)',
-        kind: 'required-field',
-        field: 'safetyClass',
-        pattern: '',
-        message: 'Нет класса безопасности ПО (поле safetyClass: A/B/C)',
-        severity: 'error',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-951',
-        title: 'Риск-контроли/верификация (IEC 62304)',
-        kind: 'required-section',
-        // F-31.3: связь риск-контролей с тестами — SA-CUS-952; здесь раздел рисков/верификации.
-        pattern: '^риск.*верификац|верификац.*риск|^risk|risk.*verification|verification.*risk',
-        message: 'Нет раздела рисков/верификации (требование F-31.3)',
-        severity: 'warn',
-      },
-      {
-        // F-31.3 (остаток): риск-контроли связаны с тестами/верификацией.
-        id: 'SA-CUS-952',
-        title: 'Связь риск-контролей с верификацией и тестами (IEC 62304)',
-        kind: 'required-section',
-        pattern: '(риск).*(контрол|тест|верификац)|(контрол|тест|верификац).*(риск)',
-        message: 'Нет раздела связи риск-контролей с верификацией и тестами (F-31.3)',
-        severity: 'warn',
-      },
-    ],
-    failUnder: 85,
-  },
-  gost: {
-    description: 'Гос/ГОСТ: структура требований, нормативные ссылки, роли',
-    dictionariesExtra: ['надлежащим образом', 'соответствующим образом'],
-    glossaryTerms: [],
-    rules: { 'SA-STR-030': 'warn', 'SA-STR-034': 'warn' },
-    customRules: [
-      {
-        id: 'SA-CUS-960',
-        title: 'Ссылка на ГОСТ',
-        kind: 'required-field',
-        field: 'gostRef',
-        pattern: '',
-        message: 'Нет ссылки на ГОСТ (поле gostRef)',
-        severity: 'warn',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-961',
-        title: 'Нормативные ссылки (ГОСТ)',
-        kind: 'required-section',
-        // F-31.3: испытания по ссылкам — SA-CUS-962; здесь сам раздел нормативных ссылок.
-        pattern: '^нормативн|гост',
-        message: 'Нет раздела нормативных ссылок (требование F-31.3)',
-        severity: 'warn',
-      },
-      {
-        // F-31.3 (остаток): испытания/приёмка связаны с нормативными ссылками.
-        id: 'SA-CUS-962',
-        title: 'Испытания и приёмка по нормативным ссылкам (ГОСТ)',
-        kind: 'required-section',
-        pattern:
-          '(нормативн|гост).*(испытан|приёмк|приемк|верификац|тест)|(испытан|приёмк|приемк).*(нормативн|гост)',
-        message: 'Нет раздела испытаний/приёмки, связанного с нормативными ссылками (F-31.3)',
-        severity: 'warn',
-      },
-    ],
-  },
-  ecommerce: {
-    description: 'E-commerce: цены, скидки, остатки, возвраты, оплата',
-    dictionariesExtra: ['быстрая доставка', 'выгодные условия'],
-    glossaryTerms: [{ preferred: 'покупатель', forbidden: ['клиент магазина'] }],
-    rules: { 'SA-STR-009': 'error', 'SA-STR-021': 'error' },
-    customRules: [
-      {
-        id: 'SA-CUS-970',
-        title: 'Условия возврата (e-commerce)',
-        kind: 'required-field',
-        field: 'returnTerms',
-        pattern: '',
-        message: 'Нет условий возврата (поле returnTerms)',
-        severity: 'warn',
-        types: ['prd', 'nfr'],
-      },
-      {
-        id: 'SA-CUS-971',
-        title: 'Возвраты и возврат средств (e-commerce)',
-        kind: 'required-section',
-        pattern: 'возврат|return',
-        message: 'Нет раздела возвратов/возврата средств (требование F-31.2)',
-        severity: 'warn',
-      },
-      {
-        // F-31.2 (остаток): негативные доменные сценарии e-commerce.
-        id: 'SA-CUS-972',
-        title: 'Негативные сценарии заказа и оплаты (e-commerce)',
-        kind: 'required-section',
-        pattern:
-          '(негативн|ошибк|отказ|недоступ|отсутств).*(товар|заказ|оплат|доставк|возврат)|(товар|заказ|оплат|доставк|возврат).*(негативн|ошибк|отказ|недоступ|отсутств)',
-        message:
-          'Нет раздела негативных сценариев заказа/оплаты: недоступность товара, неуспешная оплата, отказ в возврате (требование F-31.2)',
-        severity: 'warn',
-      },
-    ],
-  },
-};
+    ];
+  }),
+) as Record<
+  SaKitDomain,
+  {
+    description: string;
+    dictionariesExtra: string[];
+    glossaryTerms: { preferred: string; forbidden: string[] }[];
+    rules: Record<string, RuleSeverityOverride>;
+    customRules: CustomRuleConfig[];
+    failUnder?: number;
+  }
+>;
 
 /** F-31.1: внешние доменные профили, загруженные из манифестов (`domainProfiles`). */
 export const EXTERNAL_DOMAIN_PROFILES = new Map<string, DomainProfileManifest>();
@@ -1590,7 +1296,13 @@ function domainTemplateParts(
   return {
     fieldLines: profile.customRules
       .filter((r) => r.kind === 'required-field' && r.field)
-      .map((r) => `${r.field}: <указать значение>`)
+      .map((r) => {
+        // Поля с форматом (SA-CUS-955 A/B/C, SA-CUS-940 ASIL) — валидный пример значения,
+        // чтобы сгенерированный шаблон проходил доменный профиль без ручной правки.
+        const sample =
+          r.field === 'safetyClass' ? 'B' : r.field === 'asil' ? 'D' : '<указать значение>';
+        return `${r.field}: ${sample}`;
+      })
       .join('\n'),
     sectionTitles: profile.customRules
       .filter((r) => r.kind === 'required-section')
@@ -1641,7 +1353,7 @@ export function domainTemplateSuite(
 
 При ошибке ввода или недоступности сервиса система возвращает понятную ошибку за 1 секунду.
 `;
-  return [
+  const suite = [
     {
       file: 'brd.md',
       content: `${fm('FR-001', 'prd', `BRD (${domain})`)}\n\n# BRD (${domain})\n\n## Бизнес-цель\n\nЗаказчик: владелец продукта; цель — описать бизнес-потребность домена «${domain}».\n\n## Формулировка\n\nБизнес требует выполнять операцию домена «${domain}» за 2 секунды.\n\n${sections}${acAndNegative}`,
@@ -1659,6 +1371,14 @@ export function domainTemplateSuite(
       content: `${fm('TC-001', 'test-case', `TC (${domain})`, ['verifies: FR-002', 'verifies: UC-001'])}\n\n# TC (${domain})\n\n## Формулировка\n\nТест-кейс проверяет выполнение операции за 2 с и обработку ошибки за 1 с.\n\n${sections}${acAndNegative}`,
     },
   ];
+  // F-49.3: для домена gost комплект дополняется генератором ТЗ по ГОСТ Р 34.602-2009.
+  if (domain === 'gost') {
+    suite.push({
+      file: 'tz.md',
+      content: `${fm('FR-003', 'prd', 'ТЗ (ГОСТ Р 34.602-2009)', ['derives: FR-002'])}\n\n# ТЗ (ГОСТ Р 34.602-2009)\n\n## Введение\n\nТехническое задание разработано по ГОСТ Р 34.602-2009.\n\n## Назначение и цель разработки\n\nЦель: создать систему для домена «gost» с измеримыми требованиями.\n\n## Требования к системе\n\nСистема должна выполнять операцию за 2 секунды; модель процессов IDEF0 и модели данных IDEF1X.\n\n## Стадии разработки\n\nСтадии: эскизный проект, технический проект, испытания и приёмка; экспертиза ТЗ.\n\n${sections}${acAndNegative}`,
+    });
+  }
+  return suite;
 }
 
 export function applyDomainProfile(config: SaKitConfig, domain: string): SaKitConfig {

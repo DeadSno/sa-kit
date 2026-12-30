@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "version": "1.1.0",
+  "name": "gost",
+  "description": "Гос/ГОСТ: структура требований, нормативные ссылки, роли",
+  "dictionariesExtra": ["надлежащим образом", "соответствующим образом"],
+  "glossaryTerms": [],
+  "rules": {
+    "SA-STR-030": "warn",
+    "SA-STR-034": "warn"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-960",
+      "title": "Ссылка на ГОСТ",
+      "kind": "required-field",
+      "field": "gostRef",
+      "pattern": "",
+      "message": "Нет ссылки на ГОСТ (поле gostRef)",
+      "severity": "warn",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-961",
+      "title": "Нормативные ссылки (ГОСТ)",
+      "kind": "required-section",
+      "pattern": "^нормативн|гост",
+      "message": "Нет раздела нормативных ссылок (требование F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-962",
+      "title": "Испытания и приёмка по нормативным ссылкам (ГОСТ)",
+      "kind": "required-section",
+      "pattern": "(нормативн|гост).*(испытан|приёмк|приемк|верификац|тест)|(испытан|приёмк|приемк).*(нормативн|гост)",
+      "message": "Нет раздела испытаний/приёмки, связанного с нормативными ссылками (F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-963",
+      "title": "Комплектность ТЗ по ГОСТ Р 34.602-2009 (F-49.3)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "техническ\\w*\\s+задан|ТЗ|34\\.602",
+      "tokens": [
+        "введени|introduction",
+        "назначени|цель|purpose",
+        "требован|requirements",
+        "испытан|приёмк|приемк|acceptance"
+      ],
+      "message": "ТЗ не полностью по ГОСТ Р 34.602-2009: отсутствуют разделы/сведения {missing}",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-964",
+      "title": "Стадии разработки и приёмки (ГОСТ, F-49.3)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "стади|этап\\w*\\s+разработк",
+      "tokens": ["стади|этап|stage|phase", "экспертиз|приёмк|приемк|acceptance"],
+      "message": "Не описаны стадии/экспертиза по ГОСТ: отсутствует {missing}",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-965",
+      "title": "Нотации IDEF0/IDEF1X при моделировании (ГОСТ, F-49.3)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "IDEF0|IDEF1X|модел[ьи]\\s+(процесс|данн)",
+      "tokens": ["IDEF0|IDEF1X", "функц|процесс|сущност|entity"],
+      "message": "Модель не привязана к нотации IDEF0/IDEF1X: отсутствует {missing}",
+      "severity": "warn"
+    }
+  ]
+}

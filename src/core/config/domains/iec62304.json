@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "version": "1.1.0",
+  "name": "iec62304",
+  "description": "Medical/IEC 62304: класс безопасности ПО, риск-контроли, верификация",
+  "dictionariesExtra": ["безопасно и надёжно", "надлежащим образом"],
+  "glossaryTerms": [],
+  "rules": {
+    "SA-STR-009": "error",
+    "SA-STR-034": "error"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-950",
+      "title": "Класс безопасности ПО (IEC 62304)",
+      "kind": "required-field",
+      "field": "safetyClass",
+      "pattern": "",
+      "message": "Нет класса безопасности ПО (поле safetyClass: A/B/C)",
+      "severity": "error",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-951",
+      "title": "Риск-контроли/верификация (IEC 62304)",
+      "kind": "required-section",
+      "pattern": "^риск.*верификац|верификац.*риск|^risk|risk.*verification|verification.*risk",
+      "message": "Нет раздела рисков/верификации (требование F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-952",
+      "title": "Связь риск-контролей с верификацией и тестами (IEC 62304)",
+      "kind": "required-section",
+      "pattern": "(риск).*(контрол|тест|верификац)|(контрол|тест|верификац).*(риск)",
+      "message": "Нет раздела связи риск-контролей с верификацией и тестами (F-31.3)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-953",
+      "title": "Цепочка hazard→risk control→verification (IEC 62304, F-49.2)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "hazard|опасност",
+      "tokens": [
+        "hazard|опасност",
+        "риск[- ]?контрол|risk\\s+control",
+        "верификац|verification|тест|test"
+      ],
+      "message": "Не замкнута цепочка hazard→risk control→verification: отсутствует {missing}",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-954",
+      "title": "SOUP-реестр сторонних компонентов (IEC 62304, F-49.2)",
+      "kind": "required-field",
+      "field": "soupRegistry",
+      "pattern": "",
+      "whenPattern": "SOUP|сторонн\\w*\\s+компонент|third[- ]party",
+      "message": "Нет ссылки на SOUP-реестр (поле soupRegistry) для стороннего компонента",
+      "severity": "warn",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-955",
+      "title": "Класс безопасности ПО A/B/C как атрибут связи (IEC 62304, F-49.2)",
+      "kind": "field-pattern",
+      "field": "safetyClass",
+      "pattern": "^[ABC]$",
+      "message": "Некорректный класс безопасности ПО {field}: ожидается A, B или C ({pattern})",
+      "severity": "error",
+      "types": ["prd", "nfr"]
+    }
+  ],
+  "failUnder": 85
+}

@@ -26,6 +26,12 @@ export interface GatePolicy {
   maxScoreDrop?: number;
   /** F-32.2: допустимая просадка score относительно лучшего прогона в --history. */
   maxScoreDropFromBest?: number;
+  /** F-51.2: минимум уникальных approval-ревьюеров. */
+  minApprovals?: number;
+  /** F-51.2: требовать DoR (готовность требований к работе). */
+  requireReady?: boolean;
+  /** F-51.2: требовать DoD (готовность к закрытию: gate + approval). */
+  requireDone?: boolean;
 }
 
 const TOP_LEVEL_KEYS = new Set([
@@ -39,6 +45,9 @@ const TOP_LEVEL_KEYS = new Set([
   'maxOverdueRegistries',
   'maxScoreDrop',
   'maxScoreDropFromBest',
+  'minApprovals',
+  'requireReady',
+  'requireDone',
 ]);
 
 function requireScore(name: string, value: unknown): number {
@@ -94,6 +103,28 @@ export function validateGatePolicy(raw: unknown): GatePolicy {
   if (rec.maxScoreDropFromBest !== undefined) {
     out.maxScoreDropFromBest = requireScore('maxScoreDropFromBest', rec.maxScoreDropFromBest);
   }
+  if (rec.minApprovals !== undefined) {
+    if (
+      typeof rec.minApprovals !== 'number' ||
+      !Number.isInteger(rec.minApprovals) ||
+      rec.minApprovals < 0
+    ) {
+      throw new Error('gate policy: поле "minApprovals" должно быть целым числом ≥ 0');
+    }
+    out.minApprovals = rec.minApprovals;
+  }
+  if (rec.requireReady !== undefined) {
+    if (typeof rec.requireReady !== 'boolean') {
+      throw new Error('gate policy: поле "requireReady" должно быть boolean');
+    }
+    out.requireReady = rec.requireReady;
+  }
+  if (rec.requireDone !== undefined) {
+    if (typeof rec.requireDone !== 'boolean') {
+      throw new Error('gate policy: поле "requireDone" должно быть boolean');
+    }
+    out.requireDone = rec.requireDone;
+  }
   if (rec.minMetrics !== undefined) {
     if (!rec.minMetrics || typeof rec.minMetrics !== 'object' || Array.isArray(rec.minMetrics)) {
       throw new Error('gate policy: поле "minMetrics" должно быть объектом');
@@ -146,6 +177,10 @@ export interface GateEvaluationOptions {
   overdueRegistries?: number;
   /** F-32.2: история `lint --history` (JSONL → parseHistory().entries). */
   history?: { score: number }[];
+  /** F-51.2: статус approval ревьюеров (для minApprovals / requireDone). */
+  approval?: { approvals: string[]; status: string };
+  /** F-51.2: флаги DoR/DoD (для requireReady / requireDone). */
+  workflowGates?: { definitionOfReady: boolean; definitionOfDone: boolean };
 }
 
 /** F-37.2: вычисление декларативной политики гейта по отчёту lint. */
@@ -293,6 +328,38 @@ export function evaluateGatePolicy(
         ? Math.max(...opts.history.map((h) => h.score))
         : undefined;
     addScoreDrop('maxScoreDropFromBest', policy.maxScoreDropFromBest, best);
+  }
+  // F-51.2: review workflow — approval и DoR/DoD в декларативной политике гейта.
+  if (policy.minApprovals !== undefined) {
+    const actual = opts.approval?.approvals.length ?? 0;
+    const ok = actual >= policy.minApprovals;
+    add(
+      'minApprovals',
+      actual,
+      policy.minApprovals,
+      ok,
+      `minApprovals: подтверждений ${actual} ${ok ? '>=' : '<'} ${policy.minApprovals}`,
+    );
+  }
+  if (policy.requireReady === true) {
+    const ok = opts.workflowGates?.definitionOfReady === true;
+    add(
+      'definitionOfReady',
+      ok ? 1 : 0,
+      1,
+      ok,
+      `definitionOfReady (DoR): ${ok ? 'готово' : 'не готово'}`,
+    );
+  }
+  if (policy.requireDone === true) {
+    const ok = opts.workflowGates?.definitionOfDone === true;
+    add(
+      'definitionOfDone',
+      ok ? 1 : 0,
+      1,
+      ok,
+      `definitionOfDone (DoD): ${ok ? 'готово' : 'не готово'}`,
+    );
   }
   const violations = checks.filter((c) => !c.passed);
   return { passed: violations.length === 0, checks, violations };

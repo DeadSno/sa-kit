@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "name": "bank",
+  "description": "Банк/финтех: деньги, лимиты, комиссии, аудит, 2FA/SCA",
+  "dictionariesExtra": ["оперативно решить вопрос", "в кратчайшие сроки"],
+  "glossaryTerms": [
+    {
+      "preferred": "клиент",
+      "forbidden": ["пользователь банка"]
+    },
+    {
+      "preferred": "комиссия",
+      "forbidden": ["сбор за операцию"]
+    }
+  ],
+  "rules": {
+    "SA-STR-021": "error",
+    "SA-STR-030": "error",
+    "SA-STR-034": "warn"
+  },
+  "customRules": [
+    {
+      "id": "SA-CUS-910",
+      "title": "Регуляторное основание (банк)",
+      "kind": "required-field",
+      "field": "regulatoryBasis",
+      "pattern": "",
+      "message": "Нет регуляторного основания (поле regulatoryBasis): закон/норматив для требования",
+      "severity": "error",
+      "types": ["prd", "nfr"]
+    },
+    {
+      "id": "SA-CUS-911",
+      "title": "Аудит операций (банк)",
+      "kind": "required-section",
+      "pattern": "аудит|журнал операций|audit trail",
+      "message": "Нет раздела об аудите/журнале операций (требование F-31.2)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-912",
+      "title": "Согласованность валют и лимитов (банк)",
+      "kind": "money-consistency",
+      "pattern": "",
+      "message": "Несогласованные валюты в документе: {currencies} — уточните валюту сумм",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-913",
+      "title": "Идемпотентность, 2FA и SCA для платёжных операций (банк)",
+      "kind": "required-section",
+      "pattern": "идемпотент|2fa|двухфактор|sca|сильная аутентификац",
+      "message": "Нет мер идемпотентности, 2FA/SCA (раздел «Идемпотентность и 2FA/SCA»)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-914",
+      "title": "Негативные сценарии платежей: отказ и оспаривание (банк)",
+      "kind": "required-section",
+      "pattern": "(негативн|ошибк|отказ|оспариван|chargeback).*(плат[её]ж|перевод|транзакц|операц)|(плат[её]ж|перевод|транзакц|операц).*(негативн|ошибк|отказ|оспариван|chargeback)",
+      "message": "Нет раздела негативных сценариев платёжных операций: отказ платежа, оспаривание/chargeback, возврат средств (требование F-31.2)",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-915",
+      "title": "Нормативная база платёжного требования (115-ФЗ/161-ФЗ/PCI DSS)",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation",
+      "tokens": ["115-ФЗ|161-ФЗ|152-ФЗ|PCI DSS|Положени[ея]|Банк России"],
+      "message": "В платёжном требовании не названа нормативная база (115-ФЗ/161-ФЗ/PCI DSS/акт ЦБ): отсутствует {missing}",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-916",
+      "title": "Идемпотентность, сверка и округление в платёжном требовании",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "PCI DSS|115-ФЗ|161-ФЗ|эквайринг|chargeback|реконсиляц|reconciliation",
+      "tokens": [
+        "идемпотентн|idempotenc|ключ[а-яё]*\\s+идемпотент",
+        "сверк|reconcil|реконсиляц",
+        "округлен|rounding"
+      ],
+      "message": "Не раскрыты платёжные реквизиты (ключ идемпотентности, reconciliation, rounding modes): отсутствует {missing}",
+      "severity": "warn"
+    },
+    {
+      "id": "SA-CUS-917",
+      "title": "Иерархия лимитов в платёжном требовании",
+      "kind": "required-tokens",
+      "pattern": "",
+      "whenPattern": "лимит.{0,80}(перевод|сняти|плат[её]ж)|(?:перевод|сняти|плат[её]ж).{0,80}лимит",
+      "tokens": ["иерарх|уровен|разгранич|client|клиентск|суммарн|агрегир|дневн|месячн"],
+      "message": "Не описана иерархия/агрегация лимитов (разовый, дневной, месячный, уровень клиента): отсутствует {missing}",
+      "severity": "warn"
+    }
+  ],
+  "failUnder": 80
+}

@@ -307,13 +307,13 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Всего вопросов:', 'Total questions:'],
   ['ожидается text|json', 'expected text|json'],
   [
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (формат определяется по --format или расширению)',
-    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (format detected by --format or extension)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (формат определяется по --format или расширению)',
+    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (format detected by --format or extension)',
   ],
   ['path к файлу/каталогу источника', 'path to the source file/directory'],
   [
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (по умолчанию — автоопределение)',
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf (default — auto-detect)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (default — auto-detect)',
   ],
   ['каталог вывода', 'output directory'],
   [
@@ -436,6 +436,44 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['(нет)', '(none)'],
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],
   ['OpenAPI-спецификация не найдена:', 'OpenAPI spec not found:'],
+
+  // F-51.2: review workflow / DoR-DoD.
+  [
+    'Статус approval по комментариям ревьюеров и гейты DoR/DoD (F-51.2)',
+    'Approval status from reviewer comments and DoR/DoD gates (F-51.2)',
+  ],
+  [
+    'пути требований для lint (по умолчанию — include из конфига)',
+    'requirement paths to lint (default: include from config)',
+  ],
+  [
+    'Markdown-файл с комментариями ревью (- [APPROVE] @name: …)',
+    'Markdown file with review comments (- [APPROVE] @name: …)',
+  ],
+  ['сколько уникальных approval нужно', 'number of unique approvals required'],
+  [
+    'JSON-файл gate-политики (minApprovals/requireReady/requireDone)',
+    'gate policy JSON file (minApprovals/requireReady/requireDone)',
+  ],
+  [
+    'exit 1, если approval не подтверждён или DoR/DoD не пройдены',
+    'exit 1 when approval or DoR/DoD is not satisfied',
+  ],
+  ['--reviewers должен быть целым числом ≥ 0', '--reviewers must be an integer ≥ 0'],
+  ['Файл ревью не найден:', 'Review file not found:'],
+  ['Политика гейта не найдена:', 'Gate policy not found:'],
+  ['Ревью:', 'Review:'],
+  ['approvals:', 'approvals:'],
+  ['changes:', 'changes:'],
+  ['blocks:', 'blocks:'],
+  ['(нет)', '(none)'],
+  ['DoR: готово', 'DoR: ready'],
+  ['DoR: не готово', 'DoR: not ready'],
+  ['DoD: готово', 'DoD: ready'],
+  ['DoD: не готово', 'DoD: not ready'],
+  ['Политика гейта:', 'Gate policy:'],
+  ['пройдена', 'passed'],
+  ['нарушений', 'violations'],
 
   // F-51.1: elicitation kits.
   [
@@ -841,8 +879,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не читается ReqIF', 'Cannot read ReqIF'],
   ['import: сгенерировано документов:', 'import: documents generated:'],
   [
-    'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf',
-    'expected openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf',
+    'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html',
+    'expected openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html',
   ],
   ['ожидается reqif|jira', 'expected reqif|jira'],
   ['export: записан', 'export: written'],

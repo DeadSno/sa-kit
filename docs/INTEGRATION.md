@@ -67,6 +67,18 @@ Host/Origin-валидация транспорта защищает тольк�
 `owner`, срок/статус и ссылку на конфликтующие требования в прозе. Заголовки
 «Матрица RACI» и «Журнал конфликтов» распознаются как вид реестра.
 
+## Review workflow: approval и DoR/DoD (F-51.2)
+
+Комментарии ревьюеров в Markdown (`- [APPROVE|CHANGES|BLOCK] @reviewer: текст` или
+`<!-- review: @reviewer [approve|changes|block] -->`) разбираются `parseReviewComments`;
+`computeApprovalState` строит статус `blocked > changes-requested > approved > pending`
+(последнее решение ревьюера перекрывает предыдущее). CLI
+`sa-kit review-status <review.md> [paths...] [--reviewers N] [--policy policy.json] [--fail-on-pending]`
+показывает статус approval и гейты:
+- **DoR** — нет `error`, `completeness=100`, AC измеримы, есть бизнес-цель;
+- **DoD** — lint gate пройден и approval подтверждён нужным числом ревьюеров.
+В gate-политике доступны поля `minApprovals`, `requireReady`, `requireDone`.
+
 ## Baseline и автофиксы (CLI)
 
 ```bash
@@ -216,6 +228,13 @@ SARIF по умолчанию загружается в code scanning, нару�
 (аналогично, публикация артефактов). Оба запускают `sa-kit lint` с `SA_KIT_PRIVACY=local-only`
 (сетевые вызовы из линтера запрещены); секреты в файлы не записываются — задаются
 переменными CI/CD. SARIF-артефакт можно подать в Code Scanning/внешний анализатор.
+
+**Нативные артефакты (F-58.1):** GitLab CI/CD component
+`ci/gitlab-component/template.yml` (`spec.inputs`: paths/fail-under/privacy/image/version),
+Azure DevOps task `ci/azure-task/{task.json,index.cjs}` (генерирует `sa-kit.sarif` и
+гейтит `failUnder`; `SA_KIT_CLI` — переопределение команды для on-prem/тестов),
+а также примеры `ci/reviewdog.example.yml` (`-f=sarif`) и
+`ci/dangerfile.sa-kit.cjs` (fail по error-уровню SARIF).
 
 ## Spec Kit и OpenSpec
 

@@ -18,12 +18,29 @@ import {
   type RuleDef,
   registerRuleRegistry,
 } from './context.js';
+import moneyData from './data/money-currencies.json';
 import { ADVANCED_RULES } from './families/advanced.js';
 import { BASIC_RULES } from './families/basic.js';
 import { CLARITY_RULES } from './families/clarity.js';
 import { STRUCTURE_RULES } from './families/structure.js';
-import { hasHeading, protectEarsDots } from './helpers.js';
+import { escapeRegExp, hasHeading, protectEarsDots } from './helpers.js';
 import { convertValue, UNIT_SRC } from './units.js';
+
+// P2-117.1: валютные словари и лимитные термины — данные, не код ядра.
+const MONEY_UNIT_SRC = [
+  ...moneyData.currencySymbols.map(escapeRegExp),
+  moneyData.rubWord,
+  ...moneyData.currencyCodes,
+].join('|');
+const MONEY_RE = new RegExp(
+  `(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,](\\d+))?\\s*(${MONEY_UNIT_SRC})`,
+  'giu',
+);
+const EXCHANGE_CONTEXT_RE = new RegExp(moneyData.exchangeContext, 'iu');
+const LIMIT_RE = new RegExp(
+  `(?:${moneyData.limitNouns.join('|')})\\s+(?:${moneyData.limitPrepositions.join('|')})?([а-яёa-z_ ]{0,40}?)\\s*(?:${moneyData.limitVerbs.join('|')}|=|:)\\s*(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+(?:[.,]\\d+)?)`,
+  'giu',
+);
 
 export type { RuleContext, RuleDef } from './context.js';
 export {
@@ -31,6 +48,7 @@ export {
   dedupIndexOf,
   dedupMatchesOf,
   dedupWordsOf,
+  hasBusinessGoal,
   indexDocCount,
   isMeasurableAcItem,
   regexCacheSize,
@@ -267,26 +285,21 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
   // info-диагностика, противоречия лимитов — на severity правила.
   if (rule.kind === 'money-consistency') {
     const out: Diagnostic[] = [];
-    const moneyRe =
-      /(?<![A-Za-zА-Яа-яЁё0-9])(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+)(?:[.,](\d+))?\s*(₽|руб(?:лей|ля|ль)?|RUB|\$|USD|€|EUR|£|GBP|¥|CNY|JPY|₸|KZT|CHF)/giu;
-    const exchangeContextRe =
-      /(?:→|->|=>|⇄|обмен|конвертац|эквивалент|по курсу|курс[а-яё]*\s|exchange|convert|equivalent|at the rate)/iu;
     const seenCurrencies = new Set<string>();
     for (const segment of doc.segments) {
       const text = protectEarsDots(segment.text);
-      for (const m of text.matchAll(moneyRe)) {
+      for (const m of text.matchAll(MONEY_RE)) {
         // P2-111.2: сумма в обменном контексте (окно ±60 символов) — легитимная
         // пара конвертации, в набор валют документа не входит.
         const from = Math.max(0, (m.index ?? 0) - 60);
         const window = text.slice(from, (m.index ?? 0) + m[0].length + 60);
-        if (exchangeContextRe.test(window)) continue;
+        if (EXCHANGE_CONTEXT_RE.test(window)) continue;
         const cur = (m[3] ?? '').toLowerCase();
         // ¥ сам по себе неоднозначен (CNY/JPY) — честно помечаем обе возможности;
         // буквенные коды CNY/JPY различаются.
         const canonical = /^руб/.test(cur)
           ? 'rub'
-          : ({ '₽': 'rub', $: 'usd', '€': 'eur', '£': 'gbp', '¥': 'cny/jpy', '₸': 'kzt' }[cur] ??
-            cur);
+          : ((moneyData.canonicalBySymbol as Record<string, string>)[cur] ?? cur);
         seenCurrencies.add(canonical);
       }
     }
@@ -302,12 +315,10 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
     }
     // P2-111.1: лимиты не только RU — EN limit / FR limite / DE Limit (+ «on/of/de»),
     // соединители «is/equals/at most/no more than» рядом с русскими.
-    const limitRe =
-      /(?:лимит\w*|limits?(?![A-Za-zА-Яа-яЁё])|limites?(?![A-Za-zА-Яа-яЁё]))\s+(?:на\s+|on\s+|of\s+|de\s+|für\s+)?([а-яёa-z_ ]{0,40}?)\s*(?:составляет|равен|равно|не\s+более|не\s+превышает|no\s+more\s+than|at\s+most|up\s+to|is|equals?|=|:)\s*(\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d+(?:[.,]\d+)?)/giu;
     const byLimit = new Map<string, { value: string; line: number }>();
     for (const segment of doc.segments) {
       const text = protectEarsDots(segment.text);
-      for (const m of text.matchAll(limitRe)) {
+      for (const m of text.matchAll(LIMIT_RE)) {
         const key = (m[1] ?? '').trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ');
         const value = (m[2] ?? '').replaceAll(/[ \u00A0\u202F]/g, '');
         const prev = byLimit.get(key);
