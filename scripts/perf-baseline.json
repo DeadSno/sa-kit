@@ -6,8 +6,8 @@
   "tolerancePercent": 25,
   "env": "win32 / Node v26.4.0",
   "metrics": {
-    "fullMs": 51.2,
-    "incrementalUnchangedMs": 0.73,
-    "incrementalOneChangedMs": 3.21
+    "fullMs": 48.29,
+    "incrementalUnchangedMs": 0.69,
+    "incrementalOneChangedMs": 2.87
   }
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * P2-120.1: перформанс-гейт CI — full-lint 120 файлов и инкремент против зафиксированного
- * baseline (допуск ±25%: замедление >25% блокирует, ускорение >25% — предупреждение
+ * baseline (минимум из 7 прогонов после 2 прогревочных — устойчив к фоновым пикам;
+ * допуск ±25%: замедление >25% блокирует, ускорение >25% — предупреждение
  * с предложением обновить baseline явным коммитом; `--strict` блокирует и ускорение).
  * Использование:
  *   npm run build && node scripts/perf-gate.mjs
@@ -71,7 +72,6 @@ function sample() {
   return { fullMs, incrementalUnchangedMs, incrementalOneChangedMs };
 }
 
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const round = (x) => Number(x.toFixed(2));
 
 for (let i = 0; i < WARMUP; i++) sample();
@@ -80,7 +80,9 @@ for (let i = 0; i < RUNS; i++) {
   const s = sample();
   for (const m of METRICS) collected[m].push(s[m] * regressionFactor);
 }
-const actual = Object.fromEntries(METRICS.map((m) => [m, round(median(collected[m]))]));
+// Минимум серии устойчивее медианы к случайным фоновым пикам планировщика:
+// регрессия в коде поднимает и минимум, а разовый OS-скачок — нет.
+const actual = Object.fromEntries(METRICS.map((m) => [m, round(Math.min(...collected[m]))]));
 
 if (updateBaseline) {
   const baseline = {
@@ -108,7 +110,7 @@ try {
 const tolerance = baseline.tolerancePercent ?? 25;
 const failures = [];
 const warnings = [];
-console.log(`| Метрика (${N} файлов, медиана ${RUNS}) | Baseline | Факт | Допуск ±${tolerance}% |`);
+console.log(`| Метрика (${N} файлов, минимум ${RUNS}) | Baseline | Факт | Допуск ±${tolerance}% |`);
 console.log('|---|---:|---:|---:|');
 for (const m of METRICS) {
   const b = baseline.metrics[m];

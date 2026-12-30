@@ -309,12 +309,12 @@ CLI: фразы нормализуются по пробелам и провер
 
 ## Перформанс-гейт CI (P2-120.1, 2026-12-30)
 
-`scripts/perf-gate.mjs` измеряет на 120 детерминированных требованиях (медиана 7 прогонов после 2 прогревочных): `fullMs` (полный `runStructural`), `incrementalUnchangedMs` и `incrementalOneChangedMs` (`runIncremental`). Baseline зафиксирован в `scripts/perf-baseline.json` и обновляется только явным коммитом (`node scripts/perf-gate.mjs --update-baseline`). Замедление >25% от базы блокирует CI (`PERF GATE FAIL`), ускорение >25% даёт предупреждение об устаревшем baseline (`--strict` блокирует и его). Запуск в `.github/workflows/ci.yml` (job `perf`, ubuntu, Node 22) и физическая проверка самого гейта (`scripts/perf-gate-physical-test.mjs`: обычный прогон exit 0, `--simulate-regression 1.5` → exit 1).
+`scripts/perf-gate.mjs` измеряет на 120 детерминированных требованиях (минимум 7 прогонов после 2 прогревочных — устойчивее медианы к разовым пикам планировщика под нагрузкой): `fullMs` (полный `runStructural`), `incrementalUnchangedMs` и `incrementalOneChangedMs` (`runIncremental`). Baseline зафиксирован в `scripts/perf-baseline.json` и обновляется только явным коммитом (`node scripts/perf-gate.mjs --update-baseline`). Замедление >25% от базы блокирует CI (`PERF GATE FAIL`), ускорение >25% даёт предупреждение об устаревшем baseline (`--strict` блокирует и его). Запуск в `.github/workflows/ci.yml` (job `perf`, ubuntu, Node 22) и физическая проверка самого гейта (`scripts/perf-gate-physical-test.mjs`: обычный прогон exit 0, `--simulate-regression 1.5` → exit 1).
 
 | Метрика | Baseline (win32 / Node v26.4.0) | Допуск ±25% |
 |---|---:|---:|
-| `fullMs` | 51,2 мс | 38,4…64,0 мс |
-| `incrementalUnchangedMs` | 0,73 мс | 0,55…0,91 мс |
-| `incrementalOneChangedMs` | 3,21 мс | 2,41…4,01 мс |
+| `fullMs` | 48,29 мс | 36,22…60,36 мс |
+| `incrementalUnchangedMs` | 0,69 мс | 0,52…0,86 мс |
+| `incrementalOneChangedMs` | 2,87 мс | 2,15…3,59 мс |
 
-Холодный однократный замер того же корпуса (`scripts/benchmark-incremental.mjs`): full 170,4 мс, incremental-first 60,8 мс, unchanged 1,1 мс, one-changed 5,6 мс — прогретый гейт измеряет стабильную медиану без шума загрузки parse-кэша.
+Холодный однократный замер того же корпуса (`scripts/benchmark-incremental.mjs`): full 170,4 мс, incremental-first 60,8 мс, unchanged 1,1 мс, one-changed 5,6 мс — прогретый гейт измеряет минимум прогретой серии без шума загрузки parse-кэша.

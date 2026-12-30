@@ -972,6 +972,23 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['Неизвестное правило', 'Unknown rule'],
   ['используйте sa-kit rules', 'use sa-kit rules'],
+  // F-84.1: lint --changed
+  [
+    'проверить только изменённые относительно merge-base файлы (по умолчанию main; F-84.1)',
+    'check only files changed relative to the merge-base (default main; F-84.1)',
+  ],
+  [
+    '--changed несовместим с явными путями файлов',
+    '--changed cannot be combined with explicit file paths',
+  ],
+  ['--changed требует git-репозиторий', '--changed requires a git repository'],
+  [
+    'текущий каталог не входит в git-работшее дерево',
+    'the current directory is not inside a git working tree',
+  ],
+  ['не найден базовый ref', 'no base ref found'],
+  ['не удалось найти merge-base', 'could not find merge-base'],
+  ['изменений в файлах требований нет', 'no changes in requirement files'],
 ];
 
 function escapeRegExp(s: string): string {

@@ -1046,6 +1046,7 @@ try {
   const enOutputs = [
     await runCli(['--help'], cliEnProj),
     await runCli(['lint', '--help'], cliEnProj),
+    await runCli(['lint', '--changed', '--help'], cliEnProj),
     await runCli(['trace', '--help'], cliEnProj),
     await runCli(['trace', 'migrate', '--help'], cliEnProj),
     await runCli(['dashboard', '--help'], cliEnProj),
@@ -4368,6 +4369,60 @@ try {
     );
   } catch (err) {
     check(`P1-67: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-84.1: lint --changed от merge-base + комбинация с --incremental-state + понятная ошибка без git.
+  try {
+    const changedProj = join(tmp, 'changed-proj');
+    mkdirSync(join(changedProj, 'spec'), { recursive: true });
+    writeFileSync(join(changedProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const doc = (id, body) =>
+      `---\nid: ${id}\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const git = (args) => {
+      const r = spawnSync('git', args, { cwd: changedProj, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr || r.stdout}`);
+    };
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.name', 'test']);
+    git(['config', 'user.email', 'test@example.com']);
+    writeFileSync(join(changedProj, 'spec', 'a.md'), doc('FR-001', 'Sys shall work.'), 'utf8');
+    writeFileSync(join(changedProj, 'spec', 'b.md'), doc('FR-002', 'Sys shall store.'), 'utf8');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'base']);
+    git(['checkout', '-q', '-b', 'feature']);
+    writeFileSync(join(changedProj, 'spec', 'a.md'), doc('FR-001', 'Sys shall respond.'), 'utf8');
+    writeFileSync(join(changedProj, 'spec', 'c.md'), doc('FR-003', 'Sys shall log.'), 'utf8');
+    const chJson = await runCli(['lint', '--changed', '--format', 'json'], changedProj);
+    let chFiles = [];
+    try {
+      chFiles = (JSON.parse(chJson.stdout).files ?? []).map((f) => f.path).sort();
+    } catch {
+      chFiles = [];
+    }
+    check(
+      'F-84.1: lint --changed проверяет только изменённые/новые файлы от merge-base',
+      chJson.status === 0 && chFiles.join(',') === 'spec/a.md,spec/c.md',
+      `files=${chFiles.join(',') || 'нет'}`,
+    );
+    const chInc = await runCli(
+      ['lint', '--changed', '--incremental-state', 'inc.json', '--format', 'text'],
+      changedProj,
+    );
+    check(
+      'F-84.1: lint --changed комбинируется с --incremental-state',
+      chInc.status === 0 && chInc.stderr.includes('incremental changed=2'),
+      `status=${chInc.status}`,
+    );
+    const noGitProj = join(tmp, 'changed-nogit');
+    mkdirSync(noGitProj, { recursive: true });
+    const chErr = await runCli(['lint', '--changed', 'main'], noGitProj);
+    check(
+      'F-84.1: --changed вне git даёт exit 2 с понятным сообщением',
+      chErr.status === 2 && chErr.stderr.includes('требует git-репозиторий'),
+      `status=${chErr.status}`,
+    );
+  } catch (err) {
+    check(`F-84.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
   // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).

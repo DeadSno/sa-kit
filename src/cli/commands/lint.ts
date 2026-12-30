@@ -42,6 +42,7 @@ import {
   traceRequirements,
   workspaceFor,
 } from '../../core/index.js';
+import { changedFilesSinceMergeBase } from '../changed-files.js';
 import type { DocCollector } from '../collect.js';
 import { type CliIo, invalidArgument } from '../io.js';
 
@@ -236,6 +237,10 @@ export function registerLintCommand(
       'подавить нарушения из baseline (без пути — .sa-kit-baseline.json)',
     )
     .option('--incremental-state <path>', 'файл состояния для инкрементального прогона (F-02.2)')
+    .option(
+      '--changed [ref]',
+      'проверить только изменённые относительно merge-base файлы (по умолчанию main; F-84.1)',
+    )
     .option('--history <path>', 'JSONL-история score/metrics для тренда (F-14)')
     .option('--history-version <version>', 'метка версии для записи истории (тренды по версиям)')
     .option('--history-team <team>', 'метка команды для записи истории (тренды по командам)')
@@ -278,7 +283,34 @@ export function registerLintCommand(
         }
         if (opts.collections) config.collections.enabled = true;
         if (typeof opts.failUnder === 'number') config.thresholds.failUnder = opts.failUnder;
-        const files = collectFiles(paths, config, cwd, { warnUnmatched: true });
+        let selectedPaths = paths;
+        if (opts.changed !== undefined && opts.changed !== false) {
+          if (paths.length > 0) {
+            io.fail('--changed несовместим с явными путями файлов');
+            return;
+          }
+          let changed: ReturnType<typeof changedFilesSinceMergeBase>;
+          try {
+            changed = changedFilesSinceMergeBase(
+              cwd,
+              typeof opts.changed === 'string' ? opts.changed : undefined,
+            );
+          } catch (err) {
+            io.fail(err instanceof Error ? err.message : String(err));
+            return;
+          }
+          const allowed = new Set(collectFiles([], config, cwd));
+          const selected = changed.paths.filter((p) => allowed.has(p));
+          io.err(
+            `sa-kit: --changed (ref ${changed.ref}, base ${changed.base.slice(0, 8)}): ${selected.length}/${changed.paths.length}`,
+          );
+          if (selected.length === 0) {
+            io.log('sa-kit: изменений в файлах требований нет');
+            return;
+          }
+          selectedPaths = selected;
+        }
+        const files = collectFiles(selectedPaths, config, cwd, { warnUnmatched: true });
         if (files.length === 0) {
           io.fail(
             paths.length > 0 && paths.some((p) => p !== '')
