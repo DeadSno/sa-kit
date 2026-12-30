@@ -17,7 +17,7 @@
 
 | Область | Открытые задачи |
 |---|---|
-| CLI и отчёты | P2-127.1, F-88, F-91, F-92 |
+| CLI и отчёты | P2-127.1, F-88, F-92 |
 | Ядро: точность и формальные модели | F-63, F-66, F-67 |
 | Семантика, MCP/LSP | F-68, F-69, F-70 |
 | Паки, граф, процесс | F-73, F-74, F-75, F-76, F-79, F-80, F-81, F-93 |
@@ -52,15 +52,6 @@ HTML-репортёр уже есть.
 - **F-88.2**: физически проверить сборку портала для `spec/examples`, валидность
   всех внутренних ссылок и работу через `file://`; живое демо в `docs/site` —
   по решению мейнтейнера.
-
-### Задача F-91 (F): GitHub Checks API в GitHub Action
-`action.yml`, `scripts/pr-comment.mjs`, `scripts/action-physical-test.mjs` есть;
-`check-run` нигде не создаётся, `GITHUB_TOKEN` доступен.
-- **F-91.1**: вход `checks: true` в `action.yml`: создавать/обновлять check-run с
-  аннотациями из SARIF через штатный `GITHUB_TOKEN` (батчинг ≤50 аннотаций),
-  fallback на pr-comment; секреты только из env.
-- **F-91.2**: расширить `action-physical-test.mjs` API-стабом (create/update
-  check-run, батчинг, markdown-экранирование) до PASS.
 
 ### Задача F-92 (F): DOCX export round-trip
 Импорт DOCX есть (`src/core/importer/office.ts`, `import --format docx`),

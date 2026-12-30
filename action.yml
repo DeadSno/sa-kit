@@ -46,6 +46,10 @@ inputs:
     description: Публиковать/обновлять комментарий с итогом lint в PR (нужен format sarif)
     required: false
     default: 'false'
+  checks:
+    description: Создавать/обновлять GitHub Check Run с аннотациями из SARIF (батчи ≤50; нужен format sarif)
+    required: false
+    default: 'false'
   post-to-slack:
     description: Отправить итог lint в Slack (нужен вход slack-webhook-url)
     required: false
@@ -136,6 +140,21 @@ runs:
         ROOT="$GITHUB_ACTION_PATH"
         [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
         node "$ROOT/scripts/pr-comment.mjs"
+
+    # F-91: Check Run с аннотациями (continue-on-error: сбой Checks API не валит lint-гейт;
+    # PR-комментарий остаётся независимым fallback-каналом).
+    - if: inputs.checks == 'true' && inputs.format == 'sarif' && steps.lint.outputs.sarif_valid == 'true'
+      shell: bash
+      continue-on-error: true
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        SARIF_FILE: sa-kit.sarif
+      run: |
+        ROOT="$GITHUB_ACTION_PATH"
+        [ "$(basename "$ROOT")" = "action" ] && ROOT="$(dirname "$ROOT")"
+        node "$ROOT/scripts/checks.mjs"
 
     - if: inputs.post-to-slack == 'true' && inputs.format == 'sarif' && steps.lint.outputs.sarif_valid == 'true'
       shell: bash

@@ -342,6 +342,138 @@ try {
     apiServer.close();
   }
 
+  // F-91: checks.mjs создаёт/обновляет Check Run с батчами аннотаций ≤50.
+  const runChecks = (sarifPath, apiPort, extraEnv = {}) =>
+    new Promise((resolvePromise) => {
+      const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'checks.mjs')], {
+        env: {
+          ...process.env,
+          GITHUB_TOKEN: 'test-token',
+          GITHUB_REPOSITORY: 'owner/repo',
+          GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567',
+          SARIF_FILE: sarifPath,
+          SA_KIT_GITHUB_API: `http://127.0.0.1:${apiPort}`,
+          ...extraEnv,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (c) => (out += c.toString('utf8')));
+      child.stderr.on('data', (c) => (out += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ code, out }));
+    });
+
+  const buildChecksSarif = (n) => ({
+    runs: [
+      {
+        results: Array.from({ length: n }, (_, i) => ({
+          ruleId: i === 0 ? 'SA-STR-001' : 'SA-STR-006',
+          level: i % 7 === 0 ? 'error' : 'warning',
+          message: {
+            text:
+              i === 0
+                ? 'Ошибка `код` [x](https://e.example)\n# Заголовок'
+                : `Нарушение номер ${i}`,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: `spec/f${i % 5}.md` },
+                region: { startLine: (i % 40) + 1, endLine: (i % 40) + 1 },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  });
+
+  const checksSarif = join(tmp, 'checks-test.sarif');
+  writeFileSync(checksSarif, JSON.stringify(buildChecksSarif(120)), 'utf8');
+
+  // Сценарий 1: check-run отсутствует → POST (батч 50), затем два PATCH (50, 20).
+  const createRequests = [];
+  const createServer = createHttpServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c.toString('utf8')));
+    req.on('end', () => {
+      createRequests.push({ method: req.method, url: req.url, body });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.method === 'GET') res.end(JSON.stringify({ check_runs: [] }));
+      else if (req.method === 'POST') res.end(JSON.stringify({ id: 77 }));
+      else res.end(JSON.stringify({}));
+    });
+  });
+  await new Promise((r) => createServer.listen(0, '127.0.0.1', r));
+  try {
+    const port = createServer.address().port;
+    const run = await runChecks(checksSarif, port);
+    const parsed = createRequests.map((r) => ({
+      method: r.method,
+      url: r.url,
+      json: r.body ? JSON.parse(r.body) : {},
+    }));
+    const writes = parsed.filter((r) => r.method === 'POST' || r.method === 'PATCH');
+    const batchSizes = writes.map((r) => r.json.output?.annotations?.length ?? -1);
+    const totalAnnotations = batchSizes.reduce((s, n) => s + Math.max(0, n), 0);
+    const first = writes[0]?.json;
+    check(
+      'F-91.1: checks создаёт check-run (POST) и дозаписывает батчи ≤50 через PATCH',
+      run.code === 0 &&
+        writes[0]?.method === 'POST' &&
+        writes.filter((w) => w.method === 'PATCH').length === 2 &&
+        batchSizes.every((n) => n >= 0 && n <= 50) &&
+        totalAnnotations === 120 &&
+        first?.conclusion === 'failure' &&
+        first?.head_sha?.length === 40,
+      `code=${run.code} batches=${batchSizes.join(',')}`,
+    );
+    const firstAnno = first?.output?.annotations?.[0];
+    check(
+      'F-91.2: аннотации не содержат markdown-инъекций (переносы/бэктики/скобки экранированы)',
+      typeof firstAnno?.message === 'string' &&
+        !firstAnno.message.includes('\n') &&
+        !firstAnno.message.includes('`') &&
+        firstAnno.message.includes('\\[') &&
+        firstAnno.path === 'spec/f0.md' &&
+        firstAnno.annotation_level === 'failure',
+      `msg=${String(firstAnno?.message).slice(0, 80)}`,
+    );
+  } finally {
+    createServer.close();
+  }
+
+  // Сценарий 2: check-run уже существует → первый запрос на запись — PATCH, без POST.
+  const updateRequests = [];
+  const updateServer = createHttpServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c.toString('utf8')));
+    req.on('end', () => {
+      updateRequests.push({ method: req.method, url: req.url, body });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.method === 'GET') res.end(JSON.stringify({ check_runs: [{ id: 88 }] }));
+      else res.end(JSON.stringify({}));
+    });
+  });
+  await new Promise((r) => updateServer.listen(0, '127.0.0.1', r));
+  try {
+    const port = updateServer.address().port;
+    const smallSarif = join(tmp, 'checks-update.sarif');
+    writeFileSync(smallSarif, JSON.stringify(buildChecksSarif(3)), 'utf8');
+    const run = await runChecks(smallSarif, port);
+    const writes = updateRequests.filter((r) => r.method === 'POST' || r.method === 'PATCH');
+    check(
+      'F-91.1: существующий check-run обновляется (PATCH /check-runs/88), без POST',
+      run.code === 0 &&
+        writes.length === 1 &&
+        writes[0]?.method === 'PATCH' &&
+        writes[0]?.url.includes('/check-runs/88'),
+      `writes=${writes.map((w) => `${w.method} ${w.url}`).join(' | ')}`,
+    );
+  } finally {
+    updateServer.close();
+  }
+
   // F-14: slack-notify отправляет итог в webhook локального стаба
   let slackBody = '';
   const slackServer = createHttpServer((req, res) => {

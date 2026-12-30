@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (186): закрытие F-91 (GitHub Checks API в Action)
+
+- **F-91.1**: добавлен `scripts/checks.mjs` — создаёт/обновляет GitHub Check Run `sa-kit` на `GITHUB_SHA` с аннотациями из SARIF: GET существующего check-run по имени на SHA → PATCH или POST; аннотации батчатся по 50 (лимит API), общий кап 250 с пометкой об усечении в summary; severity SARIF → `failure/warning/notice`, conclusion `failure` при error-диагностиках иначе `success`; сообщения очищаются от markdown-инъекций (переносы→пробел, бэктики, экранирование скобок). В `action.yml` (и идентичном `action/action.yml`) — вход `checks` (по умолчанию `false`) и шаг с `continue-on-error: true`, `GITHUB_SHA` из `pull_request.head.sha || github.sha`; PR-комментарий остаётся независимым fallback-каналом.
+- **F-91.2**: `scripts/action-physical-test.mjs` расширен двумя сценариями с HTTP-стабом GitHub API: 120 результатов → POST + 2 PATCH с батчами 50/50/20 (все запросы ≤50, всего 120 аннотаций, conclusion failure, экранирование враждебного сообщения); существующий check-run → единственный PATCH `/check-runs/88` без POST.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (636/636), все 11 `scripts/*-physical-test.mjs` PASS (включая action-physical с F-91), `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (185): закрытие F-85.1 (scoring.mode per-requirement)
 
 - **F-85.1**: добавлен `scoring.mode: "file" | "per-requirement"` (дефолт `file`, Zod-схема + перегенерированная `schemas/sa-kit.schema.json`). `FileReport.requirementCount` вычисляется в `runStructural` через `collectDeclaredIds` (для неразвёрнутой коллекции из 30 ID-секций = 30, для обычного документа = 1); в `summarize` штраф файла-коллекции в режиме `per-requirement` нормируется: `score = max(0, round(100 − penalty / requirementCount))`, средний score и `minScore` считаются по эффективным значениям; `summary.scoringMode` помечает режим в JSON, text-вывод получает суффикс `scoring=per-requirement`. Для `requirementCount=1` оба режима идентичны.
