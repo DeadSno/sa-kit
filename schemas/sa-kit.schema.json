@@ -512,6 +512,27 @@
       ],
       "additionalProperties": false
     },
+    "diagrams": {
+      "default": {
+        "requireErrorExit": false
+      },
+      "type": "object",
+      "properties": {
+        "requireErrorExit": {
+          "default": false,
+          "type": "boolean"
+        },
+        "maxReachabilitySteps": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "requireErrorExit"
+      ],
+      "additionalProperties": false
+    },
     "presets": {
       "default": [],
       "type": "array",
@@ -714,6 +735,7 @@
     "privacy",
     "cache",
     "collections",
+    "diagrams",
     "presets",
     "domainProfiles",
     "customRules",

@@ -1947,6 +1947,61 @@ ${block}
     expect(run045('```mermaid\nflowchart LR\n  A --> B\n```')).toHaveLength(0);
     expect(run045('Обычный текст.')).toHaveLength(0);
   });
+
+  // F-67.1: livelock (SCC без выхода), error-exit и bounded-достижимость.
+  const run045Cfg = (block: string, mutate: (c: typeof DEFAULT_CONFIG) => void) => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    mutate(cfg);
+    return (
+      runStructural([{ path: 'a.md', source: doc045(block) }], cfg).files[0]?.diagnostics ?? []
+    ).filter((d) => d.ruleId === 'SA-STR-045');
+  };
+
+  it('F-67.1: livelock-цикл без выхода в terminal детектируется, цикл с выходом — нет', () => {
+    const closed = run045('```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> A\n```');
+    const live = closed.find((d) => d.message.includes('livelock-цикл'));
+    expect(live).toBeDefined();
+    expect(live?.message).toContain('A');
+    expect(live?.message).toContain('B');
+
+    const withExit = run045(
+      '```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> A\n  B --> [*]\n```',
+    );
+    expect(withExit.some((d) => d.message.includes('livelock'))).toBe(false);
+  });
+
+  it('F-67.1: requireErrorExit требует error-лейбл на переходе в [*]', () => {
+    const noError = run045Cfg('```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> [*]\n```', (c) => {
+      c.diagrams.requireErrorExit = true;
+    });
+    expect(noError.some((d) => d.message.includes('terminal-состояние A без error-перехода'))).toBe(
+      true,
+    );
+
+    const withLabel = run045Cfg(
+      '```mermaid\nstateDiagram-v2\n  [*] --> A\n  A -->|on error| [*]\n```',
+      (c) => {
+        c.diagrams.requireErrorExit = true;
+      },
+    );
+    expect(withLabel.some((d) => d.message.includes('error-перехода'))).toBe(false);
+  });
+
+  it('F-67.1: maxReachabilitySteps детектирует слишком дальние состояния', () => {
+    const far = run045Cfg(
+      '```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> C\n  C --> [*]\n```',
+      (c) => {
+        c.diagrams.maxReachabilitySteps = 1;
+      },
+    );
+    const bounded = far.find((d) => d.message.includes('достигается за 2 переходов (>1)'));
+    expect(bounded).toBeDefined();
+
+    const near = run045Cfg('```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> [*]\n```', (c) => {
+      c.diagrams.maxReachabilitySteps = 3;
+    });
+    expect(near.some((d) => d.message.includes('переходов (>'))).toBe(false);
+  });
 });
 
 describe('F-34.2: SA-STR-046 BPMN-блоки', () => {

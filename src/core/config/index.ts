@@ -357,6 +357,15 @@ export const SaKitConfigSchema = z.strictObject({
   collections: z
     .strictObject({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
+  // F-67.1: опции глубокого анализа диаграмм состояний (SA-STR-045).
+  diagrams: z
+    .strictObject({
+      // Каждое terminal-состояние (переход в [*]) должно иметь error-переход (ошибка/exception/…).
+      requireErrorExit: z.boolean().default(false),
+      // Bounded-достижимость: состояние дальше N переходов от [*] — диагностика; не задано — выключено.
+      maxReachabilitySteps: z.number().int().positive().optional(),
+    })
+    .default(() => ({ requireErrorExit: false })),
   presets: z.array(z.enum(['zooticket', 'speckit', 'openspec', 'gost'])).default([]),
   /** F-31.1: доменный профиль (встроенный DOMAIN_PROFILES или внешний манифест), применяется при загрузке конфига. */
   domain: z.string().min(1).optional(),

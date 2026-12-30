@@ -1411,6 +1411,26 @@ export const STRUCTURE_RULES: RuleDef[] = [
           }),
         );
       };
+      // F-67.1: парсер переходов с лейблами: `A --> B`, `A -->|err| B`, `A --> B : err`,
+      // `A -- err --> B`. Прежний regex не понимал `|label|` и терял такие рёбра.
+      const stateId = '(?:\\[\\*\\]|[A-Za-zА-Яа-яЁё0-9_]+)';
+      const parseTransition = (t: string): { from: string; to: string; label: string } | null => {
+        const arrow = new RegExp(
+          `^(${stateId})\\s*-->\\s*(?:\\|([^|]*)\\|\\s*)?(${stateId})(?:\\s*:\\s*(.+))?$`,
+        ).exec(t);
+        if (arrow?.[1] && arrow[3]) {
+          return {
+            from: arrow[1],
+            to: arrow[3],
+            label: (arrow[2] ?? arrow[4] ?? '').trim(),
+          };
+        }
+        const middle = new RegExp(`^(${stateId})\\s*--\\s*(.+?)\\s*-->\\s*(${stateId})$`).exec(t);
+        if (middle?.[1] && middle[3]) {
+          return { from: middle[1], to: middle[3], label: (middle[2] ?? '').trim() };
+        }
+        return null;
+      };
       let i = 0;
       while (i < lines.length) {
         if (!/^```mermaid\s*$/.test((lines[i] ?? '').trim())) {
@@ -1429,7 +1449,7 @@ export const STRUCTURE_RULES: RuleDef[] = [
         if (!/^stateDiagram(?:-v2)?\b/.test(first)) continue;
         const states = new Set<string>();
         const stateLine = new Map<string, number>();
-        const transitions: { from: string; to: string }[] = [];
+        const transitions: { from: string; to: string; label: string }[] = [];
         const addState = (name: string, line: number): void => {
           states.add(name);
           if (!stateLine.has(name)) stateLine.set(name, line);
@@ -1437,31 +1457,31 @@ export const STRUCTURE_RULES: RuleDef[] = [
         for (const l of blockLines.slice(1)) {
           const t = l.text.trim();
           if (!t || t.startsWith('%%') || t.startsWith('note ')) continue;
-          const tr = /^(\[\*\]|[A-Za-zА-Яа-яЁё0-9_]+)\s*-->\s*(\[\*\]|[A-Za-zА-Яа-яЁё0-9_]+)/.exec(
-            t,
-          );
-          if (tr?.[1] && tr[2]) {
-            transitions.push({ from: tr[1], to: tr[2] });
-            if (tr[1] !== '[*]') addState(tr[1], l.line);
-            if (tr[2] !== '[*]') addState(tr[2], l.line);
+          const tr = parseTransition(t);
+          if (tr) {
+            transitions.push(tr);
+            if (tr.from !== '[*]') addState(tr.from, l.line);
+            if (tr.to !== '[*]') addState(tr.to, l.line);
             continue;
           }
           const decl = /^state\s+(?:"[^"]*"\s+as\s+)?([A-Za-zА-Яа-яЁё0-9_]+)/.exec(t);
           if (decl?.[1]) addState(decl[1], l.line);
         }
         if (transitions.length === 0) continue;
-        const outgoing = new Map<string, string[]>();
-        const reachesEnd = new Set<string>();
+        // F-67.1: рёбра храним с лейблами (включая переходы в [*]) — они нужны
+        // для error-exit; переходы в [*] считаются выходом из SCC.
+        const outgoing = new Map<string, { to: string; label: string }[]>();
         for (const tr of transitions) {
           if (tr.from === '[*]') continue;
-          if (tr.to === '[*]') {
-            reachesEnd.add(tr.from);
-            continue;
-          }
           const next = outgoing.get(tr.from) ?? [];
-          next.push(tr.to);
+          next.push({ to: tr.to, label: tr.label });
           outgoing.set(tr.from, next);
         }
+        const reachesEnd = new Set(
+          [...outgoing.entries()]
+            .filter(([, edges]) => edges.some((e) => e.to === '[*]'))
+            .map(([s]) => s),
+        );
         for (const s of states) {
           const outs = outgoing.get(s) ?? [];
           if (outs.length === 0 && !reachesEnd.has(s)) {
@@ -1472,19 +1492,54 @@ export const STRUCTURE_RULES: RuleDef[] = [
           }
         }
         const starts = transitions.filter((tr) => tr.from === '[*]');
+        // F-67.1: SCC (Тарьян) для livelock-циклов — замкнутая компонента с циклом
+        // и без единого ребра наружу (включая переход в [*]).
+        const adjacency = (s: string): string[] =>
+          (outgoing.get(s) ?? []).map((e) => e.to).filter((to) => to !== '[*]' && states.has(to));
+        for (const scc of tarjanScc([...states], adjacency)) {
+          const set = new Set(scc);
+          const first = scc[0] ?? '';
+          const hasCycle = scc.length > 1 || (scc.length === 1 && adjacency(first).includes(first));
+          if (!hasCycle) continue;
+          const hasExit = scc.some(
+            (s) => reachesEnd.has(s) || (outgoing.get(s) ?? []).some((e) => !set.has(e.to)),
+          );
+          if (!hasExit) {
+            push(
+              `Диаграмма состояний: livelock-цикл ${scc.join(' ↔ ')} без выхода в terminal`,
+              stateLine.get(first) ?? startLine,
+            );
+          }
+        }
+        // F-67.1: каждое terminal-состояние (→ [*]) имеет error-переход при opt-in.
+        if (config.diagrams?.requireErrorExit === true) {
+          const errorLabelRe =
+            /ошиб|error|exception|исключ|отказ|invalid|reject|fail|timeout|таймаут/i;
+          for (const s of reachesEnd) {
+            const edges = outgoing.get(s) ?? [];
+            if (!edges.some((e) => errorLabelRe.test(e.label))) {
+              push(
+                `Диаграмма состояний: terminal-состояние ${s} без error-перехода (diagrams.requireErrorExit)`,
+                stateLine.get(s) ?? startLine,
+              );
+            }
+          }
+        }
         if (starts.length > 0) {
           const reachable = new Set<string>();
-          const queue: string[] = [];
+          const distance = new Map<string, number>();
+          const queue: { s: string; d: number }[] = [];
           for (const tr of starts) {
-            if (tr.to !== '[*]' && !reachable.has(tr.to)) queue.push(tr.to);
+            if (tr.to !== '[*]' && !reachable.has(tr.to)) queue.push({ s: tr.to, d: 0 });
           }
           while (queue.length > 0) {
             const cur = queue.shift();
-            if (cur === undefined) break;
-            if (reachable.has(cur)) continue;
-            reachable.add(cur);
-            for (const next of outgoing.get(cur) ?? []) {
-              if (!reachable.has(next)) queue.push(next);
+            if (!cur || reachable.has(cur.s)) continue;
+            reachable.add(cur.s);
+            distance.set(cur.s, cur.d);
+            for (const edge of outgoing.get(cur.s) ?? []) {
+              if (edge.to === '[*]' || reachable.has(edge.to)) continue;
+              queue.push({ s: edge.to, d: cur.d + 1 });
             }
           }
           for (const s of states) {
@@ -1493,6 +1548,18 @@ export const STRUCTURE_RULES: RuleDef[] = [
                 `Диаграмма состояний: состояние ${s} недостижимо (нет пути от [*])`,
                 stateLine.get(s) ?? startLine,
               );
+            }
+          }
+          // F-67.1: bounded-достижимость — состояние дальше N переходов от старта.
+          const maxSteps = config.diagrams?.maxReachabilitySteps;
+          if (typeof maxSteps === 'number') {
+            for (const [s, d] of distance) {
+              if (d > maxSteps) {
+                push(
+                  `Диаграмма состояний: состояние ${s} достигается за ${d} переходов (>${maxSteps})`,
+                  stateLine.get(s) ?? startLine,
+                );
+              }
             }
           }
         }
@@ -1669,3 +1736,40 @@ export const STRUCTURE_RULES: RuleDef[] = [
     },
   },
 ];
+
+/** F-67.1: алгоритм Тарьяна — компоненты сильной связности графа состояний. */
+function tarjanScc<T extends string>(nodes: T[], adjacency: (node: T) => T[]): T[][] {
+  let index = 0;
+  const indices = new Map<T, number>();
+  const low = new Map<T, number>();
+  const stack: T[] = [];
+  const onStack = new Set<T>();
+  const result: T[][] = [];
+  const strongConnect = (v: T): void => {
+    indices.set(v, index);
+    low.set(v, index);
+    index++;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of adjacency(v)) {
+      if (!indices.has(w)) {
+        strongConnect(w);
+        low.set(v, Math.min(low.get(v) ?? 0, low.get(w) ?? 0));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v) ?? 0, indices.get(w) ?? 0));
+      }
+    }
+    if ((low.get(v) ?? -1) === (indices.get(v) ?? -2)) {
+      const component: T[] = [];
+      let w: T;
+      do {
+        w = stack.pop() as T;
+        onStack.delete(w);
+        component.push(w);
+      } while (w !== v);
+      result.push(component);
+    }
+  };
+  for (const n of nodes) if (!indices.has(n)) strongConnect(n);
+  return result;
+}

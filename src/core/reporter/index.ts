@@ -249,6 +249,18 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Диаграмма состояний: тупиковое состояние (.+) \(нет исходящих переходов\)$/,
     'State diagram: dead-end state $1 (no outgoing transitions)',
   ],
+  [
+    /^Диаграмма состояний: livelock-цикл (.+?) без выхода в terminal$/,
+    'State diagram: livelock cycle $1 has no exit to a terminal state',
+  ],
+  [
+    /^Диаграмма состояний: terminal-состояние (.+?) без error-перехода \(diagrams\.requireErrorExit\)$/,
+    'State diagram: terminal state $1 has no error transition (diagrams.requireErrorExit)',
+  ],
+  [
+    /^Диаграмма состояний: состояние (.+?) достигается за (\d+) переходов \(>(\d+)\)$/,
+    'State diagram: state $1 is reached in $2 transitions (>$3)',
+  ],
   [/^BPMN: не найден элемент process$/, 'BPMN: process element is missing'],
   [/^BPMN: дублирующийся id «(.+?)»$/, 'BPMN: duplicate id "$1"'],
   [/^BPMN: (.+) без sourceRef$/, 'BPMN: $1 without sourceRef'],

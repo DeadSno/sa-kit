@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (187): закрытие F-67 (глубокий анализ диаграмм состояний)
+
+- **F-67.1**: SA-STR-045 (`src/core/rules/families/structure.ts`) расширен тремя проверками поверх того же графа Mermaid `stateDiagram(-v2)`: (1) **livelock** — SCC (Тарьян, новый модульный хелпер `tarjanScc`) с циклом и без единого ребра наружу/в `[*]`; (2) opt-in `diagrams.requireErrorExit` — каждое terminal-состояние (переход в `[*]`) должно иметь переход с error-лейблом (`ошиб|error|exception|отказ|invalid|reject|fail|timeout`); (3) opt-in `diagrams.maxReachabilitySteps` — bounded-достижимость: состояние дальше N переходов BFS от `[*]` — диагностика с фактической дистанцией. Парсер переходов теперь понимает лейблы `A -->|err| B`, `A --> B : err` и `A -- err --> B` (раньше такие рёбра молча терялись); рёбра в `[*]` сохраняются для анализа выходов. Новый блок `diagrams` в Zod-конфиге (по умолчанию `requireErrorExit: false`, `maxReachabilitySteps` не задан), JSON-схема перегенерирована; 3 новых EN-шаблона сообщений в `EN_PATTERNS`.
+- **F-67.2**: +3 unit-кейса в `tests/unit/rules.test.ts` (замкнутый цикл vs цикл с выходом, error-exit с лейблом и без, bounded-дистанция); физический сценарий в `scripts/cli-physical-test.mjs` — файл с тремя дефектными диаграммами даёт livelock/error-exit/bounded (4 сообщения SA-STR-045, включая error-exit для terminal длинной цепи), а файл с тремя золотыми диаграммами (цикл с error-выходом, error-terminal, короткая цепь) — 0 SA-STR-045.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (639/639), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (186): закрытие F-91 (GitHub Checks API в Action)
 
 - **F-91.1**: добавлен `scripts/checks.mjs` — создаёт/обновляет GitHub Check Run `sa-kit` на `GITHUB_SHA` с аннотациями из SARIF: GET существующего check-run по имени на SHA → PATCH или POST; аннотации батчатся по 50 (лимит API), общий кап 250 с пометкой об усечении в summary; severity SARIF → `failure/warning/notice`, conclusion `failure` при error-диагностиках иначе `success`; сообщения очищаются от markdown-инъекций (переносы→пробел, бэктики, экранирование скобок). В `action.yml` (и идентичном `action/action.yml`) — вход `checks` (по умолчанию `false`) и шаг с `continue-on-error: true`, `GITHUB_SHA` из `pull_request.head.sha || github.sha`; PR-комментарий остаётся независимым fallback-каналом.

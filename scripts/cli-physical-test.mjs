@@ -4571,6 +4571,52 @@ try {
     check(`F-85.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-67.2: физический прогон глубокого анализа состояний (livelock/error-exit/bounded)
+  // и золотых диаграмм без ложных срабатываний.
+  try {
+    const stateProj = join(tmp, 'state-proj');
+    mkdirSync(join(stateProj, 'spec'), { recursive: true });
+    const stateDoc = (diagrams) =>
+      `---\nid: FR-067\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${diagrams.join('\n\n')}\n`;
+    const badDiagrams = [
+      '```mermaid\nstateDiagram-v2\n  [*] --> L1\n  L1 --> L2\n  L2 --> L1\n```',
+      '```mermaid\nstateDiagram-v2\n  [*] --> E1\n  E1 --> [*]\n```',
+      '```mermaid\nstateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> C\n  C --> D\n  D --> [*]\n```',
+    ];
+    const goodDiagrams = [
+      '```mermaid\nstateDiagram-v2\n  [*] --> G1\n  G1 --> G2\n  G2 --> G1\n  G2 -->|on error| [*]\n```',
+      '```mermaid\nstateDiagram-v2\n  [*] --> H1\n  H1 -->|error| [*]\n```',
+      '```mermaid\nstateDiagram-v2\n  [*] --> I1\n  I1 --> I2\n  I2 -->|error| [*]\n```',
+    ];
+    writeFileSync(join(stateProj, 'spec', 'bad.md'), stateDoc(badDiagrams), 'utf8');
+    writeFileSync(join(stateProj, 'spec', 'good.md'), stateDoc(goodDiagrams), 'utf8');
+    writeFileSync(
+      join(stateProj, 'sa-kit.config.json'),
+      JSON.stringify({
+        include: ['spec/**/*.md'],
+        diagrams: { requireErrorExit: true, maxReachabilitySteps: 2 },
+      }),
+      'utf8',
+    );
+    const stateRun = await runCli(['lint', '--format', 'json'], stateProj);
+    const stateReport = JSON.parse(stateRun.stdout);
+    const byFile = Object.fromEntries(
+      stateReport.files.map((f) => [f.path, f.diagnostics.filter((d) => d.ruleId === 'SA-STR-045').map((d) => d.message)]),
+    );
+    const badMsgs = byFile['spec/bad.md'] ?? [];
+    const goodMsgs = byFile['spec/good.md'] ?? [];
+    check(
+      'F-67.2: bad-диаграммы дают livelock/error-exit/bounded, золотые — без SA-STR-045',
+      badMsgs.some((m) => m.includes('livelock-цикл')) &&
+        badMsgs.some((m) => m.includes('terminal-состояние E1 без error-перехода')) &&
+        badMsgs.some((m) => m.includes('достигается за 3 переходов (>2)')) &&
+        goodMsgs.length === 0,
+      `bad=${badMsgs.length} good=${goodMsgs.length}`,
+    );
+  } catch (err) {
+    check(`F-67.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).
   try {
     const bad = [];
