@@ -1,0 +1,21 @@
+# F-90.1: пример описателя кастомного линтера sa-kit для trunk.io (trunk check).
+# Скопируйте блок `lint.definitions` в `.trunk/trunk.yaml` вашего репозитория.
+# Формат SARIF sa-kit совместим с trunk (output: sarif); exit 1 при находках —
+# это не ошибка запуска, поэтому success_codes включает 1.
+#
+# Проверено на sa-kit 0.0.5: `sa-kit lint --format sarif` и `--format gitlab-codequality`.
+version: 0.1
+lint:
+  definitions:
+    - name: sa-kit
+      description: System Analysis as Code — линтер требований (RU/EN)
+      files: [markdown]
+      commands:
+        - name: lint
+          output: sarif
+          # ${target} — файлы, переданные trunk; для проектного прогона можно заменить на `.`
+          run: npx -y sa-kit@0.0.5 lint ${target} --format sarif
+          success_codes: [0, 1]
+      # trunk читает SARIF results; правила и их описания — в docs/RULES.md.
+      issue:
+        parser: sarif

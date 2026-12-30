@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (184): закрытие F-90.1 (CI-форматы GitLab/CodeClimate/Sonar)
+
+- **F-90.1**: добавлены три формата `sa-kit lint --format …` — `gitlab-codequality` (GitLab Code Quality: `description/check_name/fingerprint/severity/location.lines`), `codeclimate` (CodeClimate Issues с `type: "issue"` и `categories`), `sonar` (SonarQube Generic Issue Import: `issues[]` с `engineId: "sa-kit"`, `severity`, `primaryLocation.textRange`). Новый чистый конвертер `src/core/reporter/ci-formats.ts` (fingerprint SHA-256 по path/rule/line/message, нормализация виртуальных путей коллекций `file.md#FR-01`, severity-маппинг error→major/critical, warn→minor/MAJOR, info→info/INFO); локализация сообщений — через `translateMessage` как в остальных форматах. `ReportFormat`, `formatReport`, `parseFormat` и справка `--format` расширены; EN-фраза списка форматов обновлена.
+- Описатели кастомных линтеров: `ci/trunk-sa-kit.example.yaml` (trunk.io, SARIF output, `success_codes [0,1]`) и `ci/megalinter-sa-kit.example.yml` (MegaLinter descriptor); раздел «Форматы issue-отчётов для CI» в `docs/INTEGRATION.md`.
+- Тесты: `tests/unit/ci-formats.test.ts` (4 кейса — схемы всех трёх форматов, маппинг severity, fingerprint, перевод, интеграция с `formatReport`); физический прогон в `scripts/cli-physical-test.mjs` — все три формата на одном корпусе дают число issue, совпадающее с SARIF (6/6/6), неизвестный формат → exit 2.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (633/633), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (183): закрытие F-84.2 (`lint --watch`)
 
 - **F-84.2**: добавлен `lint --watch [ms]` (дебаунс по умолчанию 300 мс): новый `src/cli/watch.ts` — кроссплатформенный не-рекурсивный `fs.watch` по каталогам входных файлов (работает на Linux, где `recursive` не поддержан), реакция только на `.md/.markdown/.adoc` (записи state/history/baseline `.json/.jsonl` не вызывают цикл), дебаунс и защита от наложения повторных прогонов; SIGINT/SIGTERM закрывают watcher'ы и завершают процесс с exit 0. В watch-режиме без явного `--incremental-state` автоматически используется временный state-файл в `os.tmpdir()` (общий для watch-сессий каталога), поэтому повторные прогоны идут через `runIncremental` (`incremental changed=N`). Команда `lint` вынесена в именованный action для рекурсивного перезапуска; флаг рерана передаётся через `opts.__watchRerun` (третий аргумент action занимает Commander-экземпляр Command).

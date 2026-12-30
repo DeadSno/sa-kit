@@ -4,8 +4,18 @@ import { csvCell } from '../csv/index.js';
 import { listRuleDefinitions } from '../rules/index.js';
 import { SEMANTIC_RULES } from '../semantic/index.js';
 import { CORE_VERSION, type Report, RULES_DOC_BASE, type Severity } from '../types/index.js';
+import { formatCiReport } from './ci-formats.js';
 
-export type ReportFormat = 'text' | 'json' | 'sarif' | 'html' | 'badge' | 'csv';
+export type ReportFormat =
+  | 'text'
+  | 'json'
+  | 'sarif'
+  | 'html'
+  | 'badge'
+  | 'csv'
+  | 'gitlab-codequality'
+  | 'codeclimate'
+  | 'sonar';
 
 /** Фразовые замены RU→EN для локализованного вывода (F-19.2); при locale=en переводятся все форматы (text/json/sarif/html/csv). */
 const EN_PHRASES: [string, string][] = [
@@ -1004,6 +1014,12 @@ export function formatReport(report: Report, format: ReportFormat, config?: SaKi
       return formatBadge(report);
     case 'csv':
       return formatCsv(report, config?.locale ?? 'ru');
+    case 'gitlab-codequality':
+    case 'codeclimate':
+    case 'sonar': {
+      const locale = config?.locale ?? 'ru';
+      return formatCiReport(report, format, (m) => translateMessage(m, locale));
+    }
     default:
       return formatText(report, config?.locale ?? 'ru');
   }

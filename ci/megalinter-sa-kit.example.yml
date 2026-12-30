@@ -1,0 +1,36 @@
+# F-90.1: пример дескриптора кастомного линтера sa-kit для MegaLinter.
+# Это descriptor-файл в формате MegaLinter (см. docs MegaLinter «Custom linters» /
+# plugins): положите его в каталог дескрипторов плагина или используйте как шаблон
+# для собственного плагина. sa-kit отдаёт SARIF (--format sarif) и нативные
+# GitLab Code Quality / CodeClimate / Sonar Generic Issue форматы (F-90.1).
+descriptor_id: SA_KIT
+descriptor_type: tooling_format
+descriptor_flavors:
+  - documentation
+file_extensions:
+  - ".md"
+  - ".markdown"
+  - ".adoc"
+linters:
+  - linter_name: sa-kit
+    linter_url: https://github.com/DeadSno/sa-kit
+    linter_repo: https://github.com/DeadSno/sa-kit
+    linter_rules_url: https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md
+    linter_banner_image_url: https://raw.githubusercontent.com/DeadSno/sa-kit/main/assets/demo.svg
+    linter_megalinter_ref_url: https://github.com/DeadSno/sa-kit
+    cli_executable: npx
+    cli_executable_args:
+      - -y
+      - sa-kit@0.0.5
+    cli_lint_mode: project
+    cli_lint_extra_args:
+      - lint
+      - .
+      - --format
+      - sarif
+    # exit 1 при диагностиках — штатный гейт sa-kit, не сбой линтера.
+    cli_lint_errors_count: sarif
+    examples:
+      - "npx -y sa-kit@0.0.5 lint ."
+      - "npx -y sa-kit@0.0.5 lint spec --format gitlab-codequality > gl-code-quality-report.json"
+      - "npx -y sa-kit@0.0.5 lint spec --format sonar > sonar-issues.json"

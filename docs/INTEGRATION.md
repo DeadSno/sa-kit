@@ -256,6 +256,22 @@ Azure DevOps task `ci/azure-task/{task.json,index.cjs}` (генерирует `s
 а также примеры `ci/reviewdog.example.yml` (`-f=sarif`) и
 `ci/dangerfile.sa-kit.cjs` (fail по error-уровню SARIF).
 
+### Форматы issue-отчётов для CI (F-90.1)
+
+Помимо SARIF, `sa-kit lint` отдаёт форматы, которые CI-платформы читают напрямую:
+
+```bash
+sa-kit lint spec --format gitlab-codequality > gl-code-quality-report.json
+sa-kit lint spec --format codeclimate       > codeclimate.json
+sa-kit lint spec --format sonar             > sonar-issues.json
+```
+
+- `gitlab-codequality` — GitLab Code Quality (массив issue с `fingerprint`, `severity`, `location.lines`); подключите файл как артефакт `codequality` в `.gitlab-ci.yml`.
+- `codeclimate` — CodeClimate Issues (поля `type: "issue"`, `categories`).
+- `sonar` — SonarQube Generic Issue Import (`issues[]` с `engineId: "sa-kit"` и `primaryLocation.textRange`); путь к файлу передаётся через `sonar.externalIssuesReportPaths`.
+
+Severity маппится из уровней sa-kit: `error → major/critical`, `warn → minor/MAJOR`, `info → info/INFO`; виртуальные пути коллекций (`file.md#FR-01`) в `location.path`/`filePath` не попадают. Примеры описателей кастомного линтера: `ci/trunk-sa-kit.example.yaml` (trunk.io) и `ci/megalinter-sa-kit.example.yml` (MegaLinter).
+
 ## Spec Kit и OpenSpec
 
 SA-Kit ставится quality-гейтом перед генерацией: `/speckit.specify` сначала поедает

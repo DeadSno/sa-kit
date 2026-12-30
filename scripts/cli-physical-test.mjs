@@ -200,6 +200,54 @@ try {
     `rules=${builtinSarifRules.length} bad=${badHelpUri.map((r) => r.id).join(',') || 'нет'}`,
   );
 
+  // F-90.1: конвертеры GitLab Code Quality / CodeClimate / Sonar Generic Issues.
+  try {
+    const expectedIssues = sarifResults.length;
+    const glRun = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--format', 'gitlab-codequality'], proj);
+    const ccRun = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--format', 'codeclimate'], proj);
+    const sonarRun = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--format', 'sonar'], proj);
+    const gl = JSON.parse(glRun.stdout);
+    const cc = JSON.parse(ccRun.stdout);
+    const sonar = JSON.parse(sonarRun.stdout);
+    const glOk =
+      Array.isArray(gl) &&
+      gl.length === expectedIssues &&
+      gl.every(
+        (i) =>
+          typeof i.fingerprint === 'string' &&
+          /^[a-f0-9]{64}$/.test(i.fingerprint) &&
+          i.location?.path &&
+          typeof i.location.lines.begin === 'number' &&
+          !i.location.path.includes('#'),
+      );
+    const ccOk =
+      Array.isArray(cc) &&
+      cc.length === expectedIssues &&
+      cc.every((i) => i.type === 'issue' && Array.isArray(i.categories) && i.check_name);
+    const sonarOk =
+      Array.isArray(sonar.issues) &&
+      sonar.issues.length === expectedIssues &&
+      sonar.issues.every(
+        (i) =>
+          i.engineId === 'sa-kit' &&
+          i.primaryLocation?.filePath &&
+          typeof i.primaryLocation.textRange.startLine === 'number',
+      );
+    check(
+      'F-90.1: gitlab-codequality/codeclimate/sonar отдают валидные схемы с числом issue как в SARIF',
+      glOk && ccOk && sonarOk,
+      `expected=${expectedIssues} gl=${gl.length} cc=${cc.length} sonar=${sonar.issues?.length}`,
+    );
+    const badFmt = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--format', 'gitlab'], proj);
+    check(
+      'F-90.1: неизвестный CI-формат → exit 2 с перечнем форматов',
+      badFmt.status === 2 && badFmt.stderr.includes('gitlab-codequality'),
+      `status=${badFmt.status}`,
+    );
+  } catch (err) {
+    check(`F-90.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // P1-7: baseline v2 с ordinal для двух одинаковых нарушений
   const blV2 = await runCli(['lint', 'spec/coll.md', '--config', collConfig, '--baseline-update', join(proj, 'bl-v2.json')], proj);
   let baselineV2 = null;

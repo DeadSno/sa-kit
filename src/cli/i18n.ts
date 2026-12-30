@@ -795,7 +795,10 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['исчерпан бюджет времени', 'time budget exhausted'],
   ['исчерпан бюджет вызовов', 'call budget exhausted'],
   ['Неизвестный формат', 'Unknown format'],
-  ['ожидается text|json|sarif|html|badge|csv', 'expected text|json|sarif|html|badge|csv'],
+  [
+    'ожидается text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar',
+    'expected text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar',
+  ],
   [
     'Семантика хоста (host) в CLI недоступна: используйте MCP-инструменты sa_semantic_start/submit в Cursor/OpenCode/вашем клиенте',
     'Host semantics (host) is unavailable in CLI: use MCP tools sa_semantic_start/submit in Cursor/OpenCode/your client',

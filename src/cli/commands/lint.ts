@@ -126,10 +126,15 @@ export function registerLintCommand(
       v === 'sarif' ||
       v === 'html' ||
       v === 'badge' ||
-      v === 'csv'
+      v === 'csv' ||
+      v === 'gitlab-codequality' ||
+      v === 'codeclimate' ||
+      v === 'sonar'
     )
       return v;
-    throw new Error(`Неизвестный формат "${v}": ожидается text|json|sarif|html|badge|csv`);
+    throw new Error(
+      `Неизвестный формат "${v}": ожидается text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar`,
+    );
   }
 
   async function resolveSemanticProvider(
@@ -187,7 +192,11 @@ export function registerLintCommand(
     .description('Проверить требования структурно (+ опционально семантически)')
     .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
     .option('--config <path>', 'путь к sa-kit.config.json')
-    .option('--format <format>', 'text|json|sarif|html|badge|csv', 'text')
+    .option(
+      '--format <format>',
+      'text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar',
+      'text',
+    )
     .option(
       '--semantic <mode>',
       'off|direct|agent (host доступен через MCP; без флага — semantic.mode из конфига)',
