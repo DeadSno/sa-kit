@@ -965,6 +965,13 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'P1-68: coverage from explicit links only (@covers, verifies:, JUnit)',
   ],
   ['исчерпан бюджет времени', 'time budget exhausted'],
+  // F-83: команда explain
+  [
+    'Показать справку по правилу (описание, примеры, конфиг-ключ)',
+    'Show rule reference (description, examples, config key)',
+  ],
+  ['Неизвестное правило', 'Unknown rule'],
+  ['используйте sa-kit rules', 'use sa-kit rules'],
 ];
 
 function escapeRegExp(s: string): string {

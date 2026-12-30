@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (180): закрытие F-83 (`sa-kit explain <rule>`)
+
+- **F-83.1**: генератор `scripts/generate-rules-doc.mjs` стал единым источником для `docs/RULES.md` и структурированного каталога `src/core/rules/catalog-data.ts` (63 правила: id, RU/EN-названия и описания, severity, слой, конфиг-ключи, якорь/`helpUri`, проверенные примеры Bad/Good; форматирование результата через biome, регенерация детерминирована). Для кейсов `external-labeled` без поля `text` (SA-STR-009/025) пример теперь берётся из полного документа кейса (ранее в каталоге была пустая строка).
+- Добавлена команда `src/cli/commands/explain.ts` (`sa-kit explain <rule> [--config] [--format text|json]`): поиск ID регистронезависимый, RU/EN-справка с конфиг-ключами, ссылкой на якорь `docs/RULES.md` и обоими примерами; при неизвестном правиле — exit 2. EN-фразы для справки/ошибки добавлены в `src/cli/i18n.ts`.
+- **F-83.2**: физический прогон `explain` для всех 63 правил (`scripts/cli-physical-test.mjs`: непустой вывод и оба примера + JSON-проверка SA-STR-021), `explain --help` и ошибок unknown-rule добавлены в EN-проверку без кириллицы. Юнит `tests/unit/explain.test.ts` сверяет каталог с реестром, якорями и `docs/RULES.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (626/626), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (179): закрытие P2-130 (контракт стабильности), ближайший релиз 0.0.6
 
 - **P2-130**: добавлен `docs/STABILITY.md` — зафиксированы обязательства по semver для серии `0.0.x`, ID правил (не переиспользовать, удаление через deprecation ≥1 minor), `Report.schemaVersion = 1` и `schemaVersion: 1` графа, Zod-схемы конфига (`z.strictObject`, `deprecated: true` для `dedupMaxDocs`), rule-паки и проверка `coreVersion` (`packCompatibilityError`), exit-коды 0/1/2, контракты MCP (18 инструментов `sa_*`, промпты, ресурсы) и LSP (capabilities), политика deprecation. Все факты сверены с кодом; ссылки добавлены в README RU/EN. В документе прямо указан ближайший релиз `0.0.6`; работа под `0.1.0` не планируется и из роадмапа убрана.

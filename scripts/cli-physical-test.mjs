@@ -20,7 +20,7 @@ if (!existsSync(cli)) {
   console.error('cli-physical-test: нет dist/cli/index.js — сначала pnpm build');
   process.exit(2);
 }
-const { semanticCacheKey, PROMPTS_VERSION } = await import(
+const { semanticCacheKey, PROMPTS_VERSION, RULE_CATALOG = [] } = await import(
   pathToFileURL(join(repoRoot, 'dist', 'index.js')).href
 ).catch(() => ({}));
 
@@ -1060,6 +1060,8 @@ try {
     await runCli(['init', '--help'], cliEnProj),
     // P2-106: ранее не проверялись — в rules/review --help оставались русские дефолты
     await runCli(['rules', '--help'], cliEnProj),
+    await runCli(['explain', '--help'], cliEnProj),
+    await runCli(['explain', 'SA-STR-999'], cliEnProj),
     await runCli(['review', '--help'], cliEnProj),
     await runCli(['baseline', '--help'], cliEnProj),
     await runCli(['history', '--help'], cliEnProj),
@@ -4366,6 +4368,45 @@ try {
     );
   } catch (err) {
     check(`P1-67: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).
+  try {
+    const bad = [];
+    const jsonCheck = await runCli(['explain', 'SA-STR-021', '--format', 'json'], repoRoot);
+    let parsed = null;
+    try {
+      parsed = JSON.parse(jsonCheck.stdout);
+    } catch {
+      parsed = null;
+    }
+    if (
+      jsonCheck.status !== 0 ||
+      parsed?.id !== 'SA-STR-021' ||
+      !parsed?.bad?.text ||
+      !parsed?.good?.text ||
+      !String(parsed?.helpUri).endsWith('/docs/RULES.md#sa-str-021')
+    ) {
+      bad.push('SA-STR-021:json');
+    }
+    for (const entry of RULE_CATALOG) {
+      const r = await runCli(['explain', entry.id], repoRoot);
+      if (
+        r.status !== 0 ||
+        !r.stdout.includes(`${entry.id} —`) ||
+        !r.stdout.includes(entry.bad.text.slice(0, 40)) ||
+        !r.stdout.includes(entry.good.text.slice(0, 40))
+      ) {
+        bad.push(entry.id);
+      }
+    }
+    check(
+      'F-83.2: explain для всех правил каталога отдаёт непустую справку и оба примера',
+      RULE_CATALOG.length === 63 && bad.length === 0,
+      `rules=${RULE_CATALOG.length} bad=${bad.join(',') || 'нет'}`,
+    );
+  } catch (err) {
+    check(`F-83.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');

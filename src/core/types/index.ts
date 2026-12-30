@@ -2,6 +2,9 @@ import type { Root } from 'mdast';
 
 export const CORE_VERSION = '0.0.5';
 
+/** P2-126/F-83: базовый URL каталога правил (якоря `<id в нижнем регистре>`). */
+export const RULES_DOC_BASE = 'https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md';
+
 export type Severity = 'error' | 'warn' | 'info';
 export type DiagnosticSource = 'structural' | 'semantic' | 'trace';
 export type DocType = 'user-story' | 'use-case' | 'prd' | 'nfr';

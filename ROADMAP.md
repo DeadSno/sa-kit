@@ -187,11 +187,6 @@
 
 
 
-### Задача F-83: `sa-kit explain <rule>` + per-rule справка
-Подтверждено: `docs/RULES.md` (63 правила, якоря, good/bad, конфиг-ключи) и per-rule `helpUri` в SARIF закрыты в P2-126; остаётся сама команда `explain` (её нет в CLI).
-- Подзадача F-83.1: команда `sa-kit explain <rule>` поверх данных `scripts/generate-rules-doc.mjs` / `docs/RULES.md`: описание правила, good/bad примеры, конфиг-ключи и ссылка на якорь; RU/EN, `--format json`.
-- Подзадача F-83.2: физический прогон `explain` для каждого из 56 правил — не пустой вывод и оба примера присутствуют.
-
 ### Задача F-84: `lint --changed` и `lint --watch`
 Подтверждено: в `src/cli/commands/lint.ts` нет ни `--changed`, ни `--watch`; `--incremental-state` (F-02.2) и `--baseline` есть.
 - Подзадача F-84.1: `--changed [<ref>]` — файлы от merge-base (без git — понятная ошибка), комбинация с incremental-state.

@@ -3,7 +3,7 @@ import type { SaKitConfig } from '../config/index.js';
 import { csvCell } from '../csv/index.js';
 import { listRuleDefinitions } from '../rules/index.js';
 import { SEMANTIC_RULES } from '../semantic/index.js';
-import { CORE_VERSION, type Report, type Severity } from '../types/index.js';
+import { CORE_VERSION, type Report, RULES_DOC_BASE, type Severity } from '../types/index.js';
 
 export type ReportFormat = 'text' | 'json' | 'sarif' | 'html' | 'badge' | 'csv';
 
@@ -759,8 +759,8 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
   return lines.join('\n');
 }
 
-/** P2-126.2: базовый URL генерируемого каталога правил для per-rule `helpUri` в SARIF. */
-export const RULES_DOC_BASE = 'https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md';
+/** P2-126.2/F-83: базовый URL каталога правил для `helpUri` в SARIF и `explain`. */
+export { RULES_DOC_BASE };
 
 export function formatSarif(report: Report, config?: SaKitConfig): unknown {
   const allRules = [

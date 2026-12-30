@@ -454,10 +454,23 @@ status: draft
 - **Тип:** структурное; **severity по умолчанию:** `warn`
 - **Конфиг-ключ:** `rules["SA-STR-009"]` (`"off" | "warn" | "error"`)
 
-- **Bad (корпус `external-labeled.jsonl`, кейс E17, секция «преамбула»):**
+- **Bad (корпус `external-labeled.jsonl`, кейс E17, документ целиком):**
 
 ```text
+---
+id: US-901
+type: user-story
+title: T
+status: draft
+---
 
+# T
+
+Как пользователь, я хочу входить, чтобы получать доступ.
+
+## Критерии приёмки
+
+- AC1: быстро.
 ```
 
 - **Good (корпус `external-labeled.jsonl`, кейс E16, без нарушений):**
@@ -1045,10 +1058,27 @@ status: draft
 - **Конфиг-ключ:** `rules["SA-STR-025"]` (`"off" | "warn" | "error"`); `thresholds.embeddingDedup: "hash"`
 - **Связанные конфиг-ключи:** `thresholds.embeddingDedup: "hash"`.
 
-- **Bad (корпус `external-labeled.jsonl`, кейс E23, секция «преамбула»):**
+- **Bad (корпус `external-labeled.jsonl`, кейс E23, документ целиком):**
 
 ```text
+---
+id: US-901
+type: user-story
+title: T
+status: draft
+---
 
+# T
+
+Как пользователь, я хочу бронировать слот, чтобы выбрать время.
+
+## Критерии приёмки
+
+- AC1: за 2 с.
+
+## Негативный сценарий
+
+Ошибка.
 ```
 
 - **Good (корпус `external-labeled.jsonl`, кейс E16, без нарушений):**

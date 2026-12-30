@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * P2-126.1: генератор каталога правил docs/RULES.md из реестра правил
- * (listRuleDefinitions / SEMANTIC_RULES) и размеченных фикстур корпуса.
+ * P2-126.1/F-83: генератор docs/RULES.md и структурированного каталога
+ * src/core/rules/catalog-data.ts из реестра правил (listRuleDefinitions /
+ * SEMANTIC_RULES) и размеченных фикстур корпуса.
  * Примеры для правил, которых нет в корпусе, заданы в CURATED и проверяются
  * физическим прогоном runStructural при генерации.
  * Использование: npm run build && node scripts/generate-rules-doc.mjs
  */
+import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +17,7 @@ import {
   SEMANTIC_RULES,
   listRuleDefinitions,
   runStructural,
+  translateRuleTitle,
 } from '../dist/index.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -350,6 +353,12 @@ const semantic = SEMANTIC_RULES.map((r) => ({
   semantic: true,
 }));
 
+const fmtSource = (source) =>
+  source
+    .replace(/(labeled|external-labeled)\.jsonl/, '`$1.jsonl`')
+    .replace('runStructural', '`runStructural`');
+
+const catalog = [];
 const sections = [];
 for (const r of [...structural, ...semantic]) {
   if (!r.semantic && !CURATED[r.id]) {
@@ -359,12 +368,61 @@ for (const r of [...structural, ...semantic]) {
   if (!r.semantic && CURATED[r.id]) verifyCurated(r.id, CURATED[r.id]);
 
   const extraKeys = CONFIG_KEYS[r.id] ?? [];
+  const configKey = r.semantic ? 'semantic.mode' : `rules["${r.id}"]`;
   const configKeys = [
-    r.semantic ? '`semantic.mode`' : `\`rules["${r.id}"]\` (\`"off" | "warn" | "error"\`)`,
+    r.semantic ? `\`${configKey}\`` : `\`${configKey}\` (\`"off" | "warn" | "error"\`)`,
     ...extraKeys.map((k) => `\`${k}\``),
   ];
+  const anchor = r.id.toLowerCase();
+  let badEx;
+  let goodEx;
+  if (r.semantic) {
+    const ex = SEMANTIC_EXAMPLES[r.id];
+    badEx = { text: ex.bad, source: 'иллюстрация' };
+    goodEx = { text: ex.good, source: 'иллюстрация' };
+  } else if (CURATED[r.id]) {
+    const entry = CURATED[r.id];
+    badEx = {
+      text: labelFiles(filesOf(entry.bad, entry.badPaths)),
+      source: 'верифицированный прогон runStructural',
+    };
+    goodEx = {
+      text: labelFiles(filesOf(entry.good, entry.goodPaths)),
+      source: 'верифицированный прогон runStructural',
+    };
+  } else {
+    const bad = evaluated.find((e) => e.expected.includes(r.id) && e.predicted.has(r.id));
+    const sameSection = clean.find((e) => e.item.section === bad.item.section);
+    const good = sameSection ?? clean[0];
+    badEx = {
+      text: bad.item.text || (inputsFor(bad.item)[0]?.source ?? ''),
+      source: bad.item.text
+        ? `корпус ${bad.item.corpusName}.jsonl, кейс ${bad.item.id}, секция «${bad.item.section ?? 'преамбула'}»`
+        : `корпус ${bad.item.corpusName}.jsonl, кейс ${bad.item.id}, документ целиком`,
+    };
+    goodEx = {
+      text: good.item.text || (inputsFor(good.item)[0]?.source ?? ''),
+      source: `корпус ${good.item.corpusName}.jsonl, кейс ${good.item.id}, без нарушений`,
+    };
+  }
+  catalog.push({
+    id: r.id,
+    titleRu: r.title,
+    titleEn: translateRuleTitle(r.id, r.title, 'en'),
+    defaultSeverity: r.defaultSeverity,
+    layer: r.semantic ? 'semantic' : 'structural',
+    configKey,
+    relatedKeys: extraKeys,
+    descriptionRu: r.title,
+    descriptionEn: translateRuleTitle(r.id, r.title, 'en'),
+    anchor,
+    helpUri: `${RULES_DOC_BASE}#${anchor}`,
+    bad: badEx,
+    good: goodEx,
+  });
+
   const lines = [
-    `<a id="${r.id.toLowerCase()}"></a>`,
+    `<a id="${anchor}"></a>`,
     `### ${r.id} — ${r.title}`,
     '',
     `- **Тип:** ${r.semantic ? 'семантическое (host-модель)' : 'структурное'}; **severity по умолчанию:** \`${r.defaultSeverity}\``,
@@ -373,41 +431,39 @@ for (const r of [...structural, ...semantic]) {
   if (extraKeys.length > 0) {
     lines.push(`- **Связанные конфиг-ключи:** ${extraKeys.map((k) => `\`${k}\``).join(', ')}.`);
   }
-  lines.push('');
-
-  if (r.semantic) {
-    const ex = SEMANTIC_EXAMPLES[r.id];
-    lines.push('- **Bad (иллюстрация):**', '', fence(ex.bad), '', '- **Good (иллюстрация):**', '', fence(ex.good));
-  } else if (CURATED[r.id]) {
-    const entry = CURATED[r.id];
-    const badFiles = filesOf(entry.bad, entry.badPaths);
-    const goodFiles = filesOf(entry.good, entry.goodPaths);
-    lines.push(
-      '- **Bad (верифицированный прогон `runStructural`):**',
-      '',
-      fence(labelFiles(badFiles)),
-      '',
-      '- **Good (верифицированный прогон `runStructural`):**',
-      '',
-      fence(labelFiles(goodFiles)),
-    );
-  } else {
-    const bad = evaluated.find((e) => e.expected.includes(r.id) && e.predicted.has(r.id));
-    const sameSection = clean.find((e) => e.item.section === bad.item.section);
-    const good = sameSection ?? clean[0];
-    lines.push(
-      `- **Bad (корпус \`${bad.item.corpusName}.jsonl\`, кейс ${bad.item.id}, секция «${bad.item.section ?? 'преамбула'}»):**`,
-      '',
-      fence(bad.item.text ?? ''),
-      '',
-      `- **Good (корпус \`${good.item.corpusName}.jsonl\`, кейс ${good.item.id}, без нарушений):**`,
-      '',
-      fence(good.item.text ?? ''),
-    );
-  }
-  lines.push('');
+  lines.push(
+    '',
+    `- **Bad (${fmtSource(badEx.source)}):**`,
+    '',
+    fence(badEx.text),
+    '',
+    `- **Good (${fmtSource(goodEx.source)}):**`,
+    '',
+    fence(goodEx.text),
+    '',
+  );
   sections.push(lines.join('\n'));
 }
+
+const catalogOut = join(repoRoot, 'src', 'core', 'rules', 'catalog-data.ts');
+writeFileSync(
+  catalogOut,
+  `import type { RuleCatalogEntry } from './catalog.js';\n\n` +
+    `/** Сгенерировано scripts/generate-rules-doc.mjs — не редактировать вручную. */\n` +
+    `export const RULE_CATALOG_DATA: RuleCatalogEntry[] = ${JSON.stringify(catalog, null, 2)};\n`,
+  'utf8',
+);
+const fmt = spawnSync(
+  process.execPath,
+  [
+    join(repoRoot, 'node_modules', '@biomejs', 'biome', 'bin', 'biome'),
+    'format',
+    '--write',
+    catalogOut,
+  ],
+  { cwd: repoRoot, encoding: 'utf8' },
+);
+if (fmt.status !== 0) throw new Error(`biome format catalog-data: ${fmt.stderr || fmt.stdout}`);
 
 const header = `# Каталог правил SA-Kit
 
@@ -430,4 +486,6 @@ const header = `# Каталог правил SA-Kit
 `;
 const outPath = join(repoRoot, 'docs', 'RULES.md');
 writeFileSync(outPath, `${header}${sections.join('\n---\n\n')}`, 'utf8');
-console.log(`generate-rules-doc: ${structural.length + semantic.length} правил → ${outPath}`);
+console.log(
+  `generate-rules-doc: ${catalog.length} правил → ${outPath}, ${catalogOut}`,
+);
