@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
 import {
+  buildTestManagementExport,
   detectImportFormat,
   formatJira,
   formatReqif,
@@ -10,11 +11,14 @@ import {
   importDocx,
   importDoorstop,
   importHtml,
+  importObsidianVault,
+  importOdt,
   importOpenApi,
   importPdf,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  importTextMarkup,
   importXlsx,
   type PdfDecodeQuality,
   parseReqif,
@@ -60,6 +64,48 @@ function assertSphinxNeedsLike(raw: unknown, file: string): void {
 }
 
 /** P2-70.3: команды `import` и `export` вынесены из cli/index.ts. */
+export function registerTestManagementCommand(
+  program: Command,
+  io: CliIo,
+  collector: DocCollector,
+): void {
+  program
+    .command('export-tests')
+    .description('Экспорт тест-кейсов (AC) в TestIT или Allure TestOps (F-54.2)')
+    .option('--config <path>', 'путь к sa-kit.config.json')
+    .option('--target <target>', 'testit|allure-testops', 'testit')
+    .option('--project-id <id>', 'projectId целевого проекта')
+    .option('--suite-id <id>', 'suiteId (только Allure TestOps)')
+    .option('--out <path>', 'записать JSON в файл')
+    .action((opts) => {
+      try {
+        const target = opts.target as 'testit' | 'allure-testops';
+        if (!['testit', 'allure-testops'].includes(target)) {
+          io.fail(`Неизвестный target "${target}": ожидается testit|allure-testops`);
+          return;
+        }
+        const cwd = process.cwd();
+        const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
+        const docs = collector.collectDocs([], config, cwd);
+        const text = buildTestManagementExport(docs, {
+          target,
+          ...(typeof opts.projectId === 'string' ? { projectId: opts.projectId } : {}),
+          ...(typeof opts.suiteId === 'string' ? { suiteId: opts.suiteId } : {}),
+        });
+        if (typeof opts.out === 'string' && opts.out) {
+          const out = resolve(cwd, opts.out);
+          mkdirSync(dirname(out), { recursive: true });
+          writeFileSync(out, `${text}\n`, 'utf8');
+          io.err(`sa-kit: экспорт тест-кейсов записан: ${opts.out} (target=${target})`);
+        } else {
+          io.log(text);
+        }
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+}
+
 export function registerExchangeCommand(
   program: Command,
   io: CliIo,
@@ -70,12 +116,12 @@ export function registerExchangeCommand(
   program
     .command('import')
     .description(
-      'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (формат определяется по --format или расширению)',
+      'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (формат определяется по --format или расширению)',
     )
     .argument('<file>', 'path к файлу/каталогу источника')
     .option(
       '--format <format>',
-      'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (по умолчанию — автоопределение)',
+      'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (по умолчанию — автоопределение)',
     )
     .option('--output <dir>', 'каталог вывода', 'spec')
     .option('--force', 'перезаписывать существующие импортированные документы')
@@ -95,10 +141,16 @@ export function registerExchangeCommand(
             'xlsx',
             'pdf',
             'html',
+            'rst',
+            'org',
+            'typ',
+            'rtf',
+            'odt',
+            'obsidian',
           ].includes(format)
         ) {
           io.fail(
-            `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html`,
+            `Неизвестный формат "${format}": ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian`,
           );
           return;
         }
@@ -167,6 +219,46 @@ export function registerExchangeCommand(
             return;
           }
           docs = importHtml(source, basename(abs));
+        } else if (format === 'rst' || format === 'org' || format === 'typ' || format === 'rtf') {
+          let source: string;
+          try {
+            source = readFileSync(abs, 'utf8');
+          } catch (err) {
+            io.fail(
+              `Не читается ${format.toUpperCase()} ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
+          docs = importTextMarkup(source, basename(abs), format);
+        } else if (format === 'odt') {
+          let buf: Buffer;
+          try {
+            buf = readFileSync(abs);
+          } catch (err) {
+            io.fail(`Не читается ODT ${file}: ${err instanceof Error ? err.message : String(err)}`);
+            return;
+          }
+          docs = importOdt(buf, basename(abs));
+        } else if (format === 'obsidian') {
+          const vaultFiles: ImportFile[] = [];
+          const walk = (dir: string): void => {
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+              const full = join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (/\.(?:md|markdown)$/i.test(entry.name)) {
+                vaultFiles.push({
+                  path: relative(process.cwd(), full).replaceAll('\\', '/'),
+                  content: readFileSync(full, 'utf8'),
+                });
+              }
+            }
+          };
+          if (!existsSync(abs) || !statSync(abs).isDirectory()) {
+            io.fail(`Obsidian vault должен быть каталогом: ${file}`);
+            return;
+          }
+          walk(abs);
+          docs = importObsidianVault(vaultFiles);
         } else if (format === 'docx' || format === 'xlsx' || format === 'pdf') {
           let buf: Buffer;
           try {

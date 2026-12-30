@@ -8,16 +8,22 @@ import {
   importDocx,
   importDoorstop,
   importHtml,
+  importObsidianVault,
   importOpenApi,
   importPdf,
   importReqif,
   importSphinxNeeds,
   importStrictDoc,
+  importTextMarkup,
   importXlsx,
+  orgToMarkdown,
   parseDocument,
   parseReqif,
   readZipEntries,
+  rstToMarkdown,
+  rtfToText,
   runStructural,
+  typToMarkdown,
 } from '../../src/core/index.js';
 
 /** Минимальный ZIP-writer (deflate) для тестовых DOCX/XLSX-контейнеров. */
@@ -612,6 +618,43 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(docs[0]?.content).not.toContain('ac:structured-macro');
     expect(docs[1]?.content).toContain('возвращать средства за 1 день');
     expect(() => importHtml('просто текст', 'bad.html')).toThrow(/Не HTML/);
+  });
+
+  // F-55.1/F-55.2: rst/org/typ/rtf/obsidian.
+  it('F-55.2: rst/org/typ конвертируются в Markdown с заголовками и кодом', () => {
+    const rst = rstToMarkdown(
+      'Заголовок FR-001\n=====\n\nТекст.\n\n.. code-block:: ts\n\n    const x = 1;\n',
+    );
+    expect(rst).toContain('# Заголовок FR-001');
+    expect(rst).toContain('```ts');
+    const org = orgToMarkdown('* FR-001 Заголовок\n\n#+BEGIN_SRC ts\nconst x = 1;\n#+END_SRC\n');
+    expect(org).toContain('# FR-001 Заголовок');
+    expect(org).toContain('```ts');
+    const typ = typToMarkdown('= FR-001 Заголовок\n\nТекст *жирный*.\n\n```py\nprint(1)\n```\n');
+    expect(typ).toContain('# FR-001 Заголовок');
+    expect(typ).toContain('**жирный**');
+    const docs = importTextMarkup(
+      'FR-001 Оплата\n=====\n\nСистема должна принимать оплату.\n',
+      'a.rst',
+      'rst',
+    );
+    expect(docs[0]?.file).toBe('FR-001.md');
+  });
+
+  it('F-55.1: RTF-парсер и Obsidian vault с wiki-ссылками', () => {
+    const rtf =
+      '{\\rtf1 {\\*\\fonttbl{\\f0 Arial;}} \\f0 Система \\b должна \\par принимать оплату}';
+    expect(rtfToText(rtf)).toContain('Система');
+    const vault = importObsidianVault([
+      {
+        path: 'vault/FR-001.md',
+        content: '# FR-001 Оплата\n\nСистема принимает оплату. См. [[FR-002|возврат]].\n',
+      },
+      { path: 'vault/FR-002.md', content: '# FR-002 Возврат\n\nСистема возвращает средства.\n' },
+      { path: 'vault/notes.txt', content: 'не markdown — пропускается' },
+    ]);
+    expect(vault.map((d) => d.file)).toEqual(['FR-001.md', 'FR-002.md']);
+    expect(vault[0]?.content).toContain('возврат');
   });
 
   // F-55.3: OpenAPI ↔ требования drift.

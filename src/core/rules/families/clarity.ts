@@ -1,3 +1,4 @@
+import { findHashEmbeddingDuplicates } from '../../embeddings/index.js';
 import { baseId } from '../../ids/index.js';
 import { acSectionRanges, locateInSegment, topRange } from '../../parser/index.js';
 import type { Diagnostic, ParsedDocument } from '../../types/index.js';
@@ -497,7 +498,7 @@ export const CLARITY_RULES: RuleDef[] = [
     id: 'SA-STR-025',
     title: 'Семантический дубликат требования в воркспейсе',
     defaultSeverity: 'warn',
-    check: ({ doc, index }) => {
+    check: ({ doc, index, config }) => {
       const ownId = doc.frontmatter?.id ? baseId(doc.frontmatter.id) : undefined;
       if (!ownId) return [];
       // P2-112.1: кандидаты — через инвертированный индекс (dedupMatchesOf — точный
@@ -506,6 +507,17 @@ export const CLARITY_RULES: RuleDef[] = [
       // но при любом размере корпуса дубликаты находятся.
       // P2-57: дубликат виден на обоих участниках пары, включая path-режим.
       const matches = dedupMatchesOf(index, doc, ownId);
+      // F-45.2: opt-in hash-эмбеддинги поверх Jaccard (парафразы с малым пересечением слов).
+      const embeddingMode = (config.thresholds as { embeddingDedup?: string }).embeddingDedup;
+      if (embeddingMode === 'hash') {
+        const seen = new Set(matches.map((m) => m.otherId));
+        for (const m of findHashEmbeddingDuplicates(index, doc, 0.5)) {
+          if (!seen.has(m.otherId)) {
+            matches.push(m);
+            seen.add(m.otherId);
+          }
+        }
+      }
       matches.sort((a, b) => a.otherId.localeCompare(b.otherId));
       // Все дубли пары с капом и счётчиком оставшихся (P1-27.3), а не только первый.
       const MAX_DUP_DIAGS = 5;

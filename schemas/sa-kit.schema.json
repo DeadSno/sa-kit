@@ -249,7 +249,8 @@
       "default": {
         "failUnder": 70,
         "dedupMaxDocs": 500,
-        "maxDiagnosticsPerRule": 20
+        "maxDiagnosticsPerRule": 20,
+        "embeddingDedup": "off"
       },
       "type": "object",
       "properties": {
@@ -280,12 +281,21 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        },
+        "embeddingDedup": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "hash"
+          ]
         }
       },
       "required": [
         "failUnder",
         "dedupMaxDocs",
-        "maxDiagnosticsPerRule"
+        "maxDiagnosticsPerRule",
+        "embeddingDedup"
       ],
       "additionalProperties": false
     },

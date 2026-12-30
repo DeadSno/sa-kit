@@ -64,14 +64,13 @@
 Предпосылки аудита Qwen подтверждены `docs/BENCHMARK.md`, а не изобретены: ReqEval SA-STR-018 P=55%/R=11% (`BENCHMARK.md:210`), INCOSE R18→SA-STR-028 R=38% (`:242`) — задокументированы как сознательные ограничения без POS-анализа (`:210,244`). С тех пор добавлен лёгкий слой `src/core/rules/lexicon.ts` (`lemmaOf:38`, `isVerbLike:208`, `tokenize:219`) и на собственном external-labeled (263 кейса) 018 даёт 100%/100% (прогон `corpus-eval --external-labeled`, 2026-12-29) — но внешние ReqEval/INCOSE-корпуса перепроверить нечем (в репозитории отсутствуют). Словарные языки сейчас ru/en/de/fr (`src/core/config/index.ts:535`), есть `dictionaries.stemmed` (`:538`).
 - Подзадача F-42.1: opt-in POS-адаптер (wink-nlp/compromise для EN; RU — морфословарь/расширение lexicon) за интерфейсом `lexicon.ts`; ядро по умолчанию детерминировано и без новых зависимостей.
 - Подзадача F-42.2: перемер на ReqEval/INCOSE при подключении корпусов (`corpus-eval --reqeval-dir/--incose-csv`), числа — в BENCHMARK.md; расширение 018/028 без POS-гейта P/R не делать.
-- Подзадача F-42.3 (лемматизация RU): словари es/pt/uk/pl в `dictionaries.languages` закрыты проходом 137; остаток — лемматизация RU словарём вместо стемминга, где это выгоднее.
 
 
 
-### Задача F-45: NLI-противоречия парафраз и embeddings-дедуп (opt-in)
-Часть предпосылки аудита Qwen ОПРОВЕРГНУТА по коду: числовые противоречия одного параметра уже ловит SA-STR-043 (`structure.ts:939-1248`) — одинаковый нормализованный шаблон предложения с разными значениями/единицами/диапазонами/допусками. Мимо проходят разные формулировки одного параметра («до 100 пользователей» vs «не более 50 concurrent users» — разные шаблоны); SA-STR-039 (`structure.ts:714-781`) — только полярность «должен/не должен» при идентичном предикате. Embeddings/minhash в src отсутствуют (grep — 0, см. также P2-112).
+
+### Задача F-45 (остаток): NLI-противоречия парафраз (opt-in)
+Числовые противоречия одного параметра ловит SA-STR-043; полярность при идентичном предикате — SA-STR-039. Embeddings-дедуп закрыт проходом 158 (`src/core/embeddings/index.ts`, `thresholds.embeddingDedup: hash`).
 - Подзадача F-45.1: opt-in NLI/cross-encoder для парафразных противоречий поверх шаблонов 039/043; включение по умолчанию — только после гейта на внешнем корпусе.
-- Подзадача F-45.2: embeddings-кандидаты дедупа поверх Jaccard SA-STR-025 (парафразы без общих слов): локальная модель или хост-модель, детерминированный fallback на текущий Jaccard.
 
 
 
@@ -87,15 +86,11 @@
 
 ## Деталь: Интеграции, форматы и экосистема
 
-### Задача F-54 (остаток): RU-трекеры и экспорт в test-management
-Подтверждено по коду: sync (`sa_sync_jira`) поддерживает jira/notion/ado/confluence (`src/mcp/tools.ts:703-705,762,882`); RU-трекеров нет. Field mapping/webhooks в sync нет; экспорта TC в test-management нет. Витрина публикации с badge закрыта проходом 141 (`sa-kit showcase`).
-- Подзадача F-54.1: RU-трекеры по спросу — Яндекс Tracker, Kaiten (далее Redmine и др.).
-- Подзадача F-54.2: экспорт TC в TestIT (RU) и один из Allure TestOps/Xray/Zephyr/TestRail; field mapping, webhooks, статус-машина трекер↔документ в sync.
 
-### Задача F-55 (остаток): форматы импорта и нотаций по спросу
-Подтверждено по коду: импорт — doorstop/strictdoc/sphinx-needs/reqif/docx/xlsx/pdf (`src/core/importer/index.ts:197-580`) и OpenAPI (`src/core/openapi/index.ts:45`); парсинг md+adoc (`config:526`). Отсутствуют: ODT/RTF/HTML/DITA/MediaWiki/Confluence-storage/Google Docs, нотации rst/org/typ. Проверки диаграмм есть (Mermaid/PlantUML/Graphviz/BPMN/DFD/ER/UML — SA-STR-037/040/046/048/049/052/053), импорта диаграмм как узлов графа нет. OpenAPI drift закрыт проходом 135 (`detectOpenApiDrift`, CLI `openapi-drift`).
-- Подзадача F-55.1: закрыта проходом 149 (HTML/Confluence storage); остаток — ODT/RTF, Google Docs export, Obsidian vault как источник.
-- Подзадача F-55.2: парсеры rst/org/typ (+include); импорт диаграмм BPMN XML (Camunda), draw.io, Structurizr/C4, SysML v2, IDEF0/IDEF1X в граф.
+
+### Задача F-55 (остаток): импорт диаграмм в граф
+Закрыто: HTML/Confluence storage (149), OpenAPI drift (135), rst/org/typ/rtf/odt/Obsidian vault (155). Проверки диаграмм есть (Mermaid/PlantUML/Graphviz/BPMN/DFD/ER/UML — SA-STR-037/040/046/048/049/052/053), импорта диаграмм как узлов графа нет.
+- Подзадача F-55.2 (остаток): импорт диаграмм BPMN XML (Camunda), draw.io, Structurizr/C4, SysML v2, IDEF0/IDEF1X в граф.
 
 ### Задача F-57: Browser-playground на сайте и (позже) team server
 Подтверждено по коду: ядро плотно зависит от node:fs/node:crypto (21 импорт в `src/core/**` на HEAD `4bf577c`), сборка — только node22-target; сайт `docs/site/` есть (F-20 закрыто кодом), живого демо нет. Team server: локальная JSONL-история есть (dashboard), командного сервера нет.

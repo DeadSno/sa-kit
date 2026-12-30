@@ -9,6 +9,16 @@ export {
   htmlLinesToMarkdown,
   importHtml,
 } from './html.js';
+export {
+  extractOdtLines,
+  importObsidianVault,
+  importOdt,
+  importTextMarkup,
+  orgToMarkdown,
+  rstToMarkdown,
+  rtfToText,
+  typToMarkdown,
+} from './markup.js';
 export { buildXlsxWorkbook, extractXlsxRows, readZipEntries, writeZipEntries } from './office.js';
 export type { PdfDecodeQuality, PdfLine } from './pdf.js';
 export { extractPdfLines } from './pdf.js';
@@ -685,7 +695,13 @@ export function detectImportFormat(
   | 'docx'
   | 'xlsx'
   | 'pdf'
-  | 'html' {
+  | 'html'
+  | 'rst'
+  | 'org'
+  | 'typ'
+  | 'rtf'
+  | 'odt'
+  | 'obsidian' {
   const lower = input.toLowerCase();
   if (isDirectory || /(?:^|[\\/])(?:doorstop\.ya?ml|\.doorstop\.yml)$/.test(lower))
     return 'doorstop';
@@ -695,6 +711,11 @@ export function detectImportFormat(
   if (lower.endsWith('.xlsx')) return 'xlsx';
   if (lower.endsWith('.pdf')) return 'pdf';
   if (lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.xhtml')) return 'html';
+  if (lower.endsWith('.rst')) return 'rst';
+  if (lower.endsWith('.org')) return 'org';
+  if (lower.endsWith('.typ')) return 'typ';
+  if (lower.endsWith('.rtf')) return 'rtf';
+  if (lower.endsWith('.odt')) return 'odt';
   if (lower.endsWith('.reqif') || lower.endsWith('.xml')) return 'reqif';
   return 'openapi';
 }

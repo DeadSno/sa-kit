@@ -4016,5 +4016,96 @@ try {
     check(`F-43.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-55.1/F-55.2: import rst и Obsidian vault на собранном CLI.
+  try {
+    const markupProj = join(tmp, 'markup-import-proj');
+    mkdirSync(join(markupProj, 'spec'), { recursive: true });
+    mkdirSync(join(markupProj, 'vault'), { recursive: true });
+    writeFileSync(join(markupProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(markupProj, 'spec.rst'),
+      'FR-010 Оплата\n=====\n\nСистема должна принимать оплату за 2 секунды.\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(markupProj, 'vault', 'FR-020.md'),
+      '# FR-020 Возврат\n\nСистема возвращает средства. См. [[FR-010]].\n',
+      'utf8',
+    );
+    const rstRun = await runCli(['import', 'spec.rst', '--output', 'spec'], markupProj);
+    const obsRun = await runCli(['import', 'vault', '--format', 'obsidian', '--output', 'vault-out'], markupProj);
+    const rstDoc = existsSync(join(markupProj, 'spec', 'FR-010.md'))
+      ? readFileSync(join(markupProj, 'spec', 'FR-010.md'), 'utf8')
+      : '';
+    const obsDoc = existsSync(join(markupProj, 'vault-out', 'FR-020.md'))
+      ? readFileSync(join(markupProj, 'vault-out', 'FR-020.md'), 'utf8')
+      : '';
+    check(
+      'F-55.1/F-55.2: import rst и obsidian vault создают markdown-документы',
+      rstRun.status === 0 &&
+        obsRun.status === 0 &&
+        rstDoc.includes('принимать оплату') &&
+        obsDoc.includes('Связанные требования: FR-010'),
+      `rst=${rstRun.status} obs=${obsRun.status} rstDoc=${rstDoc.length} obsDoc=${obsDoc.length}`,
+    );
+  } catch (err) {
+    check(`F-55.1/F-55.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-54.2: export-tests — TestIT payload из AC (RU-трекеры проверены в sync-conflict-physical).
+  try {
+    const ruProj = join(tmp, 'ru-trackers-proj');
+    mkdirSync(join(ruProj, 'spec'), { recursive: true });
+    writeFileSync(join(ruProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(ruProj, 'spec', 'fr.md'),
+      '---\nid: FR-001\ntype: prd\ntitle: Оплата заказа\nstatus: draft\n---\n\n# Оплата заказа\n\nСистема должна принимать оплату.\n\n## Критерии приёмки\n\n- AC1: Оплата проходит за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const exportRun = await runCli(['export-tests', '--target', 'testit', '--project-id', 'PRJ', '--out', 'testit.json'], ruProj);
+    const exportJson = existsSync(join(ruProj, 'testit.json'))
+      ? JSON.parse(readFileSync(join(ruProj, 'testit.json'), 'utf8'))
+      : null;
+    check(
+      'F-54.2: export-tests пишет TestIT payload (projectId + testcases по AC)',
+      exportRun.status === 0 &&
+        exportJson?.projectId === 'PRJ' &&
+        exportJson?.testcases?.length >= 1 &&
+        exportJson.testcases[0].externalId === 'FR-001.AC1',
+      `export=${exportRun.status} cases=${exportJson?.testcases?.length}`,
+    );
+  } catch (err) {
+    check(`F-54.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-45.2: opt-in hash-эмбеддинги в SA-STR-025 на собранном CLI.
+  try {
+    const embProj = join(tmp, 'embedding-dedup-proj');
+    mkdirSync(join(embProj, 'spec'), { recursive: true });
+    const embDoc = (id, body) =>
+      `---\nid: ${id}\ntype: prd\ntitle: Лимит\nstatus: draft\n---\n\n# Лимит\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(embProj, 'spec', 'a.md'), embDoc('FR-001', 'Система ограничивает до 100 пользователей одновременно.'), 'utf8');
+    writeFileSync(join(embProj, 'spec', 'b.md'), embDoc('FR-002', 'Не более 50 concurrent users для одновременной работы.'), 'utf8');
+    writeFileSync(join(embProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const offRun = await runCli(['lint', '--format', 'json'], embProj);
+    const offDiags = JSON.parse(offRun.stdout).files?.[0]?.diagnostics ?? [];
+    writeFileSync(
+      join(embProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], thresholds: { embeddingDedup: 'hash' } }),
+      'utf8',
+    );
+    const onRun = await runCli(['lint', '--format', 'json'], embProj);
+    const onDiags = JSON.parse(onRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-45.2: embeddingDedup=hash добавляет парафраз-дубль SA-STR-025 поверх Jaccard',
+      onRun.status === 0 &&
+        onDiags.some((d) => d.ruleId === 'SA-STR-025') &&
+        onDiags.length >= offDiags.length,
+      `off=${offDiags.filter((d) => d.ruleId === 'SA-STR-025').length} on=${onDiags.filter((d) => d.ruleId === 'SA-STR-025').length}`,
+    );
+  } catch (err) {
+    check(`F-45.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

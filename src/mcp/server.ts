@@ -274,7 +274,18 @@ export function createServer(deps: McpDeps = {}): McpServer {
         projectKey: z.string(),
         syncMode: z.enum(['push', 'pull', 'bidirectional']).optional(),
         tracker: z
-          .enum(['jira', 'youtrack', 'gitlab', 'ado', 'azure-devops', 'confluence', 'notion'])
+          .enum([
+            'jira',
+            'youtrack',
+            'gitlab',
+            'ado',
+            'azure-devops',
+            'confluence',
+            'notion',
+            'yandex',
+            'yandex-tracker',
+            'kaiten',
+          ])
           .optional(),
         dryRun: z.boolean().optional(),
         /** F-35.1: политика конфликтов статусов и источник истины. */

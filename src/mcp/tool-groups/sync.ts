@@ -87,7 +87,11 @@ export async function runSyncJiraTool(
             ? 'confluence'
             : args.tracker === 'notion'
               ? 'notion'
-              : 'jira';
+              : args.tracker === 'yandex' || args.tracker === 'yandex-tracker'
+                ? 'yandex'
+                : args.tracker === 'kaiten'
+                  ? 'kaiten'
+                  : 'jira';
   const syncMode = typeof args.syncMode === 'string' ? args.syncMode : 'push';
   // F-35.1: dry-run — читаем, но не пишем в трекер.
   const dryRun = args.dryRun === true;
@@ -607,6 +611,203 @@ export async function runSyncJiraTool(
     }
     glResult.audit = audit;
     return applyConflictResolution(glResult);
+  }
+  if (tracker === 'yandex') {
+    // F-54.1: Яндекс Tracker (REST v2): поиск по очереди, создание/обновление задач.
+    const ytBase = (
+      process.env.YANDEX_TRACKER_BASE_URL || 'https://api.tracker.yandex.net'
+    ).replace(/\/$/, '');
+    const ytToken =
+      process.env.YANDEX_TRACKER_TOKEN ||
+      (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
+    if (!ytToken) {
+      throw new Error('sa_sync_jira (yandex) требует env YANDEX_TRACKER_TOKEN');
+    }
+    const ytFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+      fetchJsonGuarded(
+        ytBase,
+        path,
+        {
+          ...init,
+          headers: {
+            authorization: `OAuth ${ytToken}`,
+            'x-org-id': process.env.YANDEX_TRACKER_ORG_ID || '',
+            accept: 'application/json',
+            'content-type': 'application/json',
+            ...(init.headers ?? {}),
+          },
+        },
+        privacy,
+      );
+    const ytResult: Record<string, unknown> = {
+      syncMode,
+      projectKey: syncProjectKey,
+      tracker,
+      dryRun,
+    };
+    const queueQuery = encodeURIComponent(`queue:${syncProjectKey}`);
+    const existing: { key?: string; summary?: string; description?: string }[] =
+      syncMode === 'push'
+        ? []
+        : ((await ytFetch(
+            `/v2/issues/_search?queue=${encodeURIComponent(syncProjectKey)}&perPage=100`,
+          )) as typeof existing);
+    void queueQuery;
+    if (syncMode === 'pull' || syncMode === 'bidirectional') {
+      ytResult.documents = existing.map((issue) => {
+        const key = safePullKey(issue.key ?? 'ISSUE');
+        const summary = oneLine(issue.summary ?? key);
+        return {
+          path: `${key}.md`,
+          content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(issue.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+        };
+      });
+      ytResult.pulled = existing.length;
+    }
+    if (syncMode === 'push' || syncMode === 'bidirectional') {
+      const bySummary = new Map<string, string>();
+      for (const issue of existing) {
+        if (issue.summary && issue.key) bySummary.set(issue.summary, issue.key);
+      }
+      let created = 0;
+      let updated = 0;
+      const fld = (process.env.YANDEX_TRACKER_FIELD_MAPPING || '').trim();
+      const fieldMapping: Record<string, string> = fld
+        ? (JSON.parse(fld) as Record<string, string>)
+        : { summary: 'summary', description: 'description' };
+      for (const issue of exportedIssues()) {
+        const summary = oneLine(
+          String(issue.fields[fieldMapping.summary ?? 'summary'] ?? issue.key),
+        );
+        const payloadWithMapping: Record<string, unknown> = {
+          queue: syncProjectKey,
+          summary,
+          description: safeBody(
+            String(issue.fields[fieldMapping.description ?? 'description'] ?? ''),
+          ),
+        };
+        const key = bySummary.get(summary);
+        if (key) {
+          audit.push(`PATCH issue ${key}`);
+          if (!dryRun) {
+            await ytFetch(`/v2/issues/${encodeURIComponent(key)}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payloadWithMapping),
+            });
+          }
+          updated++;
+        } else {
+          audit.push(`POST issue ${summary}`);
+          if (!dryRun) {
+            await ytFetch('/v2/issues', {
+              method: 'POST',
+              body: JSON.stringify(payloadWithMapping),
+            });
+          }
+          created++;
+        }
+      }
+      ytResult.pushed = created + updated;
+      ytResult.created = created;
+      ytResult.updated = updated;
+    }
+    ytResult.audit = audit;
+    return applyConflictResolution(ytResult);
+  }
+  if (tracker === 'kaiten') {
+    // F-54.1: Kaiten (коммерческий RU-трекер) REST: списки/карточки доски по projectKey=boardId.
+    const ktBase = (process.env.KAITEN_BASE_URL || 'https://company.kaiten.ru').replace(/\/$/, '');
+    const ktToken =
+      process.env.KAITEN_TOKEN ||
+      (oidcConfigured() ? await fetchOidcAccessToken(privacy) : undefined);
+    if (!ktToken) {
+      throw new Error('sa_sync_jira (kaiten) требует env KAITEN_TOKEN');
+    }
+    const ktFetch = (path: string, init: RequestInit = {}): Promise<unknown> =>
+      fetchJsonGuarded(
+        ktBase,
+        path,
+        {
+          ...init,
+          headers: {
+            authorization: `Bearer ${ktToken}`,
+            accept: 'application/json',
+            'content-type': 'application/json',
+            ...(init.headers ?? {}),
+          },
+        },
+        privacy,
+      );
+    const ktResult: Record<string, unknown> = {
+      syncMode,
+      projectKey: syncProjectKey,
+      tracker,
+      dryRun,
+    };
+    const existing: { id?: number; title?: string; description?: string }[] =
+      syncMode === 'push'
+        ? []
+        : ((await ktFetch(
+            `/api/v1/boards/${encodeURIComponent(syncProjectKey)}/cards`,
+          )) as typeof existing);
+    if (syncMode === 'pull' || syncMode === 'bidirectional') {
+      ktResult.documents = existing.map((card) => {
+        const key = safePullKey(String(card.id ?? 'CARD'));
+        const summary = oneLine(card.title ?? key);
+        return {
+          path: `${key}.md`,
+          content: `---\nid: ${JSON.stringify(key)}\ntype: prd\ntitle: ${JSON.stringify(summary)}\nstatus: draft\n---\n\n# ${summary}\n\n${safeBody(card.description ?? '')}\n\n## Критерии приёмки\n\n- AC1: Проверяемо.\n\n## Негативный сценарий\n\nОшибка ввода.\n`,
+        };
+      });
+      ktResult.pulled = existing.length;
+    }
+    if (syncMode === 'push' || syncMode === 'bidirectional') {
+      const byTitle = new Map<string, number>();
+      for (const card of existing) {
+        if (card.title && card.id !== undefined) byTitle.set(card.title, card.id);
+      }
+      let created = 0;
+      let updated = 0;
+      const fld = (process.env.KAITEN_FIELD_MAPPING || '').trim();
+      const fieldMapping: Record<string, string> = fld
+        ? (JSON.parse(fld) as Record<string, string>)
+        : { title: 'title', description: 'description' };
+      for (const issue of exportedIssues()) {
+        const title = oneLine(String(issue.fields[fieldMapping.title ?? 'title'] ?? issue.key));
+        const body = {
+          title,
+          description: safeBody(
+            String(issue.fields[fieldMapping.description ?? 'description'] ?? ''),
+          ),
+          board_id: Number(syncProjectKey) || syncProjectKey,
+        };
+        const id = byTitle.get(title);
+        if (id !== undefined) {
+          audit.push(`PATCH card ${id}`);
+          if (!dryRun) {
+            await ktFetch(`/api/v1/cards/${id}`, {
+              method: 'PATCH',
+              body: JSON.stringify(body),
+            });
+          }
+          updated++;
+        } else {
+          audit.push(`POST card ${title}`);
+          if (!dryRun) {
+            await ktFetch(`/api/v1/cards?board_id=${encodeURIComponent(syncProjectKey)}`, {
+              method: 'POST',
+              body: JSON.stringify(body),
+            });
+          }
+          created++;
+        }
+      }
+      ktResult.pushed = created + updated;
+      ktResult.created = created;
+      ktResult.updated = updated;
+    }
+    ktResult.audit = audit;
+    return applyConflictResolution(ktResult);
   }
   if (tracker === 'youtrack') {
     const ytBase = process.env.YOUTRACK_BASE_URL?.replace(/\/$/, '');

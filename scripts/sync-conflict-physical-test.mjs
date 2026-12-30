@@ -23,6 +23,27 @@ const stub = createServer((_req, res) => {
 });
 await new Promise((r) => stub.listen(0, '127.0.0.1', r));
 const port = stub.address().port;
+// F-54.1: loopback-стабы Яндекс Tracker и Kaiten (тот же MCP-процесс).
+const yandexStub = createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' });
+  if ((req.url ?? '').includes('/v2/issues/_search')) {
+    res.end(JSON.stringify([{ key: 'QUEUE-1', summary: 'Оплата', description: 'Из Яндекс Трекера' }]));
+  } else {
+    res.end(JSON.stringify({ key: 'QUEUE-2' }));
+  }
+});
+await new Promise((r) => yandexStub.listen(0, '127.0.0.1', r));
+const yandexPort = yandexStub.address().port;
+const kaitenStub = createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' });
+  if ((req.url ?? '').includes('/cards')) {
+    res.end(JSON.stringify([{ id: 7, title: 'Оплата', description: 'Из Kaiten' }]));
+  } else {
+    res.end(JSON.stringify({ id: 8 }));
+  }
+});
+await new Promise((r) => kaitenStub.listen(0, '127.0.0.1', r));
+const kaitenPort = kaitenStub.address().port;
 const root = mkdtempSync(join(tmpdir(), 'sa-kit-conflict-phys-'));
 writeFileSync(join(root, 'sa-kit.config.json'), JSON.stringify({ include: ['*.md'] }), 'utf8');
 writeFileSync(
@@ -37,6 +58,10 @@ const child = spawn(process.execPath, [cli], {
     ...process.env,
     GITLAB_BASE_URL: `http://127.0.0.1:${port}`,
     GITLAB_TOKEN: 'gl-token',
+    YANDEX_TRACKER_BASE_URL: `http://127.0.0.1:${yandexPort}`,
+    YANDEX_TRACKER_TOKEN: 'ya-token',
+    KAITEN_BASE_URL: `http://127.0.0.1:${kaitenPort}`,
+    KAITEN_TOKEN: 'kt-token',
   },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
@@ -113,9 +138,32 @@ try {
       localWins.documents?.[0]?.status === 'approved',
     `report=${reported.conflicts?.length} skip=${skipped.pulled} localWins=${localWins.documents?.[0]?.status}`,
   );
+
+  // F-54.1: Яндекс Tracker и Kaiten через тот же MCP-процесс (env задаётся на старте ниже нельзя —
+  // поэтому стабы подняты до spawn, см. RU-блоки в начале файла не требуются: env уже задан).
+  const yandex = await callTool(5, {
+    tracker: 'yandex',
+    projectKey: 'QUEUE',
+    syncMode: 'pull',
+  });
+  const kaiten = await callTool(6, {
+    tracker: 'kaiten',
+    projectKey: '123',
+    syncMode: 'pull',
+  });
+  check(
+    'F-54.1: sa_sync_jira yandex/kaiten pull через MCP-процесс',
+    Array.isArray(yandex.documents) &&
+      Array.isArray(kaiten.documents) &&
+      yandex.documents.length >= 1 &&
+      kaiten.documents.length >= 1,
+    `yandex=${yandex.documents?.length} kaiten=${kaiten.documents?.length} err=${yandex.error ?? kaiten.error ?? ''}`,
+  );
 } finally {
   child.kill();
   stub.close();
+  yandexStub.close();
+  kaitenStub.close();
   rmSync(root, { recursive: true, force: true });
 }
 console.log(process.exitCode ? 'SYNC CONFLICT PHYSICAL TEST: FAIL' : 'SYNC CONFLICT PHYSICAL TEST: PASS');

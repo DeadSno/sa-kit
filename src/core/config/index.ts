@@ -282,8 +282,18 @@ export const SaKitConfigSchema = z.strictObject({
        * vs failUnder, как раньше); работает синхронно в CLI-линте и workspace/MCP-пути.
        */
       minFileScore: z.number().int().min(0).max(100).optional(),
+      /**
+       * F-45.2: opt-in hash-эмбеддинги для SA-STR-025 поверх Jaccard
+       * (детерминированный fallback без модели; 'off' по умолчанию).
+       */
+      embeddingDedup: z.enum(['off', 'hash']).default('off'),
     })
-    .default(() => ({ failUnder: 70, dedupMaxDocs: 500, maxDiagnosticsPerRule: 20 })),
+    .default(() => ({
+      failUnder: 70,
+      dedupMaxDocs: 500,
+      maxDiagnosticsPerRule: 20,
+      embeddingDedup: 'off' as const,
+    })),
   // Допустимые статусы документов для SA-STR-023 (P1-28.1); кастомные проекты
   // (done/active/ready) задают свой список вместо встроенного.
   statuses: z

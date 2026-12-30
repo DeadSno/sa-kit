@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (158): закрытие F-45.2 (embeddings-кандидаты поверх Jaccard)
+
+- **F-45.2**: ядро `src/core/embeddings/index.ts` — интерфейс `EmbeddingProvider`, косинусное сходство, детерминированный hash-эмбеддер (word+trigram bucketing, без сети и зависимостей), `findEmbeddingDuplicates` (кандидаты из инвертированного индекса) и синхронный `findHashEmbeddingDuplicates`; opt-in `thresholds.embeddingDedup: "hash"` в SA-STR-025 поверх Jaccard. F-45.1 (NLI-противоречия) остаётся открытой opt-in задачей: детерминированные шаблоны 039/043 уже ловят числовые противоречия, включение по умолчанию — только после гейта на внешнем корпусе.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (157): закрытие F-42.3-остаток (RU-лемматизация словарём)
+
+- **F-42.3 (остаток)**: явный словарь русских словоформ `RU_WORD_FORM_LEMMAS` в `src/core/rules/lexicon.ts` (глаголы и существительные требований: вводит→ввести, обрабатывают→обработать, операций→операция и т.п.) применяется перед стеммингом в `lemmaOf`, покрывая случаи, где правила окончаний дают неверную основу; corpus-gate при этом сохраняется (production 100%/100%).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS.
+
+### Проход 2026-12-30 (156): закрытие F-54.1 и F-54.2 (RU-трекеры и экспорт тест-кейсов)
+
+- **F-54.1**: `sa_sync_jira` дополнен трекерами `yandex|yandex-tracker` (Яндекс Tracker REST v2, `YANDEX_TRACKER_TOKEN`, маппинг полей `YANDEX_TRACKER_FIELD_MAPPING`) и `kaiten` (`KAITEN_TOKEN`, `KAITEN_FIELD_MAPPING`) с pull/push/bidirectional/dryRun и существующей conflict-машиной; физический прогон через loopback-стабы в `sync-conflict-physical-test.mjs`.
+- **F-54.2**: ядро `src/core/test-management/index.ts` (`buildTestItExport`, `buildAllureTestOpsExport`) и CLI `sa-kit export-tests --target testit|allure-testops` экспортируют AC как тест-кейсы с `externalId` (`FR-001.AC1`).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%. Задача F-54 закрыта целиком.
+
+### Проход 2026-12-30 (155): закрытие F-55.1 (остаток) и F-55.2-основное (rst/org/typ/rtf/odt/obsidian)
+
+- **F-55.1 (остаток)**: `src/core/importer/markup.ts` — чистый импорт RTF (управляющие слова, `\'xx`, назначения пропускаются), ODT (ZIP `content.xml`), Obsidian vault (Markdown-заметки с wiki-ссылками → `Связанные требования`), Google Docs export покрыт HTML-импортом (проход 149).
+- **F-55.2 (основное)**: конвертеры reStructuredText (.rst: заголовки-подчёркивания, `code-block`, списки), Org (.org: `*` заголовки, `#+BEGIN_SRC`), Typst (.typ: `=` заголовки, inline-форматирование, пропуск `#figure/#import`) и регистрация форматов в CLI `import` (`detectImportFormat` + расширения). Импорт диаграмм в граф (BPMN/draw.io/Structurizr/SysML/IDEF) остаётся отдельной подзадачей внутри F-55.2.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (154): закрытие F-43.1 (EARS-компилятор)
 
 - **F-43.1**: ядро `src/core/ears/index.ts` — `compileEarsStatement` (ubiquitous/event-driven/state-driven/unwanted/optional, RU/EN, отрицание), `buildEarsDecisionTable` с детерминированными незаполненными комбинациями (кап 2×условий), `generateEarsTestCases` (Given/When/Then + негативная ветка); CLI `sa-kit ears-compile [--format text|json] [--write-tests <dir>] [--fail-on-gaps]` пишет TC с `verifies:`-связью на исходное требование. Задача F-43 закрыта целиком.

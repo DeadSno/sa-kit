@@ -307,13 +307,13 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Всего вопросов:', 'Total questions:'],
   ['ожидается text|json', 'expected text|json'],
   [
-    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (формат определяется по --format или расширению)',
-    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (format detected by --format or extension)',
+    'Импортировать требования: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (формат определяется по --format или расширению)',
+    'Import requirements: openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (format detected by --format or extension)',
   ],
   ['path к файлу/каталогу источника', 'path to the source file/directory'],
   [
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (по умолчанию — автоопределение)',
-    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html (default — auto-detect)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (по умолчанию — автоопределение)',
+    'openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian (default — auto-detect)',
   ],
   ['каталог вывода', 'output directory'],
   [
@@ -436,6 +436,17 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['(нет)', '(none)'],
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],
   ['OpenAPI-спецификация не найдена:', 'OpenAPI spec not found:'],
+
+  // F-54.1/F-54.2: RU-трекеры и экспорт TC.
+  [
+    'Экспорт тест-кейсов (AC) в TestIT или Allure TestOps (F-54.2)',
+    'Export test cases (AC) to TestIT or Allure TestOps (F-54.2)',
+  ],
+  ['projectId целевого проекта', 'target projectId'],
+  ['suiteId (только Allure TestOps)', 'suiteId (Allure TestOps only)'],
+  ['записать JSON в файл', 'write JSON to a file'],
+  ['Неизвестный target', 'Unknown target'],
+  ['экспорт тест-кейсов записан:', 'test case export written:'],
 
   // F-58.2: уведомления о ревью.
   [
@@ -922,8 +933,8 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не читается ReqIF', 'Cannot read ReqIF'],
   ['import: сгенерировано документов:', 'import: documents generated:'],
   [
-    'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html',
-    'expected openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html',
+    'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian',
+    'expected openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian',
   ],
   ['ожидается reqif|jira', 'expected reqif|jira'],
   ['export: записан', 'export: written'],

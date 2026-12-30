@@ -79,6 +79,26 @@ Host/Origin-валидация транспорта защищает тольк�
 - **DoD** — lint gate пройден и approval подтверждён нужным числом ревьюеров.
 В gate-политике доступны поля `minApprovals`, `requireReady`, `requireDone`.
 
+## RU-трекеры и экспорт тест-кейсов (F-54.1/F-54.2)
+
+`sa_sync_jira` (MCP) поддерживает `tracker: yandex|yandex-tracker|kaiten`:
+Яндекс Tracker REST v2 (`YANDEX_TRACKER_TOKEN`, queue=`projectKey`,
+маппинг полей `YANDEX_TRACKER_FIELD_MAPPING` JSON), Kaiten REST
+(`KAITEN_TOKEN`, board=`projectKey`, `KAITEN_FIELD_MAPPING`); pull/push/bidirectional/dryRun
+и conflict-policy — как у остальных трекеров, сеть только loopback при `privacy=local-only`.
+Экспорт AC в тестовые системы: `sa-kit export-tests --target testit|allure-testops
+[--project-id] [--suite-id] [--out]` формирует REST-payload c `externalId` вида `FR-001.AC1`.
+
+## Embeddings-дедуп поверх Jaccard (F-45.2, opt-in)
+
+`thresholds.embeddingDedup: "hash"` включает для SA-STR-025 дополнительно
+детерминированные hash-эмбеддинги (`src/core/embeddings/index.ts`): кандидаты — документы
+с общими словами из инвертированного индекса, сходство — косинус по hashed word/trigram
+векторам (порог 0.5 в hash-режиме). Внешний провайдер можно подать через
+`findEmbeddingDuplicates(index, doc, provider)` (локальная или хост-модель);
+при отсутствии провайдера используется тот же детерминированный fallback
+(`source: 'jaccard-fallback'`). По умолчанию режим выключен (`off`).
+
 ## Baseline и автофиксы (CLI)
 
 ```bash
