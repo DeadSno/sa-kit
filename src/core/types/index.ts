@@ -85,6 +85,11 @@ export interface FileReport {
   id: string | null;
   score: number;
   diagnostics: Diagnostic[];
+  /**
+   * F-85.1: число требований/ID-секций, представленных файлом (для коллекций >1).
+   * В режиме scoring.mode="per-requirement" штраф файла нормируется на это число.
+   */
+  requirementCount?: number;
 }
 
 /**
@@ -147,6 +152,8 @@ export interface Report {
     score: number;
     /** P2-69.1: минимальный score по файлам — среднее скрывает отдельные плохие файлы. */
     minScore?: number;
+    /** F-85.1: режим скоринга, использованный при расчёте score/exitCode. */
+    scoringMode?: 'file' | 'per-requirement';
     metrics?: QualityMetrics;
     /**
      * Декомпозиция штрафа score по правилам (F-27.2, аддитивно в schemaVersion 1):

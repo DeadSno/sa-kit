@@ -229,9 +229,21 @@ function summarize(
       else infos++;
     }
   }
+  // F-85.1: в режиме per-requirement штраф каждого файла-коллекции нормируется
+  // на число требований (ID-секций) в нём; для обычных документов count=1 и score не меняется.
+  const scoringMode = config.scoring?.mode ?? 'file';
+  const effectiveScores = files.map((f) => {
+    if (scoringMode !== 'per-requirement') return f.score;
+    const count = Math.max(1, f.requirementCount ?? 1);
+    if (count <= 1) return f.score;
+    const penalty = f.diagnostics.reduce((s, d) => s + SEVERITY_PENALTY[d.severity], 0);
+    return Math.max(0, Math.round(100 - penalty / count));
+  });
   const score =
-    files.length === 0 ? 100 : Math.round(files.reduce((s, f) => s + f.score, 0) / files.length);
-  const minScore = files.length === 0 ? 100 : Math.min(...files.map((f) => f.score));
+    files.length === 0
+      ? 100
+      : Math.round(effectiveScores.reduce((s, v) => s + v, 0) / files.length);
+  const minScore = files.length === 0 ? 100 : Math.min(...effectiveScores);
   // P2-114.1: опциональный порог худшего файла (thresholds.minFileScore): катастрофический
   // документ не тонет в среднем score — minScore гейтится отдельно от failUnder.
   const minFileScore = config.thresholds.minFileScore;
@@ -248,6 +260,7 @@ function summarize(
     infos,
     score,
     minScore,
+    scoringMode,
     ...(metrics ? { metrics } : {}),
     ...(scoreBreakdown.byRule.length > 0 ? { scoreBreakdown } : {}),
     exitCode,
@@ -305,6 +318,8 @@ export function runStructural(
       id: doc.frontmatter?.id ?? null,
       score: scoreFor(diagnostics),
       diagnostics,
+      // F-85.1: число требований в файле (для коллекций — все ID-секции; для обычного документа — 1).
+      requirementCount: Math.max(1, collectDeclaredIds(doc).length),
     };
   });
   const metrics = computeQualityMetrics(docs, fileReports, {

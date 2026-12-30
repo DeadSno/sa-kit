@@ -4526,6 +4526,51 @@ try {
     check(`F-84.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-85.1: scoring.mode=per-requirement нормирует штраф коллекции на число требований.
+  try {
+    const scoreProj = join(tmp, 'scoring-proj');
+    mkdirSync(join(scoreProj, 'spec'), { recursive: true });
+    const sections = Array.from({ length: 30 }, (_, i) => {
+      const n = String(i + 1).padStart(3, '0');
+      const vague = [2, 9, 19].includes(i) ? ' Система работает быстро и удобно.' : '';
+      return `### FR-${n} — Требование ${i + 1}\n\nСистема должна обработать заявку ${i + 1} за 2 с.${vague}\n\n- AC1: результат за 2 с.`;
+    }).join('\n\n');
+    writeFileSync(join(scoreProj, 'spec', 'col.md'), `# Коллекция\n\n${sections}\n`, 'utf8');
+    const baseCfg = {
+      include: ['spec/**/*.md'],
+      thresholds: { failUnder: 90 },
+      rules: { 'SA-STR-001': 'off', 'SA-STR-007': 'off' },
+    };
+    writeFileSync(
+      join(scoreProj, 'sa-kit.config.json'),
+      JSON.stringify({ ...baseCfg, scoring: { mode: 'file' } }),
+      'utf8',
+    );
+    const fileRun = await runCli(['lint', '--format', 'json'], scoreProj);
+    const fileJson = JSON.parse(fileRun.stdout);
+    writeFileSync(
+      join(scoreProj, 'sa-kit.config.json'),
+      JSON.stringify({ ...baseCfg, scoring: { mode: 'per-requirement' } }),
+      'utf8',
+    );
+    const perText = await runCli(['lint', '--format', 'text'], scoreProj);
+    const perRun = await runCli(['lint', '--format', 'json'], scoreProj);
+    const perJson = JSON.parse(perRun.stdout);
+    check(
+      'F-85.1: коллекция 30 требований — file гейтит (exit 1), per-requirement проходит (exit 0), requirementCount=30',
+      fileRun.status === 1 &&
+        fileJson.summary.scoringMode === 'file' &&
+        fileJson.files[0]?.requirementCount === 30 &&
+        perText.status === 0 &&
+        perText.stdout.includes('scoring=per-requirement') &&
+        perJson.summary.scoringMode === 'per-requirement' &&
+        perJson.summary.score > fileJson.summary.score,
+      `file=${fileJson.summary.score}/${fileRun.status} per=${perJson.summary.score}/${perRun.status}`,
+    );
+  } catch (err) {
+    check(`F-85.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).
   try {
     const bad = [];

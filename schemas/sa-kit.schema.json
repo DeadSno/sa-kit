@@ -317,6 +317,26 @@
       ],
       "additionalProperties": false
     },
+    "scoring": {
+      "default": {
+        "mode": "file"
+      },
+      "type": "object",
+      "properties": {
+        "mode": {
+          "default": "file",
+          "type": "string",
+          "enum": [
+            "file",
+            "per-requirement"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
     "statuses": {
       "default": [
         "draft",
@@ -686,6 +706,7 @@
     "ids",
     "rules",
     "thresholds",
+    "scoring",
     "statuses",
     "ears",
     "trace",

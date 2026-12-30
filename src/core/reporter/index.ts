@@ -763,8 +763,10 @@ export function formatText(report: Report, locale: 'ru' | 'en' = 'ru'): string {
     lines.push(`${label}: ${notices.map((n) => `[${n.code}] ${n.message}`).join('; ')}`);
   }
   const totalLabel = locale === 'en' ? 'Total' : 'Итого';
+  // F-85.1: режим скоринга виден в text-выводе (в JSON он в summary.scoringMode).
+  const scoringSuffix = s.scoringMode === 'per-requirement' ? ' scoring=per-requirement' : '';
   lines.push(
-    `\n${totalLabel}: errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}`,
+    `\n${totalLabel}: errors=${s.errors} warnings=${s.warnings} infos=${s.infos} score=${s.score} exit=${report.exitCode}${scoringSuffix}`,
   );
   return lines.join('\n');
 }

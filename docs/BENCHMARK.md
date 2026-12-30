@@ -318,3 +318,14 @@ CLI: фразы нормализуются по пробелам и провер
 | `incrementalOneChangedMs` | 2,87 мс | 2,15…3,59 мс |
 
 Холодный однократный замер того же корпуса (`scripts/benchmark-incremental.mjs`): full 170,4 мс, incremental-first 60,8 мс, unchanged 1,1 мс, one-changed 5,6 мс — прогретый гейт измеряет минимум прогретой серии без шума загрузки parse-кэша.
+
+## Скоринг коллекций: file vs per-requirement (F-85.1, 2026-12-30)
+
+Синтетическая коллекция из 30 требований в одном файле (`### FR-001 … FR-030`, один физический файл; `collections.enabled=false`, как в ZooTicket-формате файла-коллекции), 7 предупреждений (6× SA-STR-006 «быстро/удобно» в 3 секциях + 1× SA-STR-009), суммарный штраф 21 (`warn=3`). `thresholds.failUnder=90`, SA-STR-001/007 отключены, чтобы гейт зависел только от score (сборка `dist`, Node v26.4.0):
+
+| Режим `scoring.mode` | Формула score | Score | Exit |
+|---|---|---:|---:|
+| `file` (дефолт) | `100 − 21` | 79 | 1 |
+| `per-requirement` | `100 − 21/30` (округление) | 99 | 0 |
+
+`FileReport.requirementCount=30` (по `collectDeclaredIds`), `summary.scoringMode` присутствует в JSON, text-вывод помечается `scoring=per-requirement`. Для обычного документа (`requirementCount=1`) оба режима дают идентичный score. Прогон ZooTicket в обоих режимах из задачи F-85.1 остаётся заблокирован вендорением внешнего корпуса (P2-129); приведённые числа воспроизводятся физическим сценарием `F-85.1` в `scripts/cli-physical-test.mjs`.

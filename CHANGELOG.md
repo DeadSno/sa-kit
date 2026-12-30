@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (185): закрытие F-85.1 (scoring.mode per-requirement)
+
+- **F-85.1**: добавлен `scoring.mode: "file" | "per-requirement"` (дефолт `file`, Zod-схема + перегенерированная `schemas/sa-kit.schema.json`). `FileReport.requirementCount` вычисляется в `runStructural` через `collectDeclaredIds` (для неразвёрнутой коллекции из 30 ID-секций = 30, для обычного документа = 1); в `summarize` штраф файла-коллекции в режиме `per-requirement` нормируется: `score = max(0, round(100 − penalty / requirementCount))`, средний score и `minScore` считаются по эффективным значениям; `summary.scoringMode` помечает режим в JSON, text-вывод получает суффикс `scoring=per-requirement`. Для `requirementCount=1` оба режима идентичны.
+- Юнит `tests/unit/scoring-mode.test.ts` (3 кейса: гейт file 91/exit1 vs per-req 100/exit0 при failUnder 95 на 30-требовательной коллекции с 3 warn, неизменность обычного документа, requirementCount=30 на реальном `runStructural`); физический сценарий F-85.1 в `cli-physical-test.mjs` на сгенерированной коллекции 30 секций с 7 warn: file score 79/exit 1 vs per-requirement score 99/exit 0, проверены JSON-поля и text-суффикс. Замеры и формулы — в `docs/BENCHMARK.md` (ZooTicket-прогон из исходной задачи остаётся заблокирован вендорением корпуса P2-129).
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (636/636), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (184): закрытие F-90.1 (CI-форматы GitLab/CodeClimate/Sonar)
 
 - **F-90.1**: добавлены три формата `sa-kit lint --format …` — `gitlab-codequality` (GitLab Code Quality: `description/check_name/fingerprint/severity/location.lines`), `codeclimate` (CodeClimate Issues с `type: "issue"` и `categories`), `sonar` (SonarQube Generic Issue Import: `issues[]` с `engineId: "sa-kit"`, `severity`, `primaryLocation.textRange`). Новый чистый конвертер `src/core/reporter/ci-formats.ts` (fingerprint SHA-256 по path/rule/line/message, нормализация виртуальных путей коллекций `file.md#FR-01`, severity-маппинг error→major/critical, warn→minor/MAJOR, info→info/INFO); локализация сообщений — через `translateMessage` как в остальных форматах. `ReportFormat`, `formatReport`, `parseFormat` и справка `--format` расширены; EN-фраза списка форматов обновлена.

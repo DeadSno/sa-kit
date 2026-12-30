@@ -306,6 +306,13 @@ export const SaKitConfigSchema = z.strictObject({
       maxDiagnosticsPerRule: 20,
       embeddingDedup: 'off' as const,
     })),
+  // F-85.1: режим скоринга: file — штраф на файл/документ (дефолт);
+  // per-requirement — штраф коллекции нормируется на число требований (ID-секций).
+  scoring: z
+    .strictObject({
+      mode: z.enum(['file', 'per-requirement']).default('file'),
+    })
+    .default(() => ({ mode: 'file' as const })),
   // Допустимые статусы документов для SA-STR-023 (P1-28.1); кастомные проекты
   // (done/active/ready) задают свой список вместо встроенного.
   statuses: z
