@@ -18,6 +18,7 @@ import {
   termRelationsOf,
 } from '../helpers.js';
 import { isSentenceStart, isVerbLike, tokenize } from '../lexicon.js';
+import { cachedPosAdapter } from '../pos-adapter.js';
 
 /** P2-70.3: семейство правил clarity (SA-STR-017…SA-STR-033). */
 export const CLARITY_RULES: RuleDef[] = [
@@ -53,7 +54,10 @@ export const CLARITY_RULES: RuleDef[] = [
     id: 'SA-STR-018',
     title: 'Местоимение в начале предложения без явного антецедента (нормативные разделы)',
     defaultSeverity: 'warn',
-    check: ({ doc }) => {
+    check: ({ doc, config }) => {
+      // F-42.1: опциональный POS-адаптер (wink) приоритетнее эвристик isVerbLike.
+      const posAdapter =
+        config.dictionaries?.posAdapter === 'wink' ? cachedPosAdapter('wink').adapter : undefined;
       const out: Diagnostic[] = [];
       // EN-местоимения — регистрозависимо: «IT department» — не местоимение It.
       const reRu =
@@ -107,7 +111,7 @@ export const CLARITY_RULES: RuleDef[] = [
         }
         // P1-61.4: POS-слой — местоимение-подлежащее в середине предложения
         // перед глаголом/вспомогательным («... and it shall validate ...»).
-        const tokens = tokenize(segment.text);
+        const tokens = tokenize(segment.text, posAdapter);
         for (let i = 0; i < tokens.length; i++) {
           const t = tokens[i];
           if (!t || !/^(?:it|they|he|she|we|you)$/i.test(t.word)) continue;

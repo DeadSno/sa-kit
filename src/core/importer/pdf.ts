@@ -718,7 +718,18 @@ function extractLinesFromContent(
 }
 
 /** Текстовые строки PDF в порядке страниц (`/Pages`→`/Kids`, иначе порядок в файле). */
-export function extractPdfLines(buffer: Buffer, quality?: PdfDecodeQuality): PdfLine[] {
+/**
+ * P2-115.3: внешний адаптер текста (OCR/pdf.js/qpdf) как opt-in хук.
+ * Возвращает текст или null, если адаптер недоступен/не дал результата;
+ * ядро без внешних зависимостей — вызывающий код (CLI) передаёт команду.
+ */
+export type PdfExternalTextHook = (buffer: Buffer) => string | null;
+
+export function extractPdfLines(
+  buffer: Buffer,
+  quality?: PdfDecodeQuality,
+  externalHook?: PdfExternalTextHook,
+): PdfLine[] {
   const head = buffer.subarray(0, 1024).toString('latin1');
   if (!head.includes('%PDF-')) throw new Error('Не PDF: отсутствует заголовок %PDF-');
   const latin = buffer.toString('latin1');
@@ -850,7 +861,45 @@ export function extractPdfLines(buffer: Buffer, quality?: PdfDecodeQuality): Pdf
       failedStreams > 0
         ? `не удалось распаковать поток(и): ${failedStreams} (поддерживаются фильтры FlateDecode, ASCII85Decode, ASCIIHexDecode, RunLengthDecode)`
         : 'нет текстовых потоков (возможно, сканированный документ без текстового слоя)';
+    // P2-115.3: opt-in внешний адаптер (OCR) для сканов без текстового слоя.
+    if (externalHook) {
+      let externalText: string | null = null;
+      try {
+        externalText = externalHook(buffer);
+      } catch {
+        externalText = null;
+      }
+      if (externalText && externalText.trim()) {
+        if (quality) {
+          quality.totalChars += externalText.length;
+          quality.riskyRatio = 0;
+        }
+        return externalText
+          .split(/\r?\n/)
+          .map((text) => ({ text: text.trim(), page: 1 }))
+          .filter((l) => l.text);
+      }
+    }
     throw new Error(`Не удалось извлечь текст из PDF: ${detail}`);
+  }
+  // P2-115.3: рискованное WinAnsi-декодирование и доступный хук — предпочитаем внешний текст.
+  if (externalHook && quality && quality.totalChars > 0) {
+    quality.riskyRatio = (quality.winAnsiChars + quality.replacementChars) / quality.totalChars;
+    if (quality.riskyRatio > 0.3) {
+      let externalText: string | null = null;
+      try {
+        externalText = externalHook(buffer);
+      } catch {
+        externalText = null;
+      }
+      if (externalText && externalText.trim()) {
+        quality.riskyRatio = 0;
+        return externalText
+          .split(/\r?\n/)
+          .map((text) => ({ text: text.trim(), page: 1 }))
+          .filter((l) => l.text);
+      }
+    }
   }
   return lines;
 }

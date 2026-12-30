@@ -1,0 +1,10 @@
+{
+  "id": "sa-kit-requirements",
+  "name": "SA-Kit Requirements Linter",
+  "version": "0.0.5",
+  "minAppVersion": "1.4.0",
+  "description": "Lint требований SA-Kit прямо в vault аналитика (LSP + быстрый линт)",
+  "author": "Vladislav (DeadSno)",
+  "authorUrl": "https://github.com/DeadSno/sa-kit",
+  "isDesktopOnly": true
+}

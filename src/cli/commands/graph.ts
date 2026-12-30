@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
   applySaKitPreset,
@@ -9,6 +11,8 @@ import {
   graphHotspots,
   graphTestSelection,
   graphWhatIfRemove,
+  mergeDiagramIntoGraph,
+  parseDiagram,
   queryGraph,
   workspaceFor,
 } from '../../core/index.js';
@@ -32,6 +36,12 @@ export function registerGraphCommand(program: Command, io: CliIo, collector: Doc
     .option('--hotspots [n]', 'risk hotspots: топ-N узлов по степени (F-47.2)')
     .option('--select-tests <id>', 'выбор тестов по impact узла: pytest/jest команды (F-47.3)')
     .option(
+      '--diagram <path>',
+      'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',
+      (v: string, prev: string[]) => [...prev, v],
+      [] as string[],
+    )
+    .option(
       '--preset <name>',
       'пресет конвенций (zooticket|speckit|openspec|gost), повторяемая',
       (v: string, prev: string[]) => [...prev, v],
@@ -50,7 +60,12 @@ export function registerGraphCommand(program: Command, io: CliIo, collector: Doc
           config = applySaKitPreset(config, preset);
         if (opts.collections) config.collections.enabled = true;
         const docs = collector.collectDocs([], config, cwd);
-        const graph = buildRequirementGraph(docs, { includeAc: opts.ac === true });
+        let graph = buildRequirementGraph(docs, { includeAc: opts.ac === true });
+        // F-55.2: импорт диаграмм (BPMN/draw.io/Structurizr/IDEF) как узлов графа.
+        for (const diagramPath of (opts.diagram as string[]) ?? []) {
+          const text = readFileSync(resolve(cwd, diagramPath), 'utf8');
+          graph = mergeDiagramIntoGraph(graph, parseDiagram(text));
+        }
         const queryMode =
           typeof opts.query === 'string' ||
           typeof opts.whatIf === 'string' ||

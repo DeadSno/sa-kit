@@ -16,9 +16,7 @@
 
 ## Деталь: Импорт PDF
 
-### Задача P2-115 (остаток): внешний адаптер для сложных/сканированных PDF
-Закрыто кодом: `PdfDecodeQuality` (`src/core/importer/pdf.ts`), счётчик не-ASCII WinAnsi-fallback + `\uFFFD`, предупреждение в CLI `import` при >30% риска, регрессии на CP1251- и ToUnicode-фикстурах.
-- Подзадача P2-115.3 (opt-in, позже): адаптер pdf.js/qpdf или OCR-хук для сложных/сканированных PDF отдельной зависимостью — ядро остаётся без внешних зависимостей (`pdf.ts:4`).
+
 
 ## Деталь: Архитектура ядра
 
@@ -40,10 +38,9 @@
 Закрыто: команда `saKit.reviewWithHostModel` (LM API), цепочка вынесена в core `reviewWithHostModel` и покрыта unit-тестом с фейковой моделью (F-08.3 как логика).
 - Подзадача F-08.3 (остаток): Живая интеграционная проверка в VS Code хосте с LM-провайдером (в CI недоступна).
 
-### Задача F-56 (остаток): редакторские клиенты
-Закрыто: Neovim-плагин (`editors/neovim/`) и Zed extension (`editors/zed/`) поверх LSP, физически проверен контракт LSP-бэкенда (проход 152); VS Code extension — `vscode-extension/`.
-- Подзадача F-56.1b: живой прогон плагинов в Neovim и сборка Zed WASM при наличии соответствующего toolchain (в CI недоступны).
-- Подзадача F-56.2: JetBrains через LSP4IJ; Obsidian plugin (lint требований прямо в vault аналитика).
+### Задача F-56 (остаток): живые прогоны редакторских клиентов
+Закрыто кодом: Neovim (`editors/neovim/`), Zed (`editors/zed/`), Obsidian (`editors/obsidian/`), JetBrains LSP4IJ (`editors/jetbrains-lsp4ij/`), VS Code (`vscode-extension/`) — все поверх одного LSP-контракта, физически проверен бэкенд.
+- Подзадача F-56.1b: живой прогон плагинов в Neovim/Zed/Obsidian/JetBrains и сборка Zed WASM при наличии соответствующего toolchain (в CI недоступны).
 
 ## Деталь: Экосистема, локализация и видимость
 
@@ -62,15 +59,13 @@
 
 ### Задача F-42: Опциональный POS-адаптер и языки словарей (поверх существующего lexicon-слоя)
 Предпосылки аудита Qwen подтверждены `docs/BENCHMARK.md`, а не изобретены: ReqEval SA-STR-018 P=55%/R=11% (`BENCHMARK.md:210`), INCOSE R18→SA-STR-028 R=38% (`:242`) — задокументированы как сознательные ограничения без POS-анализа (`:210,244`). С тех пор добавлен лёгкий слой `src/core/rules/lexicon.ts` (`lemmaOf:38`, `isVerbLike:208`, `tokenize:219`) и на собственном external-labeled (263 кейса) 018 даёт 100%/100% (прогон `corpus-eval --external-labeled`, 2026-12-29) — но внешние ReqEval/INCOSE-корпуса перепроверить нечем (в репозитории отсутствуют). Словарные языки сейчас ru/en/de/fr (`src/core/config/index.ts:535`), есть `dictionaries.stemmed` (`:538`).
-- Подзадача F-42.1: opt-in POS-адаптер (wink-nlp/compromise для EN; RU — морфословарь/расширение lexicon) за интерфейсом `lexicon.ts`; ядро по умолчанию детерминировано и без новых зависимостей.
+- Подзадача F-42.1: закрыта проходом 160 (интерфейс `PosAdapter`, загрузчик wink с fallback, `dictionaries.posAdapter`, подключение в SA-STR-018).
 - Подзадача F-42.2: перемер на ReqEval/INCOSE при подключении корпусов (`corpus-eval --reqeval-dir/--incose-csv`), числа — в BENCHMARK.md; расширение 018/028 без POS-гейта P/R не делать.
 
 
 
 
-### Задача F-45 (остаток): NLI-противоречия парафраз (opt-in)
-Числовые противоречия одного параметра ловит SA-STR-043; полярность при идентичном предикате — SA-STR-039. Embeddings-дедуп закрыт проходом 158 (`src/core/embeddings/index.ts`, `thresholds.embeddingDedup: hash`).
-- Подзадача F-45.1: opt-in NLI/cross-encoder для парафразных противоречий поверх шаблонов 039/043; включение по умолчанию — только после гейта на внешнем корпусе.
+
 
 
 
@@ -88,14 +83,10 @@
 
 
 
-### Задача F-55 (остаток): импорт диаграмм в граф
-Закрыто: HTML/Confluence storage (149), OpenAPI drift (135), rst/org/typ/rtf/odt/Obsidian vault (155). Проверки диаграмм есть (Mermaid/PlantUML/Graphviz/BPMN/DFD/ER/UML — SA-STR-037/040/046/048/049/052/053), импорта диаграмм как узлов графа нет.
-- Подзадача F-55.2 (остаток): импорт диаграмм BPMN XML (Camunda), draw.io, Structurizr/C4, SysML v2, IDEF0/IDEF1X в граф.
 
-### Задача F-57: Browser-playground на сайте и (позже) team server
-Подтверждено по коду: ядро плотно зависит от node:fs/node:crypto (21 импорт в `src/core/**` на HEAD `4bf577c`), сборка — только node22-target; сайт `docs/site/` есть (F-20 закрыто кодом), живого демо нет. Team server: локальная JSONL-история есть (dashboard), командного сервера нет.
-- Подзадача F-57.1: выделить browser-core (parser/rules без fs/crypto: интерфейс хеша вместо node:crypto) и собрать playground: «вставь требование — получи диагностики» на docs/site.
-- Подзадача F-57.2: пересмотр ADR-7 при появлении browser-артефакта (`docs/ARCHITECTURE.md:22`, связь с P2-117.4).
+
+### Задача F-57 (остаток): self-hosted team server
+Закрыто: F-57.1 (браузерное ядро `src/browser/`, шиммы `node:*`, tsup-бандл `dist/browser/sa-kit-browser.global.js`, playground `docs/site/playground.html` — физически проверен в изолированном VM без Node-рантайма), F-57.2 (ADR-7 в `docs/ARCHITECTURE.md` обновлён).
 - Подзадача F-57.3 (только после первых живых пользователей): self-hosted team server — history storage + командный дашборд; local-first сохранить как дефолт.
 
 

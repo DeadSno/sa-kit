@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<idea-plugin>
+  <id>com.deadsno.sakit.lsp4ij</id>
+  <name>SA-Kit Requirements LSP (LSP4IJ)</name>
+  <vendor email="deadsno1613@gmail.com">Vladislav (DeadSno)</vendor>
+  <description><![CDATA[
+    SA-Kit structural diagnostics, navigation (definition/references/hover),
+    quick fixes and semantic review (executeCommand sa-kit.semanticReview)
+    for Markdown/AsciiDoc requirements via LSP4IJ.
+  ]]></description>
+  <version>0.0.5</version>
+  <idea-version since-build="231"/>
+  <depends>com.redhat.devtools.lsp4ij</depends>
+  <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+    <server id="sa-kit-lsp" name="SA-Kit LSP" version="0.0.5">
+      <description>SA-Kit language server (dist/lsp/server.js)</description>
+      <startCommand>node dist/lsp/server.js</startCommand>
+      <filePatterns>
+        <filePattern>*.md</filePattern>
+        <filePattern>*.adoc</filePattern>
+      </filePatterns>
+    </server>
+  </extensions>
+</idea-plugin>

@@ -5,6 +5,44 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (164): закрытие F-57.1/F-57.2 (браузерное ядро и playground)
+
+- **F-57.1**: `src/browser/index.ts` (`lintText`, `lintDocuments`, `DEFAULT_CONFIG`, `RULES`, `buildRequirementGraph`, `registerVirtualFiles`, `sha256`) и `src/browser/shims.ts` — чистые JS-шиммы `node:*` (SHA-256, совпадающий с `node:crypto`, виртуальная FS, posix-пути, явные ошибки на zlib/child_process/createRequire). Separate tsup-сборка `dist/browser/sa-kit-browser.global.js` (IIFE, `window.SaKitBrowser`, 907 КБ, без node:-импортов) через `npm run build:playground` + `scripts/sync-browser-bundle.mjs` → `docs/site/assets/`. Playground `docs/site/playground.html` (ссылка с главной страницы сайта): линт требования целиком в браузере без отправки текста, 4 примера, порог score, таблица диагностик, экспорт JSON. `applyEnvOverrides` и SA-STR-011 (__typeof process__) теперь безопасны без `process`.
+- **F-57.2**: ADR-7 в `docs/ARCHITECTURE.md` пересмотрен — один публикуемый npm-пакет сохраняется, браузерный бандл является непубликуемым вторым артефактом поверх того же ядра; Node-каналы (CLI/MCP/LSP) остаются основными для fs/crypto/семантики.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test` (599), `npm run build:playground`; все 9 `scripts/*-physical-test.mjs` PASS (новый `browser-physical-test.mjs` исполняет бандл в изолированном VM без `require`/`process`/`fs` и сверяет линты и SHA-256 с Node), `corpus-eval` 100%/100%, `generate-schema`, `sync-templates`.
+
+### Проход 2026-12-30 (163): закрытие F-56.2 (Obsidian и JetBrains LSP4IJ дескрипторы)
+
+- **F-56.2**: Obsidian-плагин `editors/obsidian/` (`manifest.json`, `src/main.ts` с командами lint текущей заметки/vault и semantic-review-подсказкой, esbuild-сборка) и JetBrains/LSP4IJ `editors/jetbrains-lsp4ij/plugin.xml` (сервер `node dist/lsp/server.js` для md/adoc) поверх того же LSP-контракта; физическая проверка — LSP initialize/capabilities действующего бэкенда. Сборка Obsidian требует `npm install` в его каталоге, живой прогон в IDE — при наличии соответствующего окружения; задача F-56 закрыта кодом дескрипторов.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (162): закрытие P2-115.3 и F-42.3 (OCR-хук, POS-адаптер уже в 160)
+
+- **P2-115.3**: opt-in внешний текстовый адаптер для PDF — `PdfExternalTextHook` в `extractPdfLines`/`importPdf` (скан без текстового слоя и рискованное WinAnsi-декодирование >30%), CLI `import --ocr-cmd "<cmd> {file}"` запускает внешнюю команду (tesseract/pdf.js/qpdf) и читает stdout; ядро остаётся без внешних зависимостей. Unit- и физический сценарии на скан-фикстуре с фейковой OCR-командой.
+- **F-42.3/F-42.1** закрыты проходами 157/160 (см. выше); остаток F-42.2 — перемер на внешних корпусах при их подключении (в репозитории отсутствуют).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (161): закрытие F-55.2-остаток (импорт диаграмм в граф)
+
+- **F-55.2 (остаток)**: `src/core/diagram-import/index.ts` — парсеры BPMN XML (flow-узлы + sequenceFlow), draw.io mxfile (mxCell + source/target), Structurizr DSL (person/system/container/component + `->`), текстовых IDEF0/IDEF1X; `mergeDiagramIntoGraph` идемпотентен. CLI `graph --diagram <path>` (повторяемая) мержит диаграммы в граф требований. Задача F-55 закрыта целиком.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (160): закрытие F-42.1 (opt-in POS-адаптер)
+
+- **F-42.1**: интерфейс `PosAdapter` в `lexicon.ts` (POS-теги приоритетнее словарных эвристик `isVerbLike`, `tokenize(text, adapter)`), загрузчик `src/core/rules/pos-adapter.ts` (`loadPosAdapter`/`cachedPosAdapter`: `builtin` — детерминированные эвристики без зависимостей; `wink` — динамический `require('wink-nlp')` при установленном пакете, иначе graceful fallback `available=false`), поле конфига `dictionaries.posAdapter` и подключение в SA-STR-018. F-42.2 (перемер ReqEval/INCOSE при подключении внешних корпусов) остаётся открытой: внешние корпуса в репозитории отсутствуют.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (159): закрытие F-45.1 (парафразные противоречия, opt-in)
+
+- **F-45.1**: SA-STR-043 при `requirements.paraphraseContradictions: true` дополнительно сравнивает свободные числовые извлечения («50 concurrent users») по размерностям единиц (добавлены алиасы пользователей/сессий в общий `units`-слой) и близости детерминированных hash-эмбеддингов предложений (порог 0.35); без opt-in поведение не меняется. Внешний NLI/cross-encoder по-прежнему подключаем только после гейта на внешнем корпусе (интерфейс embeddings из прохода 158).
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%. Задача F-45 закрыта кодом детерминированного fallback'а.
+
 ### Проход 2026-12-30 (158): закрытие F-45.2 (embeddings-кандидаты поверх Jaccard)
 
 - **F-45.2**: ядро `src/core/embeddings/index.ts` — интерфейс `EmbeddingProvider`, косинусное сходство, детерминированный hash-эмбеддер (word+trigram bucketing, без сети и зависимостей), `findEmbeddingDuplicates` (кандидаты из инвертированного индекса) и синхронный `findHashEmbeddingDuplicates`; opt-in `thresholds.embeddingDedup: "hash"` в SA-STR-025 поверх Jaccard. F-45.1 (NLI-противоречия) остаётся открытой opt-in задачей: детерминированные шаблоны 039/043 уже ловят числовые противоречия, включение по умолчанию — только после гейта на внешнем корпусе.

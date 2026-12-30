@@ -4107,5 +4107,137 @@ try {
     check(`F-45.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-45.1: парафразные противоречия SA-STR-043 только при opt-in.
+  try {
+    const paraProj = join(tmp, 'paraphrase-proj');
+    mkdirSync(join(paraProj, 'spec'), { recursive: true });
+    const paraDoc = (id, body) =>
+      `---\nid: ${id}\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(paraProj, 'spec', 'a.md'), paraDoc('FR-001', 'Система должна ограничивать до 100 пользователей одновременно.'), 'utf8');
+    writeFileSync(join(paraProj, 'spec', 'b.md'), paraDoc('FR-002', 'Не более 50 concurrent users должно быть одновременно.'), 'utf8');
+    writeFileSync(join(paraProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const offRun = await runCli(['lint', '--format', 'json'], paraProj);
+    const offDiags = JSON.parse(offRun.stdout).files?.flatMap((f) => f.diagnostics) ?? [];
+    writeFileSync(
+      join(paraProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], requirements: { paraphraseContradictions: true } }),
+      'utf8',
+    );
+    const onRun = await runCli(['lint', '--format', 'json'], paraProj);
+    const onDiags = JSON.parse(onRun.stdout).files?.flatMap((f) => f.diagnostics) ?? [];
+    check(
+      'F-45.1: paraphraseContradictions ловит 100 пользователей vs 50 concurrent users только с opt-in',
+      !offDiags.some((d) => d.message.includes('парафразное')) &&
+        onDiags.some((d) => d.ruleId === 'SA-STR-043' && d.message.includes('парафразное противоречие')),
+      `off=${offDiags.filter((d) => d.ruleId === 'SA-STR-043').length} on=${onDiags.filter((d) => d.ruleId === 'SA-STR-043').length}`,
+    );
+  } catch (err) {
+    check(`F-45.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-42.1: posAdapter=wink без установленной зависимости — graceful fallback на builtin.
+  try {
+    const posProj = join(tmp, 'pos-adapter-proj');
+    mkdirSync(join(posProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(posProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], dictionaries: { languages: ['en'], posAdapter: 'wink' } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(posProj, 'spec', 'us.md'),
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nAs a user, I want login, so that I see orders.\n\nThe system shall store data. It shall validate input.\n\n## Критерии приёмки\n\n- AC1: Responds within 2 seconds.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const posRun = await runCli(['lint', '--format', 'json'], posProj);
+    const posDiags = JSON.parse(posRun.stdout).files?.[0]?.diagnostics ?? [];
+    check(
+      'F-42.1: posAdapter=wink без пакета не ломает lint (fallback builtin, exit не 2)',
+      posRun.status !== 2 && posDiags.some((d) => d.ruleId === 'SA-STR-018'),
+      `status=${posRun.status} 018=${posDiags.filter((d) => d.ruleId === 'SA-STR-018').length}`,
+    );
+  } catch (err) {
+    check(`F-42.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-55.2: импорт диаграмм BPMN/draw.io как узлов графа через CLI.
+  try {
+    const diaProj = join(tmp, 'diagram-import-proj');
+    mkdirSync(join(diaProj, 'spec'), { recursive: true });
+    writeFileSync(join(diaProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(diaProj, 'spec', 'fr.md'),
+      '---\nid: FR-001\ntype: prd\ntitle: Оплата\nstatus: draft\n---\n\n# Оплата\n\nСистема принимает оплату.\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(diaProj, 'process.bpmn'),
+      '<definitions><process id="p1"><startEvent id="s1" name="Старт"/><userTask id="t1" name="Оплата"/><endEvent id="e1" name="Конец"/><sequenceFlow id="f1" sourceRef="s1" targetRef="t1"/><sequenceFlow id="f2" sourceRef="t1" targetRef="e1"/></process></definitions>',
+      'utf8',
+    );
+    writeFileSync(
+      join(diaProj, 'arch.drawio'),
+      '<mxfile><diagram><mxGraphModel><root><mxCell id="a" value="API"/><mxCell id="b" value="БД"/><mxCell id="e1" edge="1" source="a" target="b"/></root></mxGraphModel></diagram></mxfile>',
+      'utf8',
+    );
+    const diaRun = await runCli(
+      ['graph', '--diagram', 'process.bpmn', '--diagram', 'arch.drawio', '--format', 'json'],
+      diaProj,
+    );
+    const diaGraph = JSON.parse(diaRun.stdout);
+    const ids = (diaGraph.nodes ?? []).map((n) => n.id);
+    check(
+      'F-55.2: graph --diagram импортирует BPMN и draw.io узлы/рёбра в граф',
+      diaRun.status === 0 &&
+        ids.includes('t1') &&
+        ids.includes('a') &&
+        ids.includes('FR-001') &&
+        (diaGraph.edges ?? []).some((e) => e.from === 's1' && e.to === 't1') &&
+        (diaGraph.edges ?? []).some((e) => e.from === 'a' && e.to === 'b'),
+      `nodes=${ids.join(',')} edges=${(diaGraph.edges ?? []).length}`,
+    );
+  } catch (err) {
+    check(`F-55.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P2-115.3: OCR-хук для скан-PDF через CLI --ocr-cmd (фейковая команда на Node).
+  try {
+    const ocrProj = join(tmp, 'ocr-hook-proj');
+    mkdirSync(ocrProj, { recursive: true });
+    writeFileSync(join(ocrProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const fakeOcr = join(ocrProj, 'fake-ocr.cjs');
+    writeFileSync(
+      fakeOcr,
+      "process.stdout.write('FR-001 Оплата\\nСистема должна принимать оплату за 2 секунды.\\n');",
+      'utf8',
+    );
+    // PDF без текстового слоя (только графики) — встроенный ридер падает без хука.
+    const scanPdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n', 'latin1'),
+      Buffer.from(
+        '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 22 >>\nstream\n1 0 0 rg 0 0 10 10 re f\nendstream\nendobj\ntrailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n',
+        'latin1',
+      ),
+    ]);
+    writeFileSync(join(ocrProj, 'scan.pdf'), scanPdf);
+    const noHook = await runCli(['import', 'scan.pdf', '--output', 'out'], ocrProj);
+    const hookRun = await runCli(
+      ['import', 'scan.pdf', '--output', 'out2', '--ocr-cmd', `node ${fakeOcr} {file}`],
+      ocrProj,
+    );
+    const ocrDoc = existsSync(join(ocrProj, 'out2', 'FR-001.md'))
+      ? readFileSync(join(ocrProj, 'out2', 'FR-001.md'), 'utf8')
+      : '';
+    check(
+      'P2-115.3: без OCR-хука скан-PDF отклоняется; с --ocr-cmd импортируется через внешний адаптер',
+      noHook.status === 2 &&
+        hookRun.status === 0 &&
+        ocrDoc.includes('принимать оплату'),
+      `noHook=${noHook.status} hook=${hookRun.status} doc=${ocrDoc.length}`,
+    );
+  } catch (err) {
+    check(`P2-115.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

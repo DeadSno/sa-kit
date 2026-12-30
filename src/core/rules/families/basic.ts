@@ -541,7 +541,7 @@ export const BASIC_RULES: RuleDef[] = [
       // LSP-URI могут различаться регистром одного сегмента) — иначе проверка
       // молча пропускала ссылку, считая её «вне воркспейса». На POSIX регистр значим.
       const fold =
-        process.platform === 'win32'
+        typeof process !== 'undefined' && process.platform === 'win32'
           ? (s: string): string => s.toLowerCase()
           : (s: string): string => s;
       const rootCmp = root ? fold(root) : undefined;

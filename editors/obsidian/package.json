@@ -1,0 +1,14 @@
+{
+  "name": "sa-kit-obsidian",
+  "version": "0.0.5",
+  "description": "Obsidian plugin: SA-Kit требования-линейка в vault аналитика",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --outfile=main.js --format=cjs --platform=node --external:obsidian"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "obsidian": "latest"
+  }
+}

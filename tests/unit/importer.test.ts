@@ -620,6 +620,27 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     expect(() => importHtml('просто текст', 'bad.html')).toThrow(/Не HTML/);
   });
 
+  // P2-115.3: внешний OCR-хук для скан-PDF без текстового слоя.
+  it('P2-115.3: importPdf использует внешний хук, когда встроенный ридер не извлёк текст', () => {
+    const scanned = makePdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << >> >>',
+      '<< /Length 0 >>',
+      pdfStream('1 0 0 rg 0 0 10 10 re f'),
+      '<< /Length 0 >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ]);
+    expect(() => importPdf(scanned, 'scan.pdf')).toThrow(/Не удалось извлечь текст/);
+    const docs = importPdf(
+      scanned,
+      'scan.pdf',
+      undefined,
+      () => 'FR-001 Оплата\nСистема должна принимать оплату за 2 секунды.',
+    );
+    expect(docs[0]?.content).toContain('принимать оплату');
+  });
+
   // F-55.1/F-55.2: rst/org/typ/rtf/obsidian.
   it('F-55.2: rst/org/typ конвертируются в Markdown с заголовками и кодом', () => {
     const rst = rstToMarkdown(

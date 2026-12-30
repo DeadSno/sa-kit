@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SA-Kit — playground (линт требований в браузере)</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#0d1117;color:#c9d1d9;line-height:1.5}
+  header,main{max-width:960px;margin:0 auto;padding:1.5rem 1rem}
+  h1{color:#f0f6fc;margin:.2rem 0} a{color:#58a6ff}
+  code{background:#161b22;padding:.1rem .35rem;border-radius:4px}
+  textarea,select,button{font:inherit}
+  textarea{width:100%;min-height:260px;box-sizing:border-box;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:8px;padding:.8rem;tab-size:2}
+  select,button{background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:.4rem .7rem}
+  button{cursor:pointer;background:#238636;border-color:#2ea043}
+  .row{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;margin:.75rem 0}
+  .card{border:1px solid #30363d;border-radius:8px;padding:1rem 1.25rem;margin:1rem 0}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{text-align:left;border-bottom:1px solid #30363d;padding:.45rem .4rem;vertical-align:top}
+  .error{color:#f85149}.warn{color:#d29922}.info{color:#58a6ff}
+  .score{font-size:1.4rem;font-weight:700;color:#3fb950}
+  .note{color:#8b949e;font-size:.9rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>SA-Kit playground</h1>
+  <p>Детерминированная структурная проверка требований (SA-STR-001…056) <strong>целиком в браузере</strong>: текст никуда не отправляется, сервер не нужен.</p>
+  <p><a href="index.html">← На главную</a> · <a href="kata.html">Тренажёр (kata)</a></p>
+</header>
+<main>
+  <div class="card">
+    <div class="row">
+      <label for="example">Пример:</label>
+      <select id="example">
+        <option value="good">Хорошая user story</option>
+        <option value="vague">Размытое требование</option>
+        <option value="nfr">NFR без метрики</option>
+        <option value="bad">Много нарушений</option>
+      </select>
+      <label for="failUnder">Порог score:</label>
+      <select id="failUnder">
+        <option value="70">70 (по умолчанию)</option>
+        <option value="90">90</option>
+        <option value="100">100</option>
+      </select>
+      <button id="run">Проверить</button>
+    </div>
+    <textarea id="source" spellcheck="false" aria-label="Текст требования"></textarea>
+    <p class="note">Поддерживается frontmatter YAML, Markdown/AsciiDoc, несколько документов подряд. Экспорт отчёта: <button id="copy">скопировать JSON</button></p>
+  </div>
+  <div class="card" id="result" aria-live="polite">
+    <p>Нажмите «Проверить», чтобы получить диагностики.</p>
+  </div>
+  <p class="note" id="meta"></p>
+</main>
+<script src="./assets/sa-kit-browser.global.js"></script>
+<script>
+const { lintText, RULES, version } = window.SaKitBrowser;
+
+const examples = {
+  good: `---
+id: US-001
+type: user-story
+title: Вход в систему
+status: draft
+---
+
+# US-001: Вход в систему
+
+Как зарегистрированный пользователь, я хочу входить в систему по логину и паролю,
+чтобы получить доступ к своим заказам.
+
+## Критерии приёмки
+
+- AC1: При верном пароле главная страница открывается за 2 с.
+- AC2: После 3 неверных попыток учётная запись блокируется на 15 минут.
+
+## Негативный сценарий
+
+При пустом пароле форма показывает ошибку «Заполните пароль».
+`,
+  vague: `---
+id: FR-001
+type: prd
+title: Отчёт
+status: draft
+---
+
+# FR-001: Отчёт
+
+Система должна обеспечивать быстрый и удобный отчёт по заказам.
+`,
+  nfr: `---
+id: NFR-001
+type: nfr
+title: Производительность
+status: draft
+---
+
+# NFR-001: Производительность
+
+Система должна работать быстро при высокой нагрузке.
+`,
+  bad: `Требование без шапки: система должна работать хорошо, быстро и надёжно,
+а также поддерживать только 100 пользователей и более 100 пользователей.
+`,
+};
+
+const $ = (id) => document.getElementById(id);
+$('source').value = examples.good;
+$('meta').textContent = `SA-Kit ${version} · convergent-structural core · ${RULES.length} правил в браузерном бандле`;
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+let lastReport = null;
+
+function render() {
+  const report = lintText($('source').value, {
+    configOverrides: { thresholds: { failUnder: Number($('failUnder').value) } },
+  });
+  lastReport = report;
+  const s = report.summary;
+  const diags = report.files.flatMap((f) => f.diagnostics.map((d) => ({ ...d, path: f.path })));
+  const scoreClass = s.score >= 90 ? 'score' : 'error';
+  let html = `<div class="${scoreClass}">Score: ${s.score}</div>
+    <p class="note">Ошибок: ${s.errors} · предупреждений: ${s.warnings} · info: ${s.infos} · файлов: ${report.files.length}</p>`;
+  if (diags.length === 0) {
+    html += '<p>Нарушений не найдено.</p>';
+  } else {
+    html += `<table><thead><tr><th>Правило</th><th>Серьёзность</th><th>Позиция</th><th>Сообщение</th></tr></thead><tbody>`;
+    for (const d of diags) {
+      html += `<tr><td><code>${esc(d.ruleId)}</code></td>
+        <td class="${esc(d.severity)}">${esc(d.severity)}</td>
+        <td>${esc(d.path)}:${d.range.start.line}:${d.range.start.column}</td>
+        <td>${esc(d.message)}</td></tr>`;
+    }
+    html += '</tbody></table>';
+  }
+  $('result').innerHTML = html;
+}
+
+$('run').addEventListener('click', render);
+$('example').addEventListener('change', (e) => { $('source').value = examples[e.target.value] ?? ''; render(); });
+$('failUnder').addEventListener('change', render);
+$('copy').addEventListener('click', async (e) => {
+  await navigator.clipboard.writeText(JSON.stringify(lastReport, null, 2));
+  const btn = e.target;
+  btn.textContent = 'скопировано';
+  setTimeout(() => { btn.textContent = 'скопировать JSON'; }, 1500);
+});
+render();
+</script>
+</body>
+</html>

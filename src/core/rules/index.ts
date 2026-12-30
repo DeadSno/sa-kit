@@ -53,6 +53,13 @@ export {
   isMeasurableAcItem,
   regexCacheSize,
 } from './helpers.js';
+export type { PosAdapter } from './lexicon.js';
+export {
+  cachedPosAdapter,
+  type LoadedPosAdapter,
+  loadPosAdapter,
+  type PosAdapterName,
+} from './pos-adapter.js';
 
 // P2-70.3/P2-71: единый реестр правил по семействам; порядок сохранён identically исходному.
 const ALL_FAMILY_RULES = [...BASIC_RULES, ...CLARITY_RULES, ...STRUCTURE_RULES, ...ADVANCED_RULES];

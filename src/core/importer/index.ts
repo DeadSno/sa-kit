@@ -597,8 +597,9 @@ export function importPdf(
   buffer: Buffer,
   fileName = 'document.pdf',
   quality?: PdfDecodeQuality,
+  externalHook?: (buffer: Buffer) => string | null,
 ): ImportedMarkdownDoc[] {
-  const lines = extractPdfLines(buffer, quality);
+  const lines = extractPdfLines(buffer, quality, externalHook);
   const used = new Set<string>();
   const docs: ImportedMarkdownDoc[] = [];
   const idHeadRe = /^(?:\d+(?:\.\d+)*\.?\s+)?((?:US|UC|FR|NFR)(?:-[A-Z]{2,4})?-\d{2,6})\b\s*(.*)$/;

@@ -437,6 +437,12 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],
   ['OpenAPI-спецификация не найдена:', 'OpenAPI spec not found:'],
 
+  // P2-115.3: OCR-хук для PDF.
+  [
+    'внешняя команда OCR для скан-PDF (opt-in; {file} — путь к временному файлу, stdout — текст)',
+    'external OCR command for scanned PDFs (opt-in; {file} is the temp file path, stdout is text)',
+  ],
+
   // F-54.1/F-54.2: RU-трекеры и экспорт TC.
   [
     'Экспорт тест-кейсов (AC) в TestIT или Allure TestOps (F-54.2)',
@@ -505,6 +511,12 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Политика гейта:', 'Gate policy:'],
   ['пройдена', 'passed'],
   ['нарушений', 'violations'],
+
+  // F-55.2: импорт диаграмм.
+  [
+    'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',
+    'import a diagram (BPMN/draw.io/Structurizr/IDEF) as graph nodes, repeatable (F-55.2)',
+  ],
 
   // F-43.1: EARS-компилятор.
   [

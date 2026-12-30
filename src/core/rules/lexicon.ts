@@ -9,8 +9,21 @@ export interface LexToken {
   word: string;
   lower: string;
   lemma: string;
+  /** F-42.1: POS-тег адаптера, если задан (null — эвристика по умолчанию). */
+  pos?: string | null;
   start: number;
   end: number;
+}
+
+/**
+ * F-42.1: интерфейс внешнего POS-адаптера. Реализации могут переопределить
+ * эвристики isVerbLike через тег VERB/AUX; отсутствие адаптера — поведение
+ * по умолчанию без новых зависимостей.
+ */
+export interface PosAdapter {
+  name: string;
+  /** Тегировать все токены текста (word -> POS, напр. VERB/NOUN/ADJ/ADV). */
+  tag(text: string, tokens: LexToken[]): Map<string, string>;
 }
 
 const IRREGULAR_EN: Record<string, string> = {
@@ -301,6 +314,9 @@ const EN_VERBS = new Set([
 
 /** Грубая проверка «токен похож на глагол/вспомогательный глагол» (EN, контекстное). */
 export function isVerbLike(token: LexToken): boolean {
+  // F-42.1: явный тег POS-адаптера приоритетнее словарей.
+  if (token.pos === 'VERB' || token.pos === 'AUX') return true;
+  if (token.pos) return false;
   if (EN_AUX.has(token.lemma) || EN_VERBS.has(token.lemma)) return true;
   const lower = token.lower;
   if (/^[a-z]+$/.test(lower) && lower.length > 3) {
@@ -311,7 +327,7 @@ export function isVerbLike(token: LexToken): boolean {
 }
 
 /** Токенизация с позициями в исходной строке (буквы/цифры/апостроф). */
-export function tokenize(text: string): LexToken[] {
+export function tokenize(text: string, adapter?: PosAdapter): LexToken[] {
   const out: LexToken[] = [];
   for (const m of text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu)) {
     const word = m[0];
@@ -319,9 +335,21 @@ export function tokenize(text: string): LexToken[] {
       word,
       lower: word.toLowerCase(),
       lemma: lemmaOf(word),
+      pos: null,
       start: m.index ?? 0,
       end: (m.index ?? 0) + word.length,
     });
+  }
+  if (adapter) {
+    try {
+      const tags = adapter.tag(text, out);
+      for (const token of out) {
+        const tag = tags.get(token.lower) ?? tags.get(token.word);
+        if (tag) token.pos = tag;
+      }
+    } catch {
+      // Адаптер недоступен/ошибся — эвристики по умолчанию (graceful fallback).
+    }
   }
   return out;
 }

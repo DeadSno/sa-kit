@@ -2605,6 +2605,31 @@ ${body}
       ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
     }));
 
+  // F-45.1: парафразные противоречия только при opt-in paraphraseContradictions.
+  it('F-45.1: разные формулировки одного параметра — только с paraphraseContradictions', () => {
+    const docs = [
+      {
+        path: 'a.md',
+        source: doc('FR-01', 'Система должна ограничивать до 100 пользователей одновременно.'),
+      },
+      {
+        path: 'b.md',
+        source: doc('FR-02', 'Не более 50 concurrent users должно быть одновременно.'),
+      },
+    ];
+    const off = run043(docs);
+    expect(off[0]?.ids.join(' ')).not.toContain('парафразное противоречие');
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.requirements.paraphraseContradictions = true;
+    const on = runStructural(docs, cfg).files.map((f) => ({
+      path: f.path,
+      ids: f.diagnostics.filter((d) => d.ruleId === 'SA-STR-043').map((d) => d.message),
+    }));
+    expect((on[0]?.ids.join(' ') ?? '') + (on[1]?.ids.join(' ') ?? '')).toContain(
+      'парафразное противоречие',
+    );
+  });
+
   it('разные значения одного параметра — warn с file:line конфликтующего документа', () => {
     const res = run043([
       {

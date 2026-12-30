@@ -52,6 +52,10 @@ export function unitInfo(rawUnit: string): { dim: string; factor: number } | und
   if (u === 'кв') return { dim: 'volt', factor: 1000 };
   if (u === 'в' || u === 'v' || /^вольт/.test(u) || /^volt/.test(u))
     return { dim: 'volt', factor: 1 };
+  // F-45.1: пользователи/сессии — одна размерность в разных формулировках.
+  if (/^пользовател/.test(u) || u === 'user' || u === 'users') return { dim: 'users', factor: 1 };
+  if (/^сесси/.test(u) || u === 'session' || u === 'sessions')
+    return { dim: 'sessions', factor: 1 };
   return undefined;
 }
 

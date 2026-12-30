@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG, runStructural } from '../../src/core/index.js';
-import { lemmaOf, tokenize } from '../../src/core/rules/lexicon.js';
+import { isVerbLike, lemmaOf, tokenize } from '../../src/core/rules/lexicon.js';
 
 // P1-61: граничные лингвистические улучшения SA-STR-028/034 (INCOSE R18/R33)
 const doc = (text: string, type = 'user-story', id = 'US-900'): string => `---
@@ -108,6 +108,31 @@ describe('P1-61: лингвистические проверки составн�
     expect(rulesFor(doc('The service shall never drop orders.'))).toContain('SA-STR-032');
     expect(rulesFor(doc('The service responds without delay.'))).toContain('SA-STR-033');
     expect(rulesFor(doc('The service responds within 2 seconds.'))).not.toContain('SA-STR-033');
+  });
+
+  // F-42.1: POS-адаптер за интерфейсом; wink без пакета — graceful fallback на builtin.
+  it('F-42.1: loadPosAdapter и POS-теги приоритетнее эвристик', async () => {
+    const { loadPosAdapter } = await import('../../src/core/index.js');
+    const builtin = loadPosAdapter('builtin');
+    expect(builtin.available).toBe(true);
+    const missing = loadPosAdapter('wink', () => {
+      throw new Error('Cannot find module wink-nlp');
+    });
+    expect(missing.available).toBe(false);
+    expect(missing.adapter.name).toBe('builtin');
+    const fake = {
+      name: 'fake',
+      tag: () =>
+        new Map([
+          ['frobnicate', 'VERB'],
+          ['process', 'NOUN'],
+        ]),
+    };
+    const tokens = tokenize('frobnicate process', fake);
+    expect(tokens[0]).toMatchObject({ lower: 'frobnicate', pos: 'VERB' });
+    expect(tokens[1]?.pos).toBe('NOUN');
+    expect(isVerbLike(tokens[0] as never)).toBe(true);
+    expect(isVerbLike(tokens[1] as never)).toBe(false);
   });
 
   it('P1-61.4: lemmaOf/ tokenize обрабатывают EN/RU словоформы', () => {

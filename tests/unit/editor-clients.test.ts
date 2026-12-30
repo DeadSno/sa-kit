@@ -17,6 +17,26 @@ describe('F-56.1: editor clients поверх sa-kit LSP', () => {
     expect(existsSync(join(process.cwd(), 'editors/neovim/README.md'))).toBe(true);
   });
 
+  it('Obsidian-плагин: манифест и команды lint/vault', () => {
+    const manifest = JSON.parse(read('obsidian/manifest.json')) as {
+      id: string;
+      minAppVersion: string;
+    };
+    expect(manifest.id).toBe('sa-kit-requirements');
+    expect(manifest.minAppVersion).toBe('1.4.0');
+    const main = read('obsidian/src/main.ts');
+    expect(main).toContain("id: 'sa-kit-lint-current'");
+    expect(main).toContain("id: 'sa-kit-lint-vault'");
+    expect(main).toContain('sa-kit.semanticReview');
+  });
+
+  it('JetBrains LSP4IJ: plugin.xml ссылается на LSP-сервер', () => {
+    const xml = read('jetbrains-lsp4ij/plugin.xml');
+    expect(xml).toContain('com.redhat.devtools.lsp4ij');
+    expect(xml).toContain('dist/lsp/server.js');
+    expect(xml).toContain('<filePattern>*.md</filePattern>');
+  });
+
   it('Zed extension: манифест, Rust-исходник и Cargo crate-type', () => {
     const manifest = read('zed/extension.toml');
     const cargo = read('zed/Cargo.toml');

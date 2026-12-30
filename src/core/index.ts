@@ -3,6 +3,7 @@ export * from './cache/index.js';
 export * from './config/index.js';
 export * from './csv/index.js';
 export * from './dashboard/index.js';
+export * from './diagram-import/index.js';
 export * from './draft/index.js';
 export * from './ears/index.js';
 export * from './elicitation/index.js';

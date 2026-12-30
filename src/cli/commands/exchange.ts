@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { parse as parseYaml } from 'yaml';
@@ -125,6 +134,10 @@ export function registerExchangeCommand(
     )
     .option('--output <dir>', 'каталог вывода', 'spec')
     .option('--force', 'перезаписывать существующие импортированные документы')
+    .option(
+      '--ocr-cmd <cmd>',
+      'внешняя команда OCR для скан-PDF (opt-in; {file} — путь к временному файлу, stdout — текст)',
+    )
     .action((file: string, opts) => {
       try {
         const abs = resolve(process.cwd(), file);
@@ -276,12 +289,44 @@ export function registerExchangeCommand(
             replacementChars: 0,
             riskyRatio: 0,
           };
-          docs =
-            format === 'docx'
-              ? importDocx(buf, basename(abs))
-              : format === 'xlsx'
-                ? importXlsx(buf, basename(abs))
-                : importPdf(buf, basename(abs), quality);
+          // P2-115.3: opt-in OCR-хук для скан-PDF и рискованного WinAnsi-декодирования.
+          const ocrCmd = typeof opts.ocrCmd === 'string' && opts.ocrCmd ? opts.ocrCmd : undefined;
+          const makeOcrHook = (): ((buffer: Buffer) => string | null) => {
+            return (buffer: Buffer) => {
+              const tmpFile = resolve(process.cwd(), `.sa-kit-ocr-${Date.now()}.pdf`);
+              try {
+                writeFileSync(tmpFile, buffer);
+                const raw = ocrCmd as string;
+                const argv = raw.includes('{file}')
+                  ? raw.split(/\s+/).map((a) => a.replace('{file}', tmpFile))
+                  : [...raw.split(/\s+/), tmpFile];
+                const [exe, ...rest] = argv;
+                const r = spawnSync(exe as string, rest, { encoding: 'utf8' });
+                return r.status === 0 && r.stdout ? r.stdout : null;
+              } catch {
+                return null;
+              } finally {
+                try {
+                  rmSync(tmpFile, { force: true });
+                } catch {}
+              }
+            };
+          };
+          if (format === 'pdf' && ocrCmd) {
+            try {
+              docs = importPdf(buf, basename(abs), quality, makeOcrHook());
+            } catch {
+              // Фолбэк на встроенный ридер без хука даст честную ошибку ниже.
+              docs = importPdf(buf, basename(abs), quality);
+            }
+          } else {
+            docs =
+              format === 'docx'
+                ? importDocx(buf, basename(abs))
+                : format === 'xlsx'
+                  ? importXlsx(buf, basename(abs))
+                  : importPdf(buf, basename(abs), quality);
+          }
           if (format === 'pdf') pdfQuality = quality;
         } else {
           let spec: unknown;

@@ -1,3 +1,4 @@
+import { cosineSimilarity, deterministicEmbedder } from '../../embeddings/index.js';
 import { baseId, extractAllReferences, idTokenRegex, typeForIdPrefix } from '../../ids/index.js';
 import { isNfrDocument, NFR_ATTRIBUTES, parseNfrSpec } from '../../nfr/index.js';
 import { acSectionRanges, locateInSegment, topRange } from '../../parser/index.js';
@@ -1199,9 +1200,71 @@ export const STRUCTURE_RULES: RuleDef[] = [
         }
         return items;
       };
+      // F-45.1: свободное извлечение чисел для парафраз («50 concurrent users») —
+      // число + до двух слов-прилагательных + единица; только при opt-in.
+      interface ParaItem {
+        dim: string;
+        value: number;
+        raw: string;
+        display: string;
+        line: number;
+        range: SourceRange;
+      }
+      const extractParaphrase = (d: ParsedDocument): ParaItem[] => {
+        if (!config.requirements?.paraphraseContradictions) return [];
+        const items: ParaItem[] = [];
+        const looseRe = new RegExp(
+          `(?<![A-Za-zА-Яа-яЁё0-9])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})+|\\d+)(?:[.,\\uE000](\\d+))?\\s+(?:[A-Za-zА-Яа-яЁё]+\\s+){0,2}?(${UNIT_SRC})(?![A-Za-zА-Яа-яЁё0-9])`,
+          'giu',
+        );
+        for (const segment of d.segments) {
+          const section = sectionHeadingAt(d, segment.range.start.line);
+          if (section && !isNormativeSection(section.text)) continue;
+          const text = protectEarsDots(segment.text);
+          const sentenceRe = /[^.!?…\n]+/g;
+          let s = sentenceRe.exec(text);
+          while (s !== null) {
+            const rawSentence = s[0];
+            const trimmed = rawSentence.trim().replaceAll(EARS_DOT, '.');
+            if (trimmed && POS_RE.test(trimmed)) {
+              let m: RegExpExecArray | null = looseRe.exec(trimmed);
+              while (m !== null) {
+                const info = unitInfo(m[3] ?? '');
+                if (info) {
+                  const intPart = (m[1] ?? '').replaceAll(/[ \u00A0\u202F]/g, '');
+                  const value = Number(`${intPart}${m[2] ? `.${m[2]}` : ''}`) * info.factor;
+                  if (Number.isFinite(value)) {
+                    const range = locateInSegment(
+                      segment,
+                      s.index + Math.max(0, rawSentence.indexOf(m[0])),
+                      m[0].length,
+                    );
+                    items.push({
+                      dim: info.dim,
+                      value,
+                      raw: m[0].trim(),
+                      display: trimmed
+                        .toLowerCase()
+                        .replaceAll('ё', 'е')
+                        .replace(/\d+(?:[.,]\d+)?/g, '<n>'),
+                      line: range.start.line,
+                      range,
+                    });
+                  }
+                }
+                m = looseRe.exec(trimmed);
+              }
+              looseRe.lastIndex = 0;
+            }
+            s = sentenceRe.exec(text);
+          }
+        }
+        return items;
+      };
+      const ownPara = extractParaphrase(doc);
       const own = extract(doc);
       const ownStatus = extractStatus(doc);
-      if (own.length === 0 && ownStatus.length === 0) return [];
+      if (own.length === 0 && ownStatus.length === 0 && ownPara.length === 0) return [];
       const seen = new Set<ParsedDocument>([doc]);
       for (const docs of index.values()) {
         for (const other of docs) {
@@ -1255,6 +1318,32 @@ export const STRUCTURE_RULES: RuleDef[] = [
                   o.range,
                 ),
               );
+            }
+          }
+          // F-45.1: парафразные противоречия (opt-in) — разные формулировки одного
+          // параметра (одинаковая размерность, разные значения, близкие
+          // hash-эмбеддинги предложений; свободное извлечение чисел).
+          if (config.requirements?.paraphraseContradictions) {
+            const otherPara = extractParaphrase(other);
+            for (const o of ownPara) {
+              for (const t of otherPara) {
+                if (o.dim !== t.dim) continue;
+                const tol = 1e-9 * Math.max(1, Math.abs(o.value), Math.abs(t.value));
+                if (Math.abs(o.value - t.value) <= tol) continue;
+                if (o.display === t.display) continue; // уже покрыто точным шаблоном выше
+                const sim = cosineSimilarity(
+                  deterministicEmbedder.embed(o.display) as number[],
+                  deterministicEmbedder.embed(t.display) as number[],
+                );
+                if (sim < 0.35) continue;
+                countCapped(cap, out, () =>
+                  diag(
+                    'SA-STR-043',
+                    `Возможное парафразное противоречие с документом ${other.path}:${t.line}: «${o.display.slice(0, 60)}» vs «${t.display.slice(0, 60)}» — ${o.raw} vs ${t.raw} (сходство ${Math.round(sim * 100)}%)`,
+                    o.range,
+                  ),
+                );
+              }
             }
           }
         }

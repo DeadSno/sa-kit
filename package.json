@@ -32,6 +32,7 @@
   ],
   "scripts": {
     "build": "tsup",
+    "build:playground": "npm run build && node scripts/sync-browser-bundle.mjs",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

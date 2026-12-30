@@ -208,12 +208,15 @@ export const SaKitConfigSchema = z.strictObject({
       extra: z.array(z.string()).default([]),
       allow: z.array(z.string()).default([]),
       stemmed: z.boolean().default(true),
+      /** F-42.1: опциональный POS-адаптер ('wink' требует установленный wink-nlp, иначе fallback). */
+      posAdapter: z.enum(['builtin', 'wink']).default('builtin'),
     })
     .default(() => ({
       languages: ['ru' as const, 'en' as const],
       extra: [] as string[],
       allow: [] as string[],
       stemmed: true,
+      posAdapter: 'builtin' as const,
     })),
   // F-27: глоссарий принятых терминов для SA-STR-029 (синонимы forbidden флагаются).
   glossary: z
@@ -244,12 +247,16 @@ export const SaKitConfigSchema = z.strictObject({
       // F-43.3: opt-in проверка граничных AC (негативная ветка за границей) и
       // полноты given/when/then-триплетов.
       requireAcBoundaries: z.boolean().default(false),
+      // F-45.1: opt-in детект парафразных числовых противоречий в SA-STR-043
+      // (один параметр — разные формулировки; детерминированный hash-эмбеддинг).
+      paraphraseContradictions: z.boolean().default(false),
     })
     .default(() => ({
       requireBusinessGoal: false,
       requireScenarioAspects: false,
       requireScenarioBranches: false,
       requireAcBoundaries: false,
+      paraphraseContradictions: false,
     })),
   ids: z
     .strictObject({
@@ -892,7 +899,10 @@ export function loadConfig(
 
 export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {
   const next: SaKitConfig = structuredClone(config);
-  const mode = process.env.SA_KIT_SEMANTIC_MODE;
+  // F-57.1: в браузерном бандле process отсутствует — env-оверрайды не применяются.
+  const env = typeof process !== 'undefined' ? process.env : undefined;
+  if (!env) return next;
+  const mode = env.SA_KIT_SEMANTIC_MODE;
   if (mode) {
     // Некорректный env-режим — явная ошибка, а не молчаливый откат к off (P2-27).
     if (!SemanticMode.safeParse(mode).success) {
@@ -902,9 +912,9 @@ export function applyEnvOverrides(config: SaKitConfig): SaKitConfig {
     }
     next.semantic.mode = mode as SemanticMode;
   }
-  if (process.env.SA_KIT_LLM_MODEL) next.semantic.model = process.env.SA_KIT_LLM_MODEL;
-  if (process.env.SA_KIT_LLM_BASE_URL) next.semantic.baseUrl = process.env.SA_KIT_LLM_BASE_URL;
-  const privacy = process.env.SA_KIT_PRIVACY;
+  if (env.SA_KIT_LLM_MODEL) next.semantic.model = env.SA_KIT_LLM_MODEL;
+  if (env.SA_KIT_LLM_BASE_URL) next.semantic.baseUrl = env.SA_KIT_LLM_BASE_URL;
+  const privacy = env.SA_KIT_PRIVACY;
   if (privacy) {
     if (privacy !== 'local-only' && privacy !== 'standard') {
       throw new Error(
