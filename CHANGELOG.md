@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (175): закрытие P2-127.2 (предкомпиляция фразового fallback CLI)
+
+- **P2-127.2**: в `src/cli/i18n.ts` фразовый слой `CLI_EN_PHRASES` сортируется и компилируется в массив regex один раз на модуль (лениво, при первом EN-переводе); `cliTranslate` переиспользует их (g-флаг безопасно сбрасывается в `replace`), сразу возвращает текст без кириллицы и экранирует `$` в EN-заменах. Микробенч на выводе 606 строк: один многострочный вызов 5,72→5,07 мс, построчные вызовы 498,31→36,20 мс (**13,8×**), выход побайтно совпал; числа в `docs/BENCHMARK.md`. Unit-тесты `tests/unit/cli-i18n.test.ts` на повторные вызовы и быстрый путь без кириллицы.
+- **P2-127.1** остаётся открытой (keyed-каталог CLI): в роадмап добавлена инвентаризация — 462 уникальных кириллических литерала/шаблона в 26 файлах `src/cli` (537 вхождений), 87 не покрыты фразовым слоем. Найденный остаток накладных EN-вывода (+35 мс на том же корпусе) — в `translateMessage` ядра (`src/core/reporter/index.ts:595-606`), заведена задача **P2-134**.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (615/615), `npm run build`, все 10 `scripts/*-physical-test.mjs` PASS, `corpus-eval` (dev stemmed=true) 100%/100%; физический прогон `dist/cli/index.js lint` на 60 файлах с `locale: en` — вывод совпал со старой реализацией побайтно, EN-справка/ошибки без кириллицы (cli-physical PASS).
+
 ### Проход 2026-12-30 (174): закрытие P2-133 (мёртвый dedupMaxDocs и недостижимая notice)
 
 - **P2-133.1**: `thresholds.dedupMaxDocs` помечен `deprecated: true` в Zod/JSON-схеме (`src/core/config/index.ts`, перегенерирован `schemas/sa-kit.schema.json`) с описанием «устарело и не влияет», но по-прежнему принимается для совместимости старых конфигов. Удалены мёртвые строки переводов удалённого notice об отключении SA-STR-025 (`src/core/reporter/index.ts`, `src/cli/i18n.ts`), код `dedup-disabled` убран из `ReportNotice`, `buildNotices` больше не формирует его; `sa-kit.config.example.json` и `docs/INTEGRATION.md` обновлены. Добавлены тесты: deprecated-флаг схемы + приём старого конфига (`tests/unit/config.test.ts`), docs-check против описаний `dedupMaxDocs` как работающего лимита (`tests/unit/docs.test.ts`), отсутствие перевода мёртвого notice (`tests/unit/reporter.test.ts`).

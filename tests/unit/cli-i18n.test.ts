@@ -53,4 +53,25 @@ describe('F-19.2: EN-каталог CLI-строк', () => {
   it('локаль ru не меняет текст', () => {
     expect(cliTranslate('Список правил', 'ru')).toBe('Список правил');
   });
+
+  // P2-127.2: предкомпилированные regex переиспользуются между вызовами,
+  // поэтому g-флаг не должен «залипать» в lastIndex и ломать повторный перевод.
+  it('P2-127.2: повторные вызовы cliTranslate стабильны', () => {
+    const input =
+      'Неизвестный формат "x": ожидается text|json; ' +
+      'Неизвестный формат "y": ожидается html|json';
+    const once = cliTranslate(input, 'en');
+    const twice = cliTranslate(input, 'en');
+    expect(once).toBe(twice);
+    expect(once).not.toMatch(/[А-Яа-яЁё]/);
+    expect(once).toContain('Unknown format "x"');
+    expect(once).toContain('Unknown format "y"');
+    expect(cliTranslate(input, 'en')).toBe(once);
+  });
+
+  // P2-127.2: уже локализованный EN-вывод не прогоняется через 450 regex.
+  it('P2-127.2: текст без кириллицы возвращается без изменений', () => {
+    const en = 'spec/FR-001.md [FR-001] — score 73\n  warn SA-STR-006 Vague word';
+    expect(cliTranslate(en, 'en')).toBe(en);
+  });
 });

@@ -971,19 +971,52 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Экранирование `$` в строке замены, чтобы она трактовалась буквально. */
+function escapeReplacement(s: string): string {
+  return s.replace(/\$/g, '$$$$');
+}
+
+interface CompiledPhrase {
+  re: RegExp;
+  en: string;
+}
+
+let compiledPatterns: readonly CompiledPhrase[] | undefined;
+
+/**
+ * P2-127.2: фразовый fallback сортируется и компилируется один раз на модуль
+ * (лениво — при первом EN-переводе). Длинные фразы первыми; пробелы/переносы
+ * строки в справке commander трактуем как разделитель, чтобы фраза находилась
+ * и после переноса. Раньше cliTranslate делал это на каждый вызов.
+ */
+function getCompiledPatterns(): readonly CompiledPhrase[] {
+  if (!compiledPatterns) {
+    compiledPatterns = [...CLI_EN_PHRASES]
+      .sort((a, b) => b[0].length - a[0].length)
+      .map(([ru, en]) => ({
+        re: new RegExp(
+          ru
+            .split(/\s+/)
+            .map((part) => escapeRegExp(part))
+            .join('\\s+'),
+          'g',
+        ),
+        en: escapeReplacement(en),
+      }));
+  }
+  return compiledPatterns;
+}
+
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
 export function cliTranslate(text: string, locale: CliLocale): string {
   if (locale !== 'en') return text;
+  // Быстрый путь: в уже локализованном EN-выводе фразовому слою нечего менять.
+  if (!CYRILLIC_RE.test(text)) return text;
   let out = text;
-  // Длинные фразы первыми; пробелы/переносы строки в справке commander
-  // трактуем как разделитель, чтобы фраза находилась и после переноса.
-  const sorted = [...CLI_EN_PHRASES].sort((a, b) => b[0].length - a[0].length);
-  for (const [ru, en] of sorted) {
-    const pattern = ru
-      .split(/\s+/)
-      .map((part) => escapeRegExp(part))
-      .join('\\s+');
-    const re = new RegExp(pattern, 'g');
-    if (re.test(out)) out = out.replace(re, en);
+  for (const { re, en } of getCompiledPatterns()) {
+    // replace с /g сам сбрасывает lastIndex — regex безопасно переиспользуется.
+    out = out.replace(re, en);
   }
   return out;
 }
