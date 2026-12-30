@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="SA-Kit logo">
+  <defs>
+    <linearGradient id="saTile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f81f7"/>
+      <stop offset="1" stop-color="#6e40c9"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#saTile)"/>
+  <path d="M40 28h34l14 14v50a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8V36a8 8 0 0 1 8-8z" fill="#ffffff"/>
+  <path d="M74 28l14 14H78a4 4 0 0 1-4-4V28z" fill="#d7e3ff"/>
+  <rect x="42" y="50" width="34" height="6" rx="3" fill="#8fb2f7"/>
+  <rect x="42" y="61" width="40" height="6" rx="3" fill="#c3d4fb"/>
+  <rect x="42" y="72" width="28" height="6" rx="3" fill="#c3d4fb"/>
+  <rect x="42" y="83" width="20" height="6" rx="3" fill="#c3d4fb"/>
+  <circle cx="88" cy="94" r="18" fill="#3fb950" stroke="#ffffff" stroke-width="5"/>
+  <path d="M80 94.5l5.5 5.5L97 88" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
