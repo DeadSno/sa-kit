@@ -95,6 +95,7 @@ Baseline (`--baseline-update` / `--baseline`) фиксирует текущие 
 пресеты `speckit`/`openspec` и `init --target` — для spec-driven пайплайнов
 (см. [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 Цифры прогонов на живых корпусах ZooTicket и теории — [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+Контракт стабильности (ID правил, отчёты, конфиг, паки, exit-коды, MCP/LSP) — [`docs/STABILITY.md`](docs/STABILITY.md).
 
 Свои правила без кода: декларативные rule-паки (`SA-CUS-NNN`) в конфиге
 (`customRules`) или JSON-файлах (`packs`, пример — `spec/packs/example.json`):

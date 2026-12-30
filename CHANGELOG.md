@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (179): закрытие P2-130 (контракт стабильности), ближайший релиз 0.0.6
+
+- **P2-130**: добавлен `docs/STABILITY.md` — зафиксированы обязательства по semver для серии `0.0.x`, ID правил (не переиспользовать, удаление через deprecation ≥1 minor), `Report.schemaVersion = 1` и `schemaVersion: 1` графа, Zod-схемы конфига (`z.strictObject`, `deprecated: true` для `dedupMaxDocs`), rule-паки и проверка `coreVersion` (`packCompatibilityError`), exit-коды 0/1/2, контракты MCP (18 инструментов `sa_*`, промпты, ресурсы) и LSP (capabilities), политика deprecation. Все факты сверены с кодом; ссылки добавлены в README RU/EN. В документе прямо указан ближайший релиз `0.0.6`; работа под `0.1.0` не планируется и из роадмапа убрана.
+- Docs-check гейт в `tests/unit/docs.test.ts` сверяет `CORE_VERSION` с `package.json`, наличие ключевых контрактов и ссылок в обоих README.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (623/623), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (178): закрытие P2-120.1 (перформанс-регрессионный гейт CI)
 
 - **P2-120.1**: добавлен `scripts/perf-gate.mjs` — детерминированный корпус 120 требований, медиана 7 прогонов (после 2 прогревочных) по трём метрикам: `fullMs` (`runStructural`), `incrementalUnchangedMs` и `incrementalOneChangedMs` (`runIncremental`), с проверкой множеств изменённых/затронутых файлов. Baseline зафиксирован в `scripts/perf-baseline.json` (обновляется явным коммитом через `--update-baseline`); допуск ±25%: замедление >25% блокирует (`PERF GATE FAIL`), ускорение >25% — предупреждение об устаревшем baseline (`--strict` блокирует и его). В `.github/workflows/ci.yml` добавлен job `perf` (ubuntu, Node 22) с гейтом и self-check.

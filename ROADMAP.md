@@ -45,10 +45,8 @@
 - Подзадача P2-129.1: `spec/corpus/external/` — вендоренные ReqEval (212 разметок), INCOSE GtWR v4 CSV (Zenodo 18771450), PROMISE_exp CSV + `ATTRIBUTION.md` (источник, лицензия, дата, SHA256).
 - Подзадача P2-129.2: informational CI-job `external-eval` с holdout-протоколом и артефактом; регрессия >5 п.п. на стабильном подмножестве blocking только по явному решению мейнтейнера.
 
-### Задача P2-130: контракт стабильности и критерии 0.1.0
-Подтверждено: `docs/STABILITY.md` отсутствует; rule ID, `schemaVersion`, config-схема и pack `coreVersion` уже существуют, но обязательства не зафиксированы.
-- Подзадача P2-130.1: `docs/STABILITY.md`: semver-обязательства на rule ID (не переиспользовать, удаление через deprecation), report `schemaVersion`, config-схему, pack `coreVersion`, exit-коды 0/1/2, MCP-контракты; политика deprecation (≥1 minor с warn).
-- Подзадача P2-130.2: чеклист релиза 0.1.0: P2-129 закрыт, P1-68.1–68.2 закрыты, playground жив (F-57.1 уже закрыт), одна живая editor-интеграция end-to-end (F-08.3 или F-56.1b), STABILITY.md опубликован.
+### Задача P2-130 (остаток): критерии релиза 0.1.0
+Закрыто проходом 179: `docs/STABILITY.md` (контракт стабильности rule ID, `schemaVersion`, config-схемы, pack `coreVersion`, exit-кодов 0/1/2, MCP/LSP, deprecation ≥1 minor), ссылки из README RU/EN, docs-check гейт. Ближайший релиз — `0.0.6`; задачи под `0.1.0` не планируются.
 
 ### Задача P2-131: ADR-9 — дистрибуция и engines (spike, решение)
 Уточнение: утверждение ревью «ADR-7 блокирует browser-core» опровергнуто — F-57.1/F-57.2 закрыты (браузерный бандл + playground, ADR-7 пересмотрен). Осталось: `engines.node >=22.12.0` (`package.json:67`, ADR-1) из-за MCP SDK и отсутствие standalone/Docker для аналитика без Node.

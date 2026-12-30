@@ -91,6 +91,7 @@ Baselines (`--baseline-update` / `--baseline`) pin current violations so only ne
 annotations is in [`action/`](action/README.md); the `speckit`/`openspec` presets and
 `init --target` target spec-driven pipelines (see [`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 Live-corpus run numbers are in [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+Stability contract (rule IDs, reports, config, packs, exit codes, MCP/LSP) is in [`docs/STABILITY.md`](docs/STABILITY.md).
 
 Custom rules without code: declarative rule packs (`SA-CUS-NNN`) in config
 (`customRules`) or JSON files (`packs`, example — `spec/packs/example.json`):

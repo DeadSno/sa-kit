@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { listRuleDefinitions, RULES_DOC_BASE, SEMANTIC_RULES } from '../../src/core/index.js';
+import {
+  CORE_VERSION,
+  listRuleDefinitions,
+  RULES_DOC_BASE,
+  SEMANTIC_RULES,
+} from '../../src/core/index.js';
 
 /** P2-51.2: дешёвый docs-check — диапазоны правил и размер корпуса не расходятся с кодом. */
 describe('docs drift check (P2-51)', () => {
@@ -96,5 +101,23 @@ describe('docs drift check (P2-51)', () => {
       expect(section, `${id}: примеры`).toContain('```text');
     }
     expect(rulesMd).toContain(`${RULES_DOC_BASE}#sa-str-021`);
+  });
+
+  // P2-130.1: контракт стабильности сверяется с текущим кодом и ссылками из README.
+  it('P2-130: STABILITY.md фиксирует актуальные CORE_VERSION, schemaVersion и контракты', () => {
+    const stability = read('docs/STABILITY.md');
+    const pkg = JSON.parse(read('package.json')) as { version: string };
+    expect(pkg.version).toBe(CORE_VERSION);
+    expect(stability).toContain(CORE_VERSION);
+    expect(stability).toContain('Report.schemaVersion = 1');
+    expect(stability).toContain('packCompatibilityError');
+    expect(stability).toContain('deprecated: true');
+    expect(stability).toContain('≥1 minor');
+    for (const code of ['`0`', '`1`', '`2`']) expect(stability, code).toContain(code);
+    for (const contract of ['sa_lint_structural', 'sa-kit://rules', 'sa-kit-lsp']) {
+      expect(stability, contract).toContain(contract);
+    }
+    expect(read('README.md')).toContain('docs/STABILITY.md');
+    expect(read('README.en.md')).toContain('docs/STABILITY.md');
   });
 });
