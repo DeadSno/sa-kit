@@ -1000,6 +1000,38 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['watch включён', 'watch enabled'],
   ['мс, файлов:', 'ms, files:'],
   ['Ctrl+C — выход', 'Ctrl+C to exit'],
+  // F-81: packs test / packs new
+  [
+    'Проверить правила пака на golden/anti-кейсах (labeled.jsonl рядом с паком)',
+    'Test pack rules against golden/anti cases (labeled.jsonl next to the pack)',
+  ],
+  ['путь к .json файлу пака', 'path to the pack .json file'],
+  ['путь к новому .json файлу пака', 'path to the new pack .json file'],
+  [
+    'Создать rule-пак и минимальный корпус кейсов рядом с ним',
+    'Create a rule pack with a minimal case corpus next to it',
+  ],
+  [
+    'путь к JSONL-корпусу (по умолчанию <пак>.labeled.jsonl)',
+    'path to the JSONL corpus (default: <pack>.labeled.jsonl)',
+  ],
+  ['минимальная precision, 0..1 (по умолчанию 1)', 'minimum precision, 0..1 (default 1)'],
+  ['минимальный recall, 0..1 (по умолчанию 1)', 'minimum recall, 0..1 (default 1)'],
+  [
+    'перезаписать существующий пак (корпус перезаписывается только с --force)',
+    'overwrite an existing pack (the corpus is overwritten only with --force)',
+  ],
+  ['Корпус кейсов не найден', 'Case corpus not found'],
+  ['создайте через packs new или укажите --corpus', 'create it via packs new or pass --corpus'],
+  ['Корпус кейсов пуст', 'Case corpus is empty'],
+  ['Пак уже существует:', 'Pack already exists:'],
+  ['Пак создан:', 'Pack created:'],
+  ['Корпус кейсов:', 'Case corpus:'],
+  ['Проверьте пак:', 'Test the pack:'],
+  ['ожидалось', 'expected'],
+  ['предсказано', 'predicted'],
+  ['не найдено:', 'missing:'],
+  ['лишние:', 'unexpected:'],
 ];
 
 function escapeRegExp(s: string): string {

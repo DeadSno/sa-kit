@@ -196,15 +196,15 @@ SA-STR-035 (`src/core/rules/families/structure.ts:119-131`) не знают
 - **F-80.2**: 3 миграционных примера из regex-правил доменов, `docs/PACKS.md`,
   fuzz-тест гарда на враждебных выражениях + физический CLI на банке.
 
-### Задача F-81 (F): pack authoring kit
-`src/cli/commands/packs.ts` содержит только `list` и `install`; `corpus-eval`
-(labeled.jsonl, dev/test, P/R) может быть обобщён на мини-корпус пака.
-- **F-81.1**: golden/anti-кейсы пака в формате `labeled.jsonl` рядом с файлом пака,
-  `packs test <file>` — P/R-гейт по этому корпусу, `packs new` — скаффолд пака
-  и минимального корпуса.
-- **F-81.2**: CI-smoke для встроенных паков/доменов, метаданные
-  `corpus`/`minCoreVersion` в community-index (`docs/PACKS.md`); физический
-  прогон «пак с битой regex валит свой гейт → исправленный проходит».
+### Задача F-81 (остаток F-81.2): метаданные паков и CI-smoke
+Закрыто проходом 188: `packs test <file>` (P/R-гейт по `<пак>.labeled.jsonl`,
+`--corpus`, `--min-precision/--min-recall`, text/json, exit 1 ниже порога) и
+`packs new <file>` (скаффолд `SA-CUS-001` + positive/negative корпус); логика —
+`src/cli/pack-test.ts`, юнит `tests/unit/pack-test-kit.test.ts`, физический
+сценарий «битый regex → PACK TEST FAIL/exit 1 → починка → PASS» в cli-physical.
+- **F-81.2 (остаток)**: CI-smoke для встроенных паков/доменов, метаданные
+  `corpus`/`minCoreVersion` в community-index (`CommunityPackIndexSchema` +
+  `docs/PACKS.md`); корпуса для встроенных `spec/packs/*.json`.
 
 ### Задача F-93 (P2): пакеты agent-конвенций и repair-loop
 `spec-driven/claude-code/` уже есть; контракт `docs/AGENT-STEWARD-GATE.md` и

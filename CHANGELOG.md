@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (188): F-81.1 pack authoring kit (`packs test` / `packs new`)
+
+- **F-81.1**: добавлен `packs test <file>` — P/R-гейт rule-пака по golden/anti-корпусу в формате `labeled.jsonl` (по умолчанию `<пак>.labeled.jsonl`, либо `--corpus`): корпус загружается и валидируется (`loadPackCases` с номером строки в ошибке), кейсы собираются в документы как в `scripts/corpus-eval.mjs` (та же `docFor`/поля `fm`/`documents`), прогоняются через `runStructural` с `config.customRules = pack.rules`; TP/FP/FN считаются только по ID правил пака; micro precision/recall, per-rule таблица, список первых 10 расхождений, `--format json`, пороги `--min-precision/--min-recall` (по умолчанию 1) — ниже порога `process.exitCode = 1`. Новый `src/cli/pack-test.ts` (чистые `evaluatePackCorpus`/`loadPackCases`/`buildPackScaffold`/`buildCorpusScaffold`/`defaultCorpusPath`).
+- **F-81.1**: `packs new <file>` — скаффолд валидного пака (`SA-CUS-001` pattern `TODO`, `{match}` в сообщении) и минимального корпуса из 2 кейсов (positive с `TODO`, negative без); повтор без `--force` → exit 2, существующий корпус не перезаписывается без `--force`.
+- **F-81.2 (физическая часть)**: в `scripts/cli-physical-test.mjs` — полный цикл: `packs new` → `packs test` PASS/exit 0; порча regex (`NO_MATCH_ZZZ`) → text `PACK TEST FAIL`/exit 1 и JSON `passed:false, recall:0`; `--corpus nope.json` → exit 2; починка → PASS; повтор `packs new` без `--force` → exit 2. EN-фразы новых help/сообщений добавлены в `src/cli/i18n.ts`, `packs test/new --help` включены в EN-проверку без кириллицы.
+- Unit: `tests/unit/pack-test-kit.test.ts` (4 кейса: согласованность скаффолда, идеальный корпус 100%/100%, FP/FN-расчёты и misses, ошибка битого JSONL).
+- Остаток **F-81.2** (метаданные `corpus`/`minCoreVersion` в community-index + CI-smoke встроенных паков) остаётся в `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 warning + 2 info прежние), `npm test` (**643/643**, 63 файла), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS (включая новый F-81 в cli-physical), `corpus-eval` dev 100%/100%.
+
 ### Проход 2026-12-30 (187): закрытие F-67 (глубокий анализ диаграмм состояний)
 
 - **F-67.1**: SA-STR-045 (`src/core/rules/families/structure.ts`) расширен тремя проверками поверх того же графа Mermaid `stateDiagram(-v2)`: (1) **livelock** — SCC (Тарьян, новый модульный хелпер `tarjanScc`) с циклом и без единого ребра наружу/в `[*]`; (2) opt-in `diagrams.requireErrorExit` — каждое terminal-состояние (переход в `[*]`) должно иметь переход с error-лейблом (`ошиб|error|exception|отказ|invalid|reject|fail|timeout`); (3) opt-in `diagrams.maxReachabilitySteps` — bounded-достижимость: состояние дальше N переходов BFS от `[*]` — диагностика с фактической дистанцией. Парсер переходов теперь понимает лейблы `A -->|err| B`, `A --> B : err` и `A -- err --> B` (раньше такие рёбра молча терялись); рёбра в `[*]` сохраняются для анализа выходов. Новый блок `diagrams` в Zod-конфиге (по умолчанию `requireErrorExit: false`, `maxReachabilitySteps` не задан), JSON-схема перегенерирована; 3 новых EN-шаблона сообщений в `EN_PATTERNS`.

@@ -1121,6 +1121,8 @@ try {
     await runCli(['packs', '--help'], cliEnProj),
     await runCli(['packs', 'install', '--help'], cliEnProj),
     await runCli(['packs', 'list', '--help'], cliEnProj),
+    await runCli(['packs', 'test', '--help'], cliEnProj),
+    await runCli(['packs', 'new', '--help'], cliEnProj),
     await runCli(['showcase', '--help'], cliEnProj),
     await runCli(['rules', '--pack-init', '--help'], cliEnProj),
     await runCli(['elicitation', '--help'], cliEnProj),
@@ -3350,6 +3352,59 @@ try {
     );
   } catch (err) {
     check(`F-50.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-81.1/F-81.2: packs new скаффолд, packs test P/R-гейт; битый regex валит гейт, починка проходит.
+  try {
+    const packKitProj = join(tmp, 'packs-kit-proj');
+    mkdirSync(join(packKitProj, 'packs'), { recursive: true });
+    const packRel = join('packs', 'kit.json');
+    const corpusRel = join('packs', 'kit.labeled.jsonl');
+    const created = await runCli(['packs', 'new', packRel], packKitProj);
+    const packAbs = join(packKitProj, packRel);
+    const corpusAbs = join(packKitProj, corpusRel);
+    const existsGuard = await runCli(['packs', 'new', packRel], packKitProj);
+    const scaffoldTest = await runCli(['packs', 'test', packRel], packKitProj);
+
+    const packJson = JSON.parse(readFileSync(packAbs, 'utf8'));
+    packJson.rules[0].pattern = 'NO_MATCH_ZZZ';
+    writeFileSync(packAbs, JSON.stringify(packJson, null, 2), 'utf8');
+    const brokenText = await runCli(['packs', 'test', packRel], packKitProj);
+    const brokenJsonRun = await runCli(['packs', 'test', packRel, '--format', 'json'], packKitProj);
+    const brokenJson = JSON.parse(brokenJsonRun.stdout);
+    const missingCorpus = await runCli(
+      ['packs', 'test', packRel, '--corpus', 'nope.json'],
+      packKitProj,
+    );
+
+    packJson.rules[0].pattern = 'TODO';
+    writeFileSync(packAbs, JSON.stringify(packJson, null, 2), 'utf8');
+    const fixed = await runCli(['packs', 'test', packRel], packKitProj);
+
+    check(
+      'F-81.1: packs new создаёт пак+корпус, повтор без --force запрещён',
+      created.status === 0 &&
+        existsSync(packAbs) &&
+        existsSync(corpusAbs) &&
+        existsGuard.status === 2,
+      `new=${created.status} guard=${existsGuard.status}`,
+    );
+    check(
+      'F-81.2: packs test: скаффолд зелёный, битый regex валит гейт (text+json), починка проходит',
+      scaffoldTest.status === 0 &&
+        scaffoldTest.stdout.includes('PACK TEST PASS') &&
+        brokenText.status === 1 &&
+        brokenText.stdout.includes('PACK TEST FAIL') &&
+        brokenJsonRun.status === 1 &&
+        brokenJson.passed === false &&
+        brokenJson.recall === 0 &&
+        missingCorpus.status === 2 &&
+        fixed.status === 0 &&
+        fixed.stdout.includes('PACK TEST PASS'),
+      `scaffold=${scaffoldTest.status} broken=${brokenText.status}/${brokenJson.recall} fixed=${fixed.status}`,
+    );
+  } catch (err) {
+    check(`F-81: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
   // F-44.1/F-44.3: nfr-report с ISO 25010/QAS; среднее время отклика флагается SA-STR-034.

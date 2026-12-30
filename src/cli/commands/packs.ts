@@ -9,6 +9,13 @@ import {
   validateCustomRules,
 } from '../../core/index.js';
 import type { CliIo } from '../io.js';
+import {
+  buildCorpusScaffold,
+  buildPackScaffold,
+  defaultCorpusPath,
+  evaluatePackCorpus,
+  loadPackCases,
+} from '../pack-test.js';
 
 /** F-50.2: index-манифест каталога community-паков. */
 export const CommunityPackIndexSchema = z.strictObject({
@@ -191,6 +198,143 @@ export function registerPacksCommand(program: Command, io: CliIo): void {
         io.log(
           `Пак установлен: ${dest} (правил: ${pack.rules.length}${pack.version ? `, версия пака ${pack.version}` : ''})`,
         );
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+
+  // F-81.1: packs test — P/R-гейт пака по golden/anti-корпусу в формате labeled.jsonl.
+  packs
+    .command('test')
+    .description('Проверить правила пака на golden/anti-кейсах (labeled.jsonl рядом с паком)')
+    .argument('<file>', 'путь к .json файлу пака')
+    .option('--corpus <path>', 'путь к JSONL-корпусу (по умолчанию <пак>.labeled.jsonl)')
+    .option('--format <format>', 'text|json', 'text')
+    .option('--min-precision <n>', 'минимальная precision, 0..1 (по умолчанию 1)', '1')
+    .option('--min-recall <n>', 'минимальный recall, 0..1 (по умолчанию 1)', '1')
+    .action((file: string, opts) => {
+      try {
+        const cwd = process.cwd();
+        const packPath = resolve(cwd, file);
+        if (!existsSync(packPath)) {
+          io.fail(`Файл пака не найден: ${packPath}`);
+          return;
+        }
+        let raw: unknown;
+        try {
+          raw = JSON.parse(readFileSync(packPath, 'utf8')) as unknown;
+        } catch (err) {
+          io.fail(
+            `Не читается rule-pack ${packPath}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        const parsed = PackFileSchema.safeParse(raw);
+        if (!parsed.success) {
+          const issues = parsed.error.issues
+            .map((i) => `  ${i.path.join('.')}: ${i.message}`)
+            .join('\n');
+          io.fail(`Некорректный rule-pack ${packPath}:\n${issues}`);
+          return;
+        }
+        const pack = parsed.data;
+        validateCustomRules(pack.rules, packPath);
+
+        const corpusPath = opts.corpus
+          ? resolve(cwd, String(opts.corpus))
+          : defaultCorpusPath(packPath);
+        if (!existsSync(corpusPath)) {
+          io.fail(
+            `Корпус кейсов не найден: ${corpusPath} (создайте через packs new или укажите --corpus)`,
+          );
+          return;
+        }
+        const cases = loadPackCases(corpusPath);
+        if (cases.length === 0) {
+          io.fail(`Корпус кейсов пуст: ${corpusPath}`);
+          return;
+        }
+        const result = evaluatePackCorpus(pack.rules, cases);
+        const minPrecision = Number(opts.minPrecision);
+        const minRecall = Number(opts.minRecall);
+        if (
+          !Number.isFinite(minPrecision) ||
+          minPrecision < 0 ||
+          minPrecision > 1 ||
+          !Number.isFinite(minRecall) ||
+          minRecall < 0 ||
+          minRecall > 1
+        ) {
+          io.fail('Пороги --min-precision/--min-recall должны быть числами 0..1');
+          return;
+        }
+        const passed = result.precision >= minPrecision && result.recall >= minRecall;
+
+        if (opts.format === 'json') {
+          io.log(
+            JSON.stringify({ pack: packPath, corpus: corpusPath, passed, ...result }, null, 2),
+          );
+        } else {
+          io.log(`packs test: ${packPath}`);
+          io.log(`корпус: ${corpusPath} (${result.cases} кейсов)`);
+          for (const r of result.perRule) {
+            const p = r.precision === null ? '—' : `${Math.round(r.precision * 100)}%`;
+            const rc = r.recall === null ? '—' : `${Math.round(r.recall * 100)}%`;
+            io.log(`  ${r.ruleId}: TP=${r.tp} FP=${r.fp} FN=${r.fn} precision=${p} recall=${rc}`);
+          }
+          io.log(
+            `Итого: TP=${result.tp} FP=${result.fp} FN=${result.fn} precision=${(result.precision * 100).toFixed(1)}% recall=${(result.recall * 100).toFixed(1)}%`,
+          );
+          for (const m of result.misses.slice(0, 10)) {
+            io.log(
+              `  ✗ ${m.id}: ожидалось [${m.expected.join(',') || '—'}], предсказано [${m.predicted.join(',') || '—'}]` +
+                (m.missing.length ? `; не найдено: ${m.missing.join(',')}` : '') +
+                (m.unexpected.length ? `; лишние: ${m.unexpected.join(',')}` : ''),
+            );
+          }
+          if (result.misses.length > 10)
+            io.log(`  …и ещё ${result.misses.length - 10} расхождений`);
+          io.log(passed ? 'PACK TEST PASS' : 'PACK TEST FAIL');
+        }
+        if (!passed) process.exitCode = 1;
+      } catch (err) {
+        io.fail(err instanceof Error ? err.message : String(err));
+      }
+    });
+
+  // F-81.1: packs new — скаффолд пака и минимального golden/anti-корпуса.
+  packs
+    .command('new')
+    .description('Создать rule-пак и минимальный корпус кейсов рядом с ним')
+    .argument('<file>', 'путь к новому .json файлу пака')
+    .option('--force', 'перезаписать существующий пак (корпус перезаписывается только с --force)')
+    .action((file: string, opts) => {
+      try {
+        const cwd = process.cwd();
+        const packPath = resolve(cwd, file);
+        if (existsSync(packPath) && opts.force !== true) {
+          io.fail(`Пак уже существует: ${packPath} (используйте --force для перезаписи)`);
+          return;
+        }
+        const name = basename(packPath, '.json');
+        const scaffold = buildPackScaffold(name);
+        mkdirSync(dirname(packPath), { recursive: true });
+        writeFileSync(packPath, `${JSON.stringify(scaffold, null, 2)}\n`, 'utf8');
+
+        const corpusPath = defaultCorpusPath(packPath);
+        let corpusWritten = false;
+        if (!existsSync(corpusPath) || opts.force === true) {
+          const corpus = buildCorpusScaffold();
+          writeFileSync(corpusPath, `${corpus.map((c) => JSON.stringify(c)).join('\n')}\n`, 'utf8');
+          corpusWritten = true;
+        }
+        io.log(`Пак создан: ${packPath} (правил: ${scaffold.rules.length})`);
+        io.log(
+          corpusWritten
+            ? `Корпус кейсов: ${corpusPath} (2 кейса: positive/negative)`
+            : `Корпус уже существует, не перезаписан: ${corpusPath}`,
+        );
+        io.log(`Проверьте пак: sa-kit packs test ${file}`);
       } catch (err) {
         io.fail(err instanceof Error ? err.message : String(err));
       }
