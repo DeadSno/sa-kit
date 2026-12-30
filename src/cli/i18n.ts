@@ -834,12 +834,6 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['— состояние считается пустым', '— treating state as empty'],
   ['sa-kit: предупреждение:', 'sa-kit: warning:'],
-  // P2-40: notice из report.notice в stderr CLI при locale=en.
-  [
-    'Проверка дубликатов SA-STR-025 отключена: в индексе',
-    'Duplicate check SA-STR-025 disabled: index has',
-  ],
-  ['документов, лимит thresholds.dedupMaxDocs=', 'documents, limit thresholds.dedupMaxDocs='],
   ['не удалось записать incremental-state', 'failed to write incremental-state'],
   [
     '--fix-semantic требует --semantic direct|agent или semantic.mode direct|agent в конфиге: без семантического провайдера замены применять не к чему',

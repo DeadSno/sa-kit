@@ -49,6 +49,29 @@ describe('docs drift check (P2-51)', () => {
     expect(lock).toContain('>=22.12.0');
   });
 
+  // P2-133: dedupMaxDocs — устаревшее поле; в доках не должно быть описаний как работающего лимита.
+  it('P2-133: dedupMaxDocs нигде не описан как работающий лимит, примера конфига нет', () => {
+    expect(read('sa-kit.config.example.json')).not.toContain('dedupMaxDocs');
+    const files = [
+      'README.md',
+      'README.en.md',
+      'docs/INTEGRATION.md',
+      'docs/ARCHITECTURE.md',
+      'docs/BENCHMARK.md',
+      'docs/site/index.html',
+    ];
+    for (const rel of files) {
+      const lines = read(rel)
+        .split(/\r?\n/)
+        .filter((l) => l.includes('dedupMaxDocs'));
+      for (const line of lines) {
+        expect(line, `${rel}: ${line}`).toMatch(
+          /устарел|deprecated|историческ|совместимост|не влияет|no-op/i,
+        );
+      }
+    }
+  });
+
   it('BENCHMARK указывает фактическое число кейсов корпуса', () => {
     const benchmark = read('docs/BENCHMARK.md');
     expect(benchmark).toContain(`расширен с 53 до ${corpusLines} кейсов`);

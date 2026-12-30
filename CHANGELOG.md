@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (174): закрытие P2-133 (мёртвый dedupMaxDocs и недостижимая notice)
+
+- **P2-133.1**: `thresholds.dedupMaxDocs` помечен `deprecated: true` в Zod/JSON-схеме (`src/core/config/index.ts`, перегенерирован `schemas/sa-kit.schema.json`) с описанием «устарело и не влияет», но по-прежнему принимается для совместимости старых конфигов. Удалены мёртвые строки переводов удалённого notice об отключении SA-STR-025 (`src/core/reporter/index.ts`, `src/cli/i18n.ts`), код `dedup-disabled` убран из `ReportNotice`, `buildNotices` больше не формирует его; `sa-kit.config.example.json` и `docs/INTEGRATION.md` обновлены. Добавлены тесты: deprecated-флаг схемы + приём старого конфига (`tests/unit/config.test.ts`), docs-check против описаний `dedupMaxDocs` как работающего лимита (`tests/unit/docs.test.ts`), отсутствие перевода мёртвого notice (`tests/unit/reporter.test.ts`).
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (613/613), `npm run build`, все 10 `scripts/*-physical-test.mjs` PASS; физический прогон CLI с `thresholds.dedupMaxDocs=1` и двумя дублирующимися документами: notice пуст, SA-STR-025 найден на обоих (2 диагностики).
+
 ### Проход 2026-12-30 (173): закрытие P1-69 (единый кап 512 КБ во всех каналах)
 
 - **P1-69.1**: в ядро вынесены `isSplittableDocPath` и `splitDocForLimit` (`src/core/parser/index.ts`); `WorkspaceContext.listInputs` (включая replacements), `resolveDoc` (MCP path/content), LSP `allInputs`/`validateAll` и CLI `readInputs` применяют один лимит (`thresholds.maxDocBytes`/512000): `.md`/`.adoc` режутся на `#chunk-N` во всех каналах, прочие форматы пропускаются с `skippedLarge`/`SA-KIT-LARGE`. Исправлен сбор `targetDocs` в `lintDocument` для целей из частей; LSP-переходы по частям ведут на исходный файл; неверный комментарий о «едином капе» заменён, README/ARCHITECTURE/INTEGRATION обновлены.

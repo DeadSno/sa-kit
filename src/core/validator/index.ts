@@ -311,19 +311,16 @@ export function runStructural(
     traceRequirementIds: opts.traceRequirementIds,
   });
   const { exitCode, ...summary } = summarize(fileReports, config, metrics);
-  // P2-112: проверка дубликатов больше не отключается по лимиту dedupMaxDocs —
-  // инвертированный индекс находит дубликаты на корпусе любого размера, поэтому
-  // notice об отключении не формируется (поле конфига сохранено для совместимости).
-  const notice: string | undefined = undefined;
+  // P2-133: notice об отключении SA-STR-025 по dedupMaxDocs больше не формируется
+  // (проверка не отключается, P2-112; мёртвые строки перевода удалены).
   // F-31.4: доменный профиль не заменяет проверку организацией — озвучиваем в отчёте явно.
   const domainNoticeText = config.domain
     ? `Доменный профиль «${config.domain}» требует валидации организации: проверки не являются сертификацией`
     : undefined;
-  const notices = buildNotices(fileReports, notice, domainNoticeText);
-  const combinedNotice = [notice, domainNoticeText].filter(Boolean).join('; ') || undefined;
+  const notices = buildNotices(fileReports, domainNoticeText);
   return {
     schemaVersion: 1,
-    ...(combinedNotice ? { notice: combinedNotice } : {}),
+    ...(domainNoticeText ? { notice: domainNoticeText } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     files: fileReports,
     summary,
@@ -332,7 +329,7 @@ export function runStructural(
 }
 
 /** P2-69.3: структурированные notices из строкового notice и info-диагностик усечения. */
-function buildNotices(files: FileReport[], notice?: string, extra?: string): ReportNotice[] {
+function buildNotices(files: FileReport[], ...texts: (string | undefined)[]): ReportNotice[] {
   const out: ReportNotice[] = [];
   const seen = new Set<string>();
   const push = (n: ReportNotice): void => {
@@ -341,12 +338,9 @@ function buildNotices(files: FileReport[], notice?: string, extra?: string): Rep
     seen.add(key);
     out.push(n);
   };
-  for (const text of [notice, extra]) {
+  for (const text of texts) {
     if (!text) continue;
-    push({
-      code: text.includes('SA-STR-025') ? 'dedup-disabled' : 'notice',
-      message: text,
-    });
+    push({ code: 'notice', message: text });
   }
   for (const f of files) {
     for (const d of f.diagnostics) {

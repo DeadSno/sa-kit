@@ -3221,7 +3221,7 @@ status: draft
     expect(report.summary.metrics?.testability).toBeNull();
   });
 
-  it('P2-69.3: structured notices — diagnostics-truncated и dedup-disabled с кодами', () => {
+  it('P2-69.3/P2-133: structured notices — diagnostics-truncated; отключения dedup по лимиту нет', () => {
     const cfg = structuredClone(DEFAULT_CONFIG);
     cfg.thresholds.maxDiagnosticsPerRule = 2;
     const manyVague = docTwoAc.replace('действие', 'быстрое действие быстро и быстро');
@@ -3230,8 +3230,7 @@ status: draft
       report.notices?.some((n) => n.code === 'diagnostics-truncated' && n.ruleId === 'SA-STR-006'),
     ).toBe(true);
 
-    // P2-112: превышение dedupMaxDocs больше не даёт dedup-disabled notice —
-    // дубликаты находятся по инвертированному индексу.
+    // P2-112/P2-133: устаревший dedupMaxDocs не даёт notice — дубликаты находятся всегда.
     const cfgLimit = structuredClone(DEFAULT_CONFIG);
     cfgLimit.thresholds.dedupMaxDocs = 1;
     const limited = runStructural(
@@ -3241,7 +3240,8 @@ status: draft
       ],
       cfgLimit,
     );
-    expect(limited.notices?.some((n) => n.code === 'dedup-disabled')).not.toBe(true);
+    expect(limited.notice).toBeUndefined();
+    expect(limited.notices ?? []).toEqual([]);
     expect(limited.files.flatMap((f) => f.diagnostics).some((d) => d.ruleId === 'SA-STR-025')).toBe(
       true,
     );

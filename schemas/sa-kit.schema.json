@@ -283,6 +283,8 @@
         },
         "dedupMaxDocs": {
           "default": 500,
+          "deprecated": true,
+          "description": "Устарело и не влияет на проверки: SA-STR-025 работает на корпусе любого размера (P2-112); поле сохранено только для совместимости конфигов.",
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991

@@ -285,11 +285,13 @@ describe('formatCsv / formatHtml (P2-22)', () => {
     expect(formatCsv(reportWith('обычное сообщение'))).toContain(',обычное сообщение');
   });
 
-  it('P2-40: notice уровня прогона переводится при locale=en', () => {
+  it('P2-40/P2-133: notice уровня прогона переводится при locale=en, удалённый dedup-notice — нет', () => {
+    const dedupNotice =
+      'Проверка дубликатов SA-STR-025 отключена: в индексе 501 документов, лимит thresholds.dedupMaxDocs=500';
     const report: Report = {
       schemaVersion: 1,
       notice:
-        'Проверка дубликатов SA-STR-025 отключена: в индексе 501 документов, лимит thresholds.dedupMaxDocs=500',
+        'Доменный профиль «bank» требует валидации организации: проверки не являются сертификацией',
       files: [],
       summary: { errors: 0, warnings: 0, infos: 0, score: 100 },
       exitCode: 0,
@@ -297,8 +299,8 @@ describe('formatCsv / formatHtml (P2-22)', () => {
     const cfg = structuredClone(DEFAULT_CONFIG);
     cfg.locale = 'en';
     const json = formatReport(report, 'json', cfg);
-    expect(json).toContain(
-      'Duplicate check SA-STR-025 disabled: index has 501 documents, limit thresholds.dedupMaxDocs=500',
+    expect((JSON.parse(json) as Report).notice).toBe(
+      'Domain profile "bank" requires organization validation: these checks are not certification',
     );
     expect(json).not.toMatch(/[А-Яа-яЁё]/);
     expect(
@@ -307,19 +309,18 @@ describe('formatCsv / formatHtml (P2-22)', () => {
         'en',
       ),
     ).toBe('Semantic budget: time budget exhausted (calls: 3); skipped without semantics: 2');
+    // P2-133: мёртвый перевод удалённого notice об отключении SA-STR-025 больше не применяется.
+    expect(translateMessage(dedupNotice, 'en')).toBe(dedupNotice);
   });
 
   it('P2-92: notices и skippedLarge видны во всех форматах, а не только в JSON/stderr', () => {
+    const domainNotice =
+      'Доменный профиль «bank» требует валидации организации: проверки не являются сертификацией';
     const report: Report = {
       schemaVersion: 1,
-      notice:
-        'Проверка дубликатов SA-STR-025 отключена: в индексе 2 документов, лимит thresholds.dedupMaxDocs=1',
+      notice: domainNotice,
       notices: [
-        {
-          code: 'dedup-disabled',
-          message:
-            'Проверка дубликатов SA-STR-025 отключена: в индексе 2 документов, лимит thresholds.dedupMaxDocs=1',
-        },
+        { code: 'notice', message: domainNotice },
         {
           code: 'notice',
           message: 'Пропущено файлов по лимиту размера 512000 байт: big.md',
@@ -331,17 +332,17 @@ describe('formatCsv / formatHtml (P2-22)', () => {
       exitCode: 0,
     };
     expect(formatText(report, 'ru')).toContain('Уведомления:');
-    expect(formatText(report, 'ru')).toContain('Проверка дубликатов SA-STR-025 отключена');
+    expect(formatText(report, 'ru')).toContain('Доменный профиль «bank»');
     expect(formatText(report, 'ru')).toContain('Пропущено файлов по лимиту размера 512000 байт');
     expect(formatText(report, 'en')).toContain('Notices:');
-    expect(formatText(report, 'en')).toContain('Duplicate check SA-STR-025 disabled');
+    expect(formatText(report, 'en')).toContain('Domain profile "bank"');
     expect(formatText(report, 'en')).toContain('Files skipped over the size limit (512000 bytes)');
-    expect(formatHtml(report, 'ru')).toContain('Проверка дубликатов SA-STR-025 отключена');
+    expect(formatHtml(report, 'ru')).toContain('Доменный профиль «bank»');
     const sarif = JSON.stringify(formatSarif(report));
     expect(sarif).toContain('"notices"');
-    expect(sarif).toContain('Проверка дубликатов SA-STR-025 отключена');
+    expect(sarif).toContain('Доменный профиль «bank»');
     const csv = formatCsv(report, 'ru');
-    expect(csv).toContain(',,,info,dedup-disabled,');
+    expect(csv).toContain(',,,info,notice,');
     expect(csv).toContain('Пропущено файлов по лимиту размера 512000 байт');
     const json = JSON.parse(formatReport(report, 'json')) as Report;
     expect(json.skippedLarge).toEqual([{ path: 'big.md', size: 600_000 }]);

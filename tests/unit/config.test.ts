@@ -511,6 +511,31 @@ describe('auto-detect presets + schema', () => {
     expect(loaded.config.rules['SA-STR-001']).toBe('off');
   });
 
+  it('P2-133: thresholds.dedupMaxDocs помечен deprecated в схеме и принимается для совместимости', () => {
+    const schema = configToJsonSchema() as {
+      properties: {
+        thresholds: {
+          properties: { dedupMaxDocs: { deprecated?: boolean; description?: string } };
+        };
+      };
+    };
+    const prop = schema.properties.thresholds.properties.dedupMaxDocs;
+    expect(prop.deprecated).toBe(true);
+    expect(prop.description).toContain('Устарело');
+    const root = mkdtempSync(join(tmpdir(), 'sa-kit-deprecated-'));
+    try {
+      writeFileSync(
+        join(root, 'sa-kit.config.json'),
+        JSON.stringify({ thresholds: { dedupMaxDocs: 1 } }),
+        'utf8',
+      );
+      const loaded = loadConfig(root);
+      expect(loaded.config.thresholds.dedupMaxDocs).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('committed schema равна сгенерированной из Zod', () => {
     const committed = JSON.parse(
       readFileSync(join(process.cwd(), 'schemas', 'sa-kit.schema.json'), 'utf8'),

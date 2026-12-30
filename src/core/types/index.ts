@@ -122,14 +122,15 @@ export interface QualityMetrics {
 
 /** P2-69.3: структурированное уведомление уровня прогона (аддитивно к строковому notice). */
 export interface ReportNotice {
-  code: 'dedup-disabled' | 'diagnostics-truncated' | 'notice';
+  // P2-133: dedup-disabled удалён — notice об отключении SA-STR-025 недостижим (P2-112).
+  code: 'diagnostics-truncated' | 'notice';
   message: string;
   ruleId?: string;
 }
 
 export interface Report {
   schemaVersion: 1;
-  /** Предупреждение уровня прогона (например, отключённая по лимиту проверка дубликатов, P1-27.4). */
+  /** Предупреждение уровня прогона (например, оговорка доменного профиля F-31.4). */
   notice?: string;
   /** P2-69.3: те же уведомления с кодами причин (JSON-потребители не парсят строку notice). */
   notices?: ReportNotice[];

@@ -373,11 +373,8 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Доменный профиль «(\w+)» требует валидации организации: проверки не являются сертификацией$/,
     'Domain profile "$1" requires organization validation: these checks are not certification',
   ],
-  // P2-40: notice уровня прогона тоже переводится при locale=en.
-  [
-    /^Проверка дубликатов SA-STR-025 отключена: в индексе (\d+) документов, лимит thresholds\.dedupMaxDocs=(\d+)$/,
-    'Duplicate check SA-STR-025 disabled: index has $1 documents, limit thresholds.dedupMaxDocs=$2',
-  ],
+  // P2-133: перевод удалённого notice 'Проверка дубликатов SA-STR-025 отключена...' убран;
+  // notice уровня прогона (доменный профиль и др.) переводится при locale=en (P2-40).
   [
     /^бюджет семантики: ([^()]+) \(вызовов: (\d+)\); пропущено без семантики: (\d+)$/,
     'Semantic budget: $1 (calls: $2); skipped without semantics: $3',
