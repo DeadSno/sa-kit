@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (167): закрытие P1-66 (ложные дубликаты ID при сплите большого файла)
+
+- **P1-66**: воспроизведено на `lint` файла > `thresholds.maxDocBytes` (`src/core/parser/index.ts:349-423` сохраняет frontmatter в каждом `#chunk-N`, а SA-STR-003 в `src/core/rules/families/basic.ts:90-112` не различал физические файлы) → ложный error «Дубликат ID …» на каждой части. SA-STR-003 теперь игнорирует участников с тем же `path.split('#')[0]`; дубли между разными файлами по-прежнему ловятся. Unit- и физический сценарий на 6 чанках.
+
+Проверено: `npm run typecheck`, `npm test` (новый тест в `tests/unit/rules.test.ts`), `npm run build`; `scripts/cli-physical-test.mjs` PASS с новым сценарием.
+
+### Проход 2026-12-30 (166): закрытие P1-65 (висячие рёбра импорта диаграмм)
+
+- **P1-65**: `mergeDiagramIntoGraph` (`src/core/diagram-import/index.ts`) теперь отбрасывает импортируемые рёбра с несуществующими конечными узлами и петли, сохраняя инвариант `buildRequirementGraph`; физический прогон `graph --diagram process.bpmn --format json|mermaid|dot` на фикстуре с `targetRef="MISSING"` больше не создаёт фантомный узел.
+
+Проверено: `npm run typecheck`, `npm test` (новый тест в `tests/unit/diagram-import.test.ts`), `npm run build`; `scripts/cli-physical-test.mjs` PASS с новым сценарием.
+
+### Проход 2026-12-30 (165): закрытие P1-64 (OCR-хук на путях с пробелами)
+
+- **P1-64**: `splitCommandLine` в `src/cli/commands/exchange.ts` — токенизация `--ocr-cmd` с одинарными/двойными кавычками и экранированием (Windows-бэкслеш в путях сохраняется), `{file}` подставляется без разрыва argv; уникальное имя temp-PDF через `process.pid` + `randomUUID`. Воспроизведение до правки (cwd и скрипт с пробелами): exit 2; после — exit 0 и импорт документа.
+
+Проверено: `npm run typecheck`, `npm test` (новый `tests/unit/cli-exchange.test.ts`), `npm run build`; `scripts/cli-physical-test.mjs` PASS с новым сценарием на пути с пробелами.
+
 ### Проход 2026-12-30 (164): закрытие F-57.1/F-57.2 (браузерное ядро и playground)
 
 - **F-57.1**: `src/browser/index.ts` (`lintText`, `lintDocuments`, `DEFAULT_CONFIG`, `RULES`, `buildRequirementGraph`, `registerVirtualFiles`, `sha256`) и `src/browser/shims.ts` — чистые JS-шиммы `node:*` (SHA-256, совпадающий с `node:crypto`, виртуальная FS, posix-пути, явные ошибки на zlib/child_process/createRequire). Separate tsup-сборка `dist/browser/sa-kit-browser.global.js` (IIFE, `window.SaKitBrowser`, 907 КБ, без node:-импортов) через `npm run build:playground` + `scripts/sync-browser-bundle.mjs` → `docs/site/assets/`. Playground `docs/site/playground.html` (ссылка с главной страницы сайта): линт требования целиком в браузере без отправки текста, 4 примера, порог score, таблица диагностик, экспорт JSON. `applyEnvOverrides` и SA-STR-011 (__typeof process__) теперь безопасны без `process`.

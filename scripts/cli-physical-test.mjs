@@ -4239,5 +4239,118 @@ try {
     check(`P2-115.3: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // P1-64: --ocr-cmd с путями, содержащими пробелы (кавычки и отдельный argv).
+  try {
+    const spProj = join(tmp, 'ocr project with spaces');
+    mkdirSync(spProj, { recursive: true });
+    writeFileSync(join(spProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const spOcr = join(spProj, 'fake ocr.cjs');
+    writeFileSync(
+      spOcr,
+      "process.stdout.write('FR-001 Оплата\\nСистема должна принимать оплату за 2 секунды.\\n');\n",
+      'utf8',
+    );
+    const spPdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n', 'latin1'),
+      Buffer.from(
+        '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 22 >>\nstream\n1 0 0 rg 0 0 10 10 re f\nendstream\nendobj\ntrailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n',
+        'latin1',
+      ),
+    ]);
+    writeFileSync(join(spProj, 'scan.pdf'), spPdf);
+    const spRun = await runCli(
+      ['import', 'scan.pdf', '--output', 'out', '--ocr-cmd', `node "${spOcr}" {file}`],
+      spProj,
+    );
+    const spDoc = existsSync(join(spProj, 'out', 'FR-001.md'))
+      ? readFileSync(join(spProj, 'out', 'FR-001.md'), 'utf8')
+      : '';
+    check(
+      'P1-64: --ocr-cmd сохраняет кавычки/пробелы в путях',
+      spRun.status === 0 && spDoc.includes('принимать оплату'),
+      `status=${spRun.status} doc=${spDoc.length}`,
+    );
+  } catch (err) {
+    check(`P1-64: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P1-65: висячие рёбра диаграммы не попадают в граф/рендер.
+  try {
+    const danglingProj = join(tmp, 'diagram-dangling');
+    mkdirSync(danglingProj, { recursive: true });
+    writeFileSync(join(danglingProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(danglingProj, 'process.bpmn'),
+      '<definitions><process id="p1"><task id="a" name="A"/><task id="b" name="B"/>' +
+        '<sequenceFlow id="f1" sourceRef="a" targetRef="MISSING"/>' +
+        '<sequenceFlow id="f2" sourceRef="a" targetRef="b"/></process></definitions>',
+      'utf8',
+    );
+    const dJson = await runCli(['graph', '--diagram', 'process.bpmn', '--format', 'json'], danglingProj);
+    const dMermaid = await runCli(['graph', '--diagram', 'process.bpmn', '--format', 'mermaid'], danglingProj);
+    const dGraph = JSON.parse(dJson.stdout);
+    check(
+      'P1-65: graph --diagram отбрасывает висячие рёбра в json/mermaid',
+      dJson.status === 0 &&
+        dGraph.edges.length === 1 &&
+        dGraph.edges[0].to === 'b' &&
+        dMermaid.status === 0 &&
+        !dMermaid.stdout.includes('MISSING'),
+      `edges=${dGraph.edges.length}`,
+    );
+  } catch (err) {
+    check(`P1-65: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P1-66: чанки одного большого файла не дают ложный SA-STR-003.
+  try {
+    const splitProj = join(tmp, 'large-split');
+    mkdirSync(join(splitProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(splitProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], thresholds: { maxDocBytes: 1024 } }),
+      'utf8',
+    );
+    const content =
+      '---\nid: FR-001\ntype: prd\ntitle: Большой\nstatus: draft\n---\n\n# FR-001: Большой\n\n' +
+      Array.from({ length: 40 }, (_, i) => `## Раздел ${i}\n\nСистема должна обрабатывать запрос типа ${i} за ${i + 1} секунд.\n`).join('\n');
+    writeFileSync(join(splitProj, 'spec', 'FR-001.md'), content, 'utf8');
+    const splitRun = await runCli(['lint', 'spec/**/*.md', '--format', 'json'], splitProj);
+    const splitReport = JSON.parse(splitRun.stdout);
+    const dupDiags = splitReport.files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-003'),
+    );
+    check(
+      'P1-66: сплит большого файла не создаёт ложные дубликаты ID',
+      splitRun.status === 1 && splitReport.files.length >= 2 && dupDiags.length === 0,
+      `files=${splitReport.files.length} dup=${dupDiags.length}`,
+    );
+  } catch (err) {
+    check(`P1-66: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // P1-67: RTF \uN + запасной символ не оставляет '?' в кириллице.
+  try {
+    const rtfProj = join(tmp, 'rtf-unicode');
+    mkdirSync(rtfProj, { recursive: true });
+    writeFileSync(join(rtfProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(rtfProj, 'req.rtf'),
+      '{\\rtf1\\ansi \\u1057?\\u1080?\\u1089?\\u1090?\\u1077?\\u1084?\\u1072? \\par \\u1044?\\u1086?\\u1083?\\u1078?\\u1085?\\u1072?}',
+      'utf8',
+    );
+    const rtfRun = await runCli(['import', 'req.rtf', '--output', 'spec'], rtfProj);
+    const rtfDoc = existsSync(join(rtfProj, 'spec', 'FR-001.md'))
+      ? readFileSync(join(rtfProj, 'spec', 'FR-001.md'), 'utf8')
+      : '';
+    check(
+      'P1-67: RTF \\uN импортирует кириллицу без запасных "?"',
+      rtfRun.status === 0 && rtfDoc.includes('Система') && rtfDoc.includes('Должна') && !rtfDoc.includes('?и?'),
+      `status=${rtfRun.status}`,
+    );
+  } catch (err) {
+    check(`P1-67: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');
 process.exit(process.exitCode ?? 0);

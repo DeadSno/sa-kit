@@ -120,6 +120,27 @@ status: draft
     expect(report.exitCode).toBe(1);
   });
 
+  it('P1-66: части одного файла #chunk-N не дают SA-STR-003, но дубль в другом файле даёт', () => {
+    const chunks = runStructural(
+      [
+        { path: 'spec/FR-001.md#chunk-1', source: doc('FR-001', 'Первая часть.') },
+        { path: 'spec/FR-001.md#chunk-2', source: doc('FR-001', 'Вторая часть.') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(chunks.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).not.toContain(
+      'SA-STR-003',
+    );
+    const dup = runStructural(
+      [
+        { path: 'spec/FR-001.md#chunk-1', source: doc('FR-001', 'Первая часть.') },
+        { path: 'spec/other.md', source: doc('FR-001', 'Другой файл.') },
+      ],
+      structuredClone(DEFAULT_CONFIG),
+    );
+    expect(dup.files.flatMap((f) => f.diagnostics.map((d) => d.ruleId))).toContain('SA-STR-003');
+  });
+
   it('ID из заголовка «# FR-07 — …» разрешает ссылку без frontmatter', () => {
     const config = structuredClone(DEFAULT_CONFIG);
     const frDoc = `---

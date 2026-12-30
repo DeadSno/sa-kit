@@ -666,6 +666,11 @@ describe('F-22: импорт Doorstop / StrictDoc / sphinx-needs', () => {
     const rtf =
       '{\\rtf1 {\\*\\fonttbl{\\f0 Arial;}} \\f0 Система \\b должна \\par принимать оплату}';
     expect(rtfToText(rtf)).toContain('Система');
+    // P1-67: \uN + запасной символ ('?' / \'xx) не должны оставлять мусор.
+    expect(rtfToText('{\\rtf1 \\u1057?\\u1080?\\u1089?\\u1090?\\u1077?\\u1084?\\u1072?}')).toBe(
+      'Система',
+    );
+    expect(rtfToText("{\\rtf1 \\u1057\\'d1\\u1080\\'e8}")).toBe('Си');
     const vault = importObsidianVault([
       {
         path: 'vault/FR-001.md',

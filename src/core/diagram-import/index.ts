@@ -176,6 +176,9 @@ export function mergeDiagramIntoGraph(
   const edgeKeys = new Set(graph.edges.map((e) => `${e.from}->${e.to}|${e.relation}`));
   const edges = [...graph.edges];
   for (const edge of diagram.edges) {
+    // P1-65: сохраняем инвариант buildRequirementGraph — только рёбра между
+    // существующими узлами, без петель.
+    if (edge.from === edge.to || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)) continue;
     const key = `${edge.from}->${edge.to}|${edge.relation}`;
     if (!edgeKeys.has(key)) {
       edges.push(edge);

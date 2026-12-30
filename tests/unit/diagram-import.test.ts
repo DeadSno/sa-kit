@@ -60,4 +60,16 @@ describe('F-55.2: импорт диаграмм в граф', () => {
     expect(twice.nodes.filter((n) => n.id === 'FR-001')).toHaveLength(1);
     expect(parseDiagram('<mxfile><mxCell id="x" value="A"/></mxfile>').format).toBe('drawio');
   });
+
+  it('P1-65: mergeDiagramIntoGraph отбрасывает висячие рёбра и петли', () => {
+    const graph = buildRequirementGraph([]);
+    const diagram = parseBpmnDiagram(
+      '<process id="p"><task id="a" name="A"/><task id="b" name="B"/>' +
+        '<sequenceFlow id="f1" sourceRef="a" targetRef="MISSING"/>' +
+        '<sequenceFlow id="f2" sourceRef="a" targetRef="a"/>' +
+        '<sequenceFlow id="f3" sourceRef="a" targetRef="b"/></process>',
+    );
+    const merged = mergeDiagramIntoGraph(graph, diagram);
+    expect(merged.edges).toEqual([expect.objectContaining({ from: 'a', to: 'b' })]);
+  });
 });

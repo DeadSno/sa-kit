@@ -96,7 +96,11 @@ export const BASIC_RULES: RuleDef[] = [
       for (const id of declared) {
         const list = index.get(id) ?? [];
         if (list.length <= 1) continue;
-        if (!list.some((d) => d !== doc)) continue;
+        // P1-66: части одного большого файла (`path#chunk-N`) сохраняют исходный
+        // frontmatter — дубликатом считаем только ID в другом физическом файле.
+        const physicalPath = doc.path.split('#')[0] ?? doc.path;
+        if (!list.some((d) => d !== doc && (d.path.split('#')[0] ?? d.path) !== physicalPath))
+          continue;
         const fmLine = findLineOfField(doc.source, 'id');
         const heading = doc.headings.find((h) => h.text.includes(id));
         const line = doc.frontmatter?.id === id ? fmLine : (heading?.line ?? fmLine);

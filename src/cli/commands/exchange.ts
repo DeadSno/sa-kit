@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -42,6 +43,43 @@ import type { CliIo } from '../io.js';
  * не похожий на формат вход — явная ошибка (exit 2), а валидный пустой
  * (ReqIF с корнем без SPEC-OBJECT, needs.json с versions) остаётся 0 документов.
  */
+/**
+ * P1-64: токенизация COMMANDLINE с поддержкой кавычек (`"..."`, `'...'`),
+ * чтобы пути с пробелами (в т.ч. `{file}` внутри кавычек) не рвались на argv.
+ */
+export function splitCommandLine(raw: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i] as string;
+    const next = raw[i + 1];
+    if (
+      ch === '\\' &&
+      next !== undefined &&
+      (next === '"' || next === "'" || (quote !== null && next === '\\'))
+    ) {
+      // Экранирование кавычек/бэкслеша; одиночный '\' в Windows-путях не трогаем.
+      cur += next;
+      i++;
+    } else if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 function parseReqifChecked(source: string, file: string): ReturnType<typeof parseReqif> {
   if (!/<(?:[A-Za-z_][\w.-]*:)?REQ-IF[\s>]/.test(source)) {
     throw new Error(`Файл ${file} не похож на ReqIF: отсутствует корневой элемент REQ-IF`);
@@ -293,15 +331,19 @@ export function registerExchangeCommand(
           const ocrCmd = typeof opts.ocrCmd === 'string' && opts.ocrCmd ? opts.ocrCmd : undefined;
           const makeOcrHook = (): ((buffer: Buffer) => string | null) => {
             return (buffer: Buffer) => {
-              const tmpFile = resolve(process.cwd(), `.sa-kit-ocr-${Date.now()}.pdf`);
+              const tmpFile = resolve(
+                process.cwd(),
+                `.sa-kit-ocr-${process.pid}-${randomUUID()}.pdf`,
+              );
               try {
                 writeFileSync(tmpFile, buffer);
                 const raw = ocrCmd as string;
-                const argv = raw.includes('{file}')
-                  ? raw.split(/\s+/).map((a) => a.replace('{file}', tmpFile))
-                  : [...raw.split(/\s+/), tmpFile];
+                const tokens = splitCommandLine(raw);
+                const argv = tokens.some((a) => a.includes('{file}'))
+                  ? tokens.map((a) => a.replaceAll('{file}', tmpFile))
+                  : [...tokens, tmpFile];
                 const [exe, ...rest] = argv;
-                const r = spawnSync(exe as string, rest, { encoding: 'utf8' });
+                const r = spawnSync(exe as string, rest, { encoding: 'utf8', windowsHide: true });
                 return r.status === 0 && r.stdout ? r.stdout : null;
               } catch {
                 return null;

@@ -251,7 +251,13 @@ export function rtfToText(source: string): string {
         else if (name === 'u') {
           const num = Number(word[2] ?? 0);
           if (num !== 0) out += String.fromCodePoint(num < 0 ? num + 65536 : num);
-          // \uN пропускает запасной символ — ниже обработаем как обычный.
+          // P1-67: после \uN по спецификации RTF идёт один запасной символ
+          // ('?' или \'xx) — пропускаем, иначе в тексте остаются лишние '?'.
+          const after = source.slice(i + word[0].length);
+          const hexFallback = /^\\'[0-9a-fA-F]{2}/.exec(after);
+          const skip = hexFallback?.[0]?.length ?? (after.length > 0 ? 1 : 0);
+          i += word[0].length + skip;
+          continue;
         }
         i += word[0].length;
         continue;
