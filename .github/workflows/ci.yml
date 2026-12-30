@@ -76,6 +76,23 @@ jobs:
           pnpm pack --pack-destination "${{ runner.temp }}"
           node scripts/pack-smoke.mjs "${{ runner.temp }}"
 
+  perf:
+    name: Perf regression gate (P2-120)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Perf gate (full-lint 120 + incremental, ±25%)
+        run: node scripts/perf-gate.mjs
+      - name: Perf gate self-check (искусственная регрессия валит гейт)
+        run: node scripts/perf-gate-physical-test.mjs
+
   vscode:
     name: VS Code extension
     runs-on: ubuntu-latest

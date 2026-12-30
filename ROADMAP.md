@@ -32,10 +32,6 @@
 Закрыто кодом: корневой `action.yml` для Marketplace (идентичен `action/action.yml`, проверка в action-physical), шаг публикации VSIX в release при заданном `VSCE_PAT`, пути скриптов через `GITHUB_ACTION_PATH`.
 - Подзадача P2-9.3 (исполнение): завести секреты `VSCE_PAT`/`OVSX_TOKEN` и выполнить первую публикацию VSIX/Action в Marketplace (действие мейнтейнера вне репозитория).
 
-### Задача P2-120: перформанс-регрессионный гейт CI
-Подтверждено: `scripts/benchmark.mjs` и `scripts/benchmark-incremental.mjs` есть, порога и job в `ci.yml` нет (CI-матрица ubuntu/windows × Node 22/24, coverage 85/85/70/85 при факте lines 92.85 / branches 75.45 / functions 92.77 / statements 89.74, adapters-coverage 20/20/15/22, corpus-гейт 90/90, CodeQL, dependabot, release по `workflow_dispatch` с тегом, provenance и verify-consistency — всё подтверждено).
-- Подзадача P2-120.1: job `perf` (ubuntu, Node 22): full-lint 120 файлов и инкремент против зафиксированного baseline с допуском ±25%; baseline обновляется явным коммитом; физическая проверка — искусственная регрессия валит гейт.
-
 ### Задача P2-121: property-based тесты парсера и фиксера
 Подтверждено: `fast-check` отсутствует в `package.json`, property-сьютов нет (507 тестов на HEAD `63a468b` → 603 теста сейчас, но cover-факт не означает отсутствие мутаций).
 - Подзадача P2-121.1: devDependency `fast-check`, фиксированный сид; инварианты — `--fix` сохраняет EOL/BOM и текст вне вставок, `parse∘serialize` идемпотентен, позиции UTF-16 в границах текста на случайных md (эмодзи, CRLF, вложенные секции). 3 property-сьютa в `tests/unit`.

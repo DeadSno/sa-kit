@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (178): закрытие P2-120.1 (перформанс-регрессионный гейт CI)
+
+- **P2-120.1**: добавлен `scripts/perf-gate.mjs` — детерминированный корпус 120 требований, медиана 7 прогонов (после 2 прогревочных) по трём метрикам: `fullMs` (`runStructural`), `incrementalUnchangedMs` и `incrementalOneChangedMs` (`runIncremental`), с проверкой множеств изменённых/затронутых файлов. Baseline зафиксирован в `scripts/perf-baseline.json` (обновляется явным коммитом через `--update-baseline`); допуск ±25%: замедление >25% блокирует (`PERF GATE FAIL`), ускорение >25% — предупреждение об устаревшем baseline (`--strict` блокирует и его). В `.github/workflows/ci.yml` добавлен job `perf` (ubuntu, Node 22) с гейтом и self-check.
+- Физическая проверка гейта: `scripts/perf-gate-physical-test.mjs` — обычный прогон exit 0 (`PERF GATE PASS`), `--simulate-regression 1.5` → exit 1 (`PERF GATE FAIL` по всем трём метрикам). Юнит `tests/unit/perf-gate.test.ts` проверяет целостность baseline и presence job в CI; числа и условия — в `docs/BENCHMARK.md` (раздел P2-120.1).
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 предупреждения + 2 info прежние), `npm test` (622/622), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
 ### Проход 2026-12-30 (177): закрытие P2-126 (per-rule helpUri в SARIF и каталог правил)
 
 - **P2-126.1**: добавлен генератор `scripts/generate-rules-doc.mjs` (из `listRuleDefinitions`, `SEMANTIC_RULES`, `spec/corpus/labeled.jsonl` и `external-labeled.jsonl`) и сгенерированный `docs/RULES.md` — 63 раздела (56 структурных + 7 семантических) с якорем `<a id="sa-str-021"></a>`, описанием, severity, конфиг-ключом (`rules["…"]` + связанные опции), good/bad-примерами. Для 40 правил примеры взяты из размеченного корпуса и подтверждены прогоном `runStructural` с конфигом кейса; для 16 правил без корпусных кейсов примеры заданы в `CURATED` и верифицируются тем же прогоном при генерации (генерация падает, если пример не вызывает/вызывает правило); 7 семантических правил помечены иллюстративными. Регенерация детерминирована.

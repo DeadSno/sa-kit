@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-30",
+  "files": 120,
+  "runs": 7,
+  "tolerancePercent": 25,
+  "env": "win32 / Node v26.4.0",
+  "metrics": {
+    "fullMs": 51.2,
+    "incrementalUnchangedMs": 0.73,
+    "incrementalOneChangedMs": 3.21
+  }
+}
