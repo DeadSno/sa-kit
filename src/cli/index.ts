@@ -16,6 +16,7 @@ import { registerMigrateCommand } from './commands/migrate.js';
 import { registerOpenApiDriftCommand } from './commands/openapi-drift.js';
 import { registerPacksCommand } from './commands/packs.js';
 import { registerReviewCommand } from './commands/review.js';
+import { registerReviewNotifyCommand } from './commands/review-notify.js';
 import { registerReviewStatusCommand } from './commands/review-status.js';
 import { registerRulesCommand } from './commands/rules.js';
 import { registerSemanticDiffCommand } from './commands/semantic-diff.js';
@@ -71,6 +72,7 @@ registerOpenApiDriftCommand(program, cliIo, collector);
 registerShowcaseCommand(program, cliIo, collector);
 registerElicitationCommand(program, cliIo);
 registerReviewStatusCommand(program, cliIo, collector);
+registerReviewNotifyCommand(program, cliIo, collector);
 registerKataCommand(program, cliIo);
 
 await program.parseAsync(process.argv);

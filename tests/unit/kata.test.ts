@@ -39,6 +39,20 @@ describe('F-53: тренажёр требований (kata)', () => {
     }
   });
 
+  it('F-53.2: несколько мутаций на одном базовом предложении не теряются (seed 3, level 2)', () => {
+    const [exercise] = generateKataExercises({ seed: 3, level: 2, count: 1 });
+    if (!exercise) throw new Error('нет упражнения');
+    expect(exercise.mutations).toHaveLength(2);
+    expect(exercise.expectedRuleIds).toContain('SA-STR-006');
+    const config = structuredClone(DEFAULT_CONFIG);
+    const report = runStructural([{ path: 'kata.md', source: exercise.source }], config);
+    const feedback = checkKataExercise(
+      exercise,
+      (report.files[0]?.diagnostics ?? []).map((d) => d.ruleId),
+    );
+    expect(feedback.passed).toBe(true);
+  });
+
   it('checkKataExercise: found/missed/passed', () => {
     const [exercise] = generateKataExercises({ seed: 5, level: 2, count: 1 });
     if (!exercise) throw new Error('нет упражнения');

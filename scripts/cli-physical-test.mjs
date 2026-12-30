@@ -1057,6 +1057,7 @@ try {
     await runCli(['rules', '--pack-init', '--help'], cliEnProj),
     await runCli(['elicitation', '--help'], cliEnProj),
     await runCli(['review-status', '--help'], cliEnProj),
+    await runCli(['review-notify', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),
     await runCli(['volatility', '--help'], cliEnProj),
     await runCli(['openapi-drift', '--help'], cliEnProj),
@@ -3882,6 +3883,105 @@ try {
     );
   } catch (err) {
     check(`F-55.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-53.2: каталог упражнений на docs/site согласован с sa-kit kata --self-check.
+  try {
+    const siteDir = join(repoRoot, 'docs', 'site');
+    const indexHtml = readFileSync(join(siteDir, 'index.html'), 'utf8');
+    const kataHtml = readFileSync(join(siteDir, 'kata.html'), 'utf8');
+    const entries = [...kataHtml.matchAll(/seed (\d+) · уровень (\d+)/g)];
+    let allPass = entries.length > 0;
+    for (const m of entries) {
+      const run = await runCli(
+        ['kata', '--seed', m[1], '--level', m[2], '--self-check', '--format', 'json'],
+        tmp,
+      );
+      if (run.status !== 0 || JSON.parse(run.stdout || '{}').passed !== true) allPass = false;
+    }
+    check(
+      'F-53.2: docs/site/kata.html содержит упражнения, каждое проходит --self-check, ссылка index→kata есть',
+      indexHtml.includes('href="kata.html"') && entries.length === 9 && allPass,
+      `entries=${entries.length} allPass=${allPass}`,
+    );
+  } catch (err) {
+    check(`F-53.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-56.1: клиенты Neovim/Zed ссылаются на реальный LSP-бэкенд с нужными capabilities.
+  try {
+    const lspServer = join(repoRoot, 'dist', 'lsp', 'server.js');
+    const zed = readFileSync(join(repoRoot, 'editors', 'zed', 'src', 'lib.rs'), 'utf8');
+    const neovim = readFileSync(join(repoRoot, 'editors', 'neovim', 'lua', 'sa-kit.lua'), 'utf8');
+    const lsp = spawn(process.execPath, [lspServer]);
+    let buf = Buffer.alloc(0);
+    let initResult = null;
+    const initMsg = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { processId: null, rootUri: pathToFileURL(repoRoot).href, capabilities: {} },
+    });
+    lsp.stdout.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      const end = buf.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      const len = Number(/Content-Length: (\d+)/i.exec(buf.subarray(0, end).toString('utf8'))?.[1] ?? NaN);
+      if (!Number.isFinite(len) || buf.length < end + 4 + len) return;
+      initResult = JSON.parse(buf.subarray(end + 4, end + 4 + len).toString('utf8'));
+      lsp.stdin.write(`Content-Length: ${Buffer.byteLength('{"jsonrpc":"2.0","method":"shutdown"}')}\r\n\r\n{"jsonrpc":"2.0","method":"shutdown"}`);
+      lsp.stdin.end();
+    });
+    lsp.stdin.write(`Content-Length: ${Buffer.byteLength(initMsg)}\r\n\r\n${initMsg}`);
+    await new Promise((res) => {
+      const timer = setTimeout(res, 4000);
+      lsp.on('exit', () => {
+        clearTimeout(timer);
+        res();
+      });
+    });
+    const cmds = initResult?.result?.capabilities?.executeCommandProvider?.commands ?? [];
+    check(
+      'F-56.1: LSP-бэкендeditor-клиентов отдаёт команду sa-kit.semanticReview и quickfix',
+      existsSync(lspServer) &&
+        cmds.includes('sa-kit.semanticReview') &&
+        neovim.includes('sa-kit.semanticReview') &&
+        zed.includes('dist/lsp/server.js'),
+      `commands=${cmds.join(',')}`,
+    );
+  } catch (err) {
+    check(`F-56.1: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-58.2: review-notify формирует Telegram/GitHub PR/SARIF-уведомления без сети.
+  try {
+    const notifyProj = join(tmp, 'review-notify-proj');
+    mkdirSync(join(notifyProj, 'spec'), { recursive: true });
+    writeFileSync(join(notifyProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    writeFileSync(
+      join(notifyProj, 'spec', 'us.md'),
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\n---\n\n# T\n\nПользователь должен быстро входить.\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n',
+      'utf8',
+    );
+    const tg = await runCli(['review-notify', '--target', 'telegram', '--title', 'SA-Kit (dev)', '--out', 'tg.txt'], notifyProj);
+    const gh = await runCli(['review-notify', '--target', 'github-pr', '--out', 'pr.md'], notifyProj);
+    const sarifRun = await runCli(['lint', 'spec/us.md', '--format', 'sarif'], notifyProj);
+    writeFileSync(join(notifyProj, 'sa-kit.sarif'), sarifRun.stdout, 'utf8');
+    const sr = await runCli(['review-notify', '--target', 'sarif', '--sarif', 'sa-kit.sarif'], notifyProj);
+    const tgText = readFileSync(join(notifyProj, 'tg.txt'), 'utf8');
+    const prText = readFileSync(join(notifyProj, 'pr.md'), 'utf8');
+    check(
+      'F-58.2: review-notify пишет Telegram MarkdownV2, GitHub PR-таблицу и SARIF-сводку',
+      tg.status === 0 &&
+        gh.status === 0 &&
+        sr.status === 0 &&
+        tgText.includes('gate:') &&
+        prText.includes('| Файл | Строка | Правило') &&
+        sr.stdout.includes('## SA-Kit: SARIF-ревью требований'),
+      `tg=${tg.status} gh=${gh.status} sarif=${sr.status}`,
+    );
+  } catch (err) {
+    check(`F-58.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
 console.log(process.exitCode ? 'CLI PHYSICAL TEST: FAIL' : 'CLI PHYSICAL TEST: PASS');

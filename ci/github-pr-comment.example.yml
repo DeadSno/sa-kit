@@ -1,0 +1,16 @@
+# F-58.2: PR-комментарий по SARIF SA-Kit (GitHub App / GITHUB_TOKEN из секретов).
+sa-kit-pr-comment:
+  runs-on: ubuntu-latest
+  permissions:
+    pull-requests: write
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - run: npx -y sa-kit@0.0.5 lint "spec/**/*.md" --format sarif > sa-kit.sarif || true
+    - run: npx -y sa-kit@0.0.5 review-notify --target sarif --sarif sa-kit.sarif --out comment.md
+    - name: Опубликовать PR-комментарий
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: gh pr comment "$PR_NUMBER" --body-file comment.md

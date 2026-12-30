@@ -1,0 +1,11 @@
+id = "sa-kit"
+name = "SA-Kit Requirements LSP"
+description = "SA-Kit diagnostics, navigation and quick fixes for Markdown/AsciiDoc requirements"
+version = "0.0.5"
+schema_version = 1
+authors = ["Vladislav (DeadSno)"]
+repository = "https://github.com/DeadSno/sa-kit"
+
+[language_servers.sa-kit-lsp]
+name = "SA-Kit LSP"
+languages = ["Markdown", "AsciiDoc"]

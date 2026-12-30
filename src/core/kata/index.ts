@@ -74,11 +74,21 @@ status: draft
 При пустом пароле форма показывает ошибку «Заполните пароль».
 `;
 
+const BASE_STATEMENT =
+  'Система должна открывать главную страницу после ввода верного пароля за 2 с.';
+
+/** Вставка дополнительного нормативного предложения, если базовое уже заменено другой мутацией. */
+function replaceOrAppend(source: string, extraSentence: string): string {
+  if (source.includes(BASE_STATEMENT)) return source.replace(BASE_STATEMENT, extraSentence);
+  const marker = '## Критерии приёмки';
+  return source.replace(marker, `${extraSentence}\n\n${marker}`);
+}
+
 function applyMutation(source: string, mutation: KataMutation): string {
   switch (mutation) {
     case 'vague-words':
-      return source.replace(
-        'Система должна открывать главную страницу после ввода верного пароля за 2 с.',
+      return replaceOrAppend(
+        source,
         'Система должна быстро и удобно открывать главную страницу после ввода верного пароля.',
       );
     case 'no-triad':
@@ -99,13 +109,13 @@ function applyMutation(source: string, mutation: KataMutation): string {
     case 'bad-id':
       return source.replace('id: US-001', 'id: XX-001');
     case 'compound-requirement':
-      return source.replace(
-        'Система должна открывать главную страницу после ввода верного пароля за 2 с.',
+      return replaceOrAppend(
+        source,
         'Система должна открывать главную страницу и должна запоминать устройство пользователя.',
       );
     case 'technology-as-requirement':
-      return source.replace(
-        'Система должна открывать главную страницу после ввода верного пароля за 2 с.',
+      return replaceOrAppend(
+        source,
         'Система должна использовать Redis для хранения сессий входа.',
       );
   }

@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-30 (153): закрытие F-58.2 (Telegram и GitHub PR-уведомления по SARIF/отчёту)
+
+- **F-58.2**: ядро `src/core/notifications/index.ts` (`formatTelegramReview` с экранированием MarkdownV2, `formatGitHubPrComment` GFM-таблица, `formatSarifReviewComment`), CLI `sa-kit review-notify --target telegram|github-pr|sarif [--report|--sarif] [--out]` и примеры `ci/telegram-notify.example.sh` / `ci/github-pr-comment.example.yml` (секреты только из env). Сеть из ядра/CLI не используется — отправку выполняет конвейер; живая установка GitHub App/Telegram-бота — действие мейнтейнера. Задача F-58 закрыта кодом.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (152): упакованные клиенты Neovim и Zed поверх LSP (F-56.1)
+
+- **F-56.1 (основное)**: `editors/neovim/` (`lua/sa-kit.lua`, `plugin/sa-kit.lua`, README) — LSP-автостарт для markdown/asciidoc, `:SAKitLint`, `:SAKitCodeAction`, `:SAKitSemanticReview`; `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/lib.rs`, README) — расширение через `zed_extension_api`, запускающее `dist/lsp/server.js`/`sa-kit-lsp`. Физически проверен контракт LSP-бэкенда (initialize + `executeCommandProvider.commands` содержит `sa-kit.semanticReview`) и согласованность манифестов. Остаток F-56.1b — прогон в живых Neovim и сборка Zed WASM при наличии toolchain (в CI недоступны); F-56.2 (JetBrains/Obsidian) открыт.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (151): закрытие F-53.2 (каталог упражнений kata на сайте)
+
+- **F-53.2**: генератор `scripts/generate-kata-catalog.mjs` собирает `docs/site/kata.html` (9 упражнений: seed 1–3 × уровень 1–3, текст, команда `--self-check`, ответы в `<details>`), ссылка добавлена в `docs/site/index.html`. Физическая проверка всех 9 упражнений через `sa-kit kata --self-check` выявила баг `src/core/kata/index.ts`: при двух мутациях на одном базовом предложении вторая терялась; исправлено через `replaceOrAppend`, добавлена регрессия (seed 3, level 2). Задача F-53 закрыта целиком.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%.
+
+### Проход 2026-12-30 (150): закрытие P2-117.2 (разрезание config и MCP по швам)
+
+- **P2-117.2**: `src/core/config/index.ts` (было 1734 строки) разбит на `schemas.ts` (125), `pattern-guard.ts` (374), `domains.ts` (379) и «тонкий» `index.ts` (911) с сохранением всех публичных экспортов; `src/mcp/tools.ts` (было 1654) → `tool-groups/sync.ts` (858, сетевая синхронизация трекеров) + `tools.ts` (816). Разрешена циклическая зависимость: домены используют type-only импорт конфига и общие схемы. Unit-тест API/швов `tests/unit/module-seams.test.ts` + физические прогоны `sync-conflict-physical-test.mjs`, `mcp-http-physical-test.mjs`, `cli-physical-test.mjs`.
+
+Проверено: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; все 8 `scripts/*-physical-test.mjs` PASS, `corpus-eval` 100%/100%. Задача P2-117 закрыта целиком (P2-117.4 — ADR-7 не трогать).
+
 ### Проход 2026-12-30 (149): закрытие F-55.1 (импорт HTML / Confluence storage)
 
 - **F-55.1**: `src/core/importer/html.ts` (`decodeHtmlEntities`, `extractHtmlLines`, `htmlLinesToMarkdown`, `importHtml`) — импорт `.html/.htm/.xhtml` и Confluence storage format без новых зависимостей: заголовки, абзацы, списки, таблицы (`<tr>/<td>`), отброс `<script>/<style>/<ac:structured-macro>/<ac:image>`, развод ID-секций по документам с провенансом. `detectImportFormat` и CLI `import` расширены форматом `html`.

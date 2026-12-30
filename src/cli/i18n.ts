@@ -437,6 +437,26 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не читается OpenAPI', 'Cannot read OpenAPI'],
   ['OpenAPI-спецификация не найдена:', 'OpenAPI spec not found:'],
 
+  // F-58.2: уведомления о ревью.
+  [
+    'Тело уведомления о ревью для Telegram/GitHub PR по отчёту lint или SARIF (F-58.2)',
+    'Review notification body for Telegram/GitHub PR from a lint report or SARIF (F-58.2)',
+  ],
+  [
+    'пути требований (если не задан --report/--sarif)',
+    'requirement paths (unless --report/--sarif is set)',
+  ],
+  ['готовый JSON-отчёт lint', 'existing lint JSON report'],
+  ['готовый SARIF-отчёт (для --target sarif)', 'existing SARIF report (for --target sarif)'],
+  ['заголовок уведомления Telegram', 'Telegram notification title'],
+  ['URL репозитория для Telegram', 'repository URL for Telegram'],
+  ['максимум диагностик в уведомлении', 'maximum diagnostics in the notification'],
+  ['Уведомление записано:', 'Notification written:'],
+  ['Неизвестный target', 'Unknown target'],
+  ['--target sarif требует --sarif <path>', '--target sarif requires --sarif <path>'],
+  ['SARIF-отчёт не найден:', 'SARIF report not found:'],
+  ['--max-items должен быть целым числом ≥ 1', '--max-items must be an integer ≥ 1'],
+
   // F-51.2: review workflow / DoR-DoD.
   [
     'Статус approval по комментариям ревьюеров и гейты DoR/DoD (F-51.2)',

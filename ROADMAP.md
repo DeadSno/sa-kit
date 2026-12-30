@@ -22,11 +22,7 @@
 
 ## Деталь: Архитектура ядра
 
-### Задача P2-117 (остаток): монолиты config/mcp, домены зашиты в ядро
-Подтверждено подсчётом и кодом на HEAD `4bf577c`: `src/core/config/index.ts` — 1734 строки, `src/mcp/tools.ts` — 1631 строка (совпало с аудитом Qwen дословно); `DOMAIN_PROFILES` — 7 доменов в коде (`config/index.ts:899-1210`, список `:885-891`), доменная логика money-consistency живёт в ядре (`src/core/rules/index.ts:143-192`). Инфраструктура выноса уже есть: `DomainProfileManifestSchema` (`config:48-64`), `externalDomainProfiles`, `PackFileSchema` (`:41-45`). Аудит Node-минимума закрыт: `@hono/node-server@2.2.0` и `vitest@5.1.2` требуют `>=22.12.0`, обоснование в ADR-1 (`docs/ARCHITECTURE.md`).
-- Подзадача P2-117.1: закрыта проходом 144 (`src/core/config/domains/*.json`, `src/core/rules/data/money-currencies.json`).
-- Подзадача P2-117.2: разрезать `config/index.ts` и `src/mcp/tools.ts` по швам при касаниях (домены — по P2-117.1, группы MCP-инструментов), без big-bang переписывания.
-- Подзадача P2-117.4: ADR-7 «один пакет» (`docs/ARCHITECTURE.md:22`) пересматривать только при появлении browser-core/паков как отдельных артефактов (связь — F-50, F-57), сейчас не трогать.
+
 
 ## Деталь: GitHub Action, CI и Release
 
@@ -44,9 +40,9 @@
 Закрыто: команда `saKit.reviewWithHostModel` (LM API), цепочка вынесена в core `reviewWithHostModel` и покрыта unit-тестом с фейковой моделью (F-08.3 как логика).
 - Подзадача F-08.3 (остаток): Живая интеграционная проверка в VS Code хосте с LM-провайдером (в CI недоступна).
 
-### Задача F-56: Упакованные клиенты для не-VS Code редакторов и IDE
-В репозитории один редакторский клиент — `vscode-extension/`; упакованных Neovim/Zed-плагинов и JetBrains-интеграции нет (каталогов/манифестов нет), голый LSP при этом работает с внешними клиентами.
-- Подзадача F-56.1: packaged Neovim plugin и Zed extension поверх LSP (диагностика/навигация/быстрые исправления как в VS Code).
+### Задача F-56 (остаток): редакторские клиенты
+Закрыто: Neovim-плагин (`editors/neovim/`) и Zed extension (`editors/zed/`) поверх LSP, физически проверен контракт LSP-бэкенда (проход 152); VS Code extension — `vscode-extension/`.
+- Подзадача F-56.1b: живой прогон плагинов в Neovim и сборка Zed WASM при наличии соответствующего toolchain (в CI недоступны).
 - Подзадача F-56.2: JetBrains через LSP4IJ; Obsidian plugin (lint требований прямо в vault аналитика).
 
 ## Деталь: Экосистема, локализация и видимость
@@ -79,9 +75,7 @@
 - Подзадача F-45.1: opt-in NLI/cross-encoder для парафразных противоречий поверх шаблонов 039/043; включение по умолчанию — только после гейта на внешнем корпусе.
 - Подзадача F-45.2: embeddings-кандидаты дедупа поверх Jaccard SA-STR-025 (парафразы без общих слов): локальная модель или хост-модель, детерминированный fallback на текущий Jaccard.
 
-### Задача F-53 (остаток): каталог упражнений на сайте
-Закрыто кодом: `src/core/kata/index.ts` (7 мутаций, seed-детерминизм, уровни 1–3) и CLI `sa-kit kata` с `--self-check` обратной связью.
-- Подзадача F-53.2 (опционально): каталог упражнений на docs/site.
+
 
 ## Деталь: Доменные профили и паки
 
@@ -111,9 +105,7 @@
 - Подзадача F-57.2: пересмотр ADR-7 при появлении browser-артефакта (`docs/ARCHITECTURE.md:22`, связь с P2-117.4).
 - Подзадача F-57.3 (только после первых живых пользователей): self-hosted team server — history storage + командный дашборд; local-first сохранить как дефолт.
 
-### Задача F-58 (остаток): GitHub App и Telegram-бот ревью
-Закрыто: нативный GitLab component (`ci/gitlab-component/`), Azure DevOps task (`ci/azure-task/`), reviewdog/Danger поверх SARIF (проход 147); GitHub Action composite есть, Slack-notify реализован (`action/action.yml:49-54`).
-- Подзадача F-58.2: GitHub App PR-review поверх SARIF/PR-comment; Telegram-бот ревью (Slack — не дублировать существующий notify).
+
 
 
 
