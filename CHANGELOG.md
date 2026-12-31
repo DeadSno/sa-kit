@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-31 (193): исправление `lint --changed` на Windows CI (короткие 8.3-пути)
+
+- В CI на `windows-latest` (Node 22/24) упал `tests/unit/changed-files.test.ts`: `tmpdir()` возвращал короткий 8.3-путь (`RUNNER~1`), а `git rev-parse --show-toplevel` — длинный; `relative(root, cwd)` начинался с `..`, префикс отсекал все файлы → `[]`. В `src/cli/changed-files.ts` абсолютные пути теперь собираются от `cwd` (в форме `collectInputs`/fast-glob), а префикс `relCwd` применяется только если он не начинается с `..`. Добавлен кейс `changedFilesSinceMergeBase(dir)` для корня репозитория.
+- Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npm test` (656/656), `npm run build`, `scripts/cli-physical-test.mjs` (F-84.1/F-84.2/F-63 PASS).
+
 ### Проход 2026-12-31 (192): пер-средовые baseline перформанс-гейта (по проверке GitHub Actions)
 
 - После починки YAML CI-прогон джобы дошёл до `Perf regression gate (P2-120)` и упал на Ubuntu/Node 22: `fullMs` 58,27 мс против записанной на win32/Node 26 базы 46,52 мс (допуск до 58,15 мс, превышение 0,12 мс) — платформенная разница, не регрессия кода.

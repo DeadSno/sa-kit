@@ -57,12 +57,20 @@ export function changedFilesSinceMergeBase(
       `--changed: ошибка git diff/ls-files: ${(tracked.stderr || untracked.stderr).trim()}`,
     );
   }
+  // На Windows CI tmpdir() может быть коротким 8.3-путём (RUNNER~1), а git
+  // --show-toplevel — длинным: relative(root, cwd) тогда начинается с `..`.
+  // В таком случае cwd и есть корень репозитория, и префикс отсекать не нужно.
   const relCwd = relative(root, cwd).split(sep).join('/');
-  const prefix = relCwd !== '' ? `${relCwd}/` : '';
+  const prefix = relCwd !== '' && !relCwd.startsWith('..') ? `${relCwd}/` : '';
   const paths = [...tracked.stdout.split('\0'), ...untracked.stdout.split('\0')]
     .map((p) => p.trim())
     .filter((p) => p !== '' && (!prefix || p.startsWith(prefix)))
-    // fast-glob (collectFiles) возвращает POSIX-пути даже на Windows — нормализуем так же.
-    .map((p) => normalizeWorkspacePath(resolve(root, p)));
+    // Пути собираем от cwd (в той же форме, что collectInputs/fast-glob),
+    // а не от root — иначе короткий/длинный путь на Windows не совпадёт.
+    .map((p) =>
+      normalizeWorkspacePath(
+        resolve(cwd, prefix ? (p.startsWith(prefix) ? p.slice(prefix.length) : p) : p),
+      ),
+    );
   return { paths: [...new Set(paths)].sort(), ref: chosen, base };
 }

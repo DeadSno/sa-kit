@@ -46,6 +46,12 @@ describe('F-84.1: changedFilesSinceMergeBase', () => {
     // Пути нормализованы в POSIX-вид, как в workspace.collectInputs / collectFiles.
     expect(res.paths.every((p) => !p.includes('\\') && p.includes('/spec/'))).toBe(true);
     expect(changedFilesSinceMergeBase(join(dir, 'spec'), 'main').paths).toEqual(res.paths);
+
+    // Корень репозитория: git-пути («spec/a.md») собираются от cwd без дублирования сегмента.
+    const fromRoot = changedFilesSinceMergeBase(dir);
+    expect(
+      fromRoot.paths.map((p) => p.replaceAll('\\', '/').replace(/^.*?\/spec\//, 'spec/')),
+    ).toEqual(['spec/a.md', 'spec/c.md', 'spec/d.md']);
   });
 
   it('даёт понятную ошибку вне git-репозитория и при неизвестном ref', () => {
