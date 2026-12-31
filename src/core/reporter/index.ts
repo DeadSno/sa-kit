@@ -295,6 +295,18 @@ const EN_PATTERNS: [RegExp, string][] = [
     /^Противоречие статуса с документом (\S+):(\d+): «(.+)» — (\S+) vs (\S+)$/,
     'Status contradiction with $1:$2: "$3" — $4 vs $5',
   ],
+  [
+    /^Противоречие интервалов с документом (\S+):(\d+): «(.+)»: (.+)$/,
+    'Interval contradiction with $1:$2: "$3": $4',
+  ],
+  [
+    /^Перцентили (.+?) > (.+?): порог верхнего перцентиля не может быть меньше нижнего \((.+)\)$/,
+    'Percentiles $1 > $2: the upper percentile threshold cannot be lower than the lower one ($3)',
+  ],
+  [
+    /^Среднее \((.+?)\) > (.+?): среднее не может превышать p95 \((.+)\)$/,
+    'Mean $1 > $2: the mean cannot exceed p95 ($3)',
+  ],
   [/^ER: дублируется объявление сущности (\S+)$/, 'ER: duplicate entity declaration $1'],
   [/^ER: дублируется атрибут (\S+)\.(\S+)$/, 'ER: duplicate attribute $1.$2'],
   [
@@ -706,6 +718,8 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-054': 'Scenario without a positive or negative branch',
   'SA-STR-055': 'Solution masquerading as a requirement: named technology instead of behaviour',
   'SA-STR-056': 'Boundary AC without a negative branch or incomplete given/when/then triplet',
+  'SA-STR-057': 'Contradictory numeric intervals for the same parameter across documents',
+  'SA-STR-058': 'Inconsistent percentile thresholds (p50≤p90≤p95≤p99, mean≤p95)',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',

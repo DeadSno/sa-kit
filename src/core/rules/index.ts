@@ -22,6 +22,7 @@ import moneyData from './data/money-currencies.json';
 import { ADVANCED_RULES } from './families/advanced.js';
 import { BASIC_RULES } from './families/basic.js';
 import { CLARITY_RULES } from './families/clarity.js';
+import { NUMERIC_RULES } from './families/numeric.js';
 import { STRUCTURE_RULES } from './families/structure.js';
 import { escapeRegExp, hasHeading, protectEarsDots } from './helpers.js';
 import { convertValue, UNIT_SRC } from './units.js';
@@ -62,7 +63,13 @@ export {
 } from './pos-adapter.js';
 
 // P2-70.3/P2-71: единый реестр правил по семействам; порядок сохранён identically исходному.
-const ALL_FAMILY_RULES = [...BASIC_RULES, ...CLARITY_RULES, ...STRUCTURE_RULES, ...ADVANCED_RULES];
+const ALL_FAMILY_RULES = [
+  ...BASIC_RULES,
+  ...CLARITY_RULES,
+  ...STRUCTURE_RULES,
+  ...ADVANCED_RULES,
+  ...NUMERIC_RULES,
+];
 const BY_ID = new Map<string, RuleDef>();
 for (const rule of ALL_FAMILY_RULES) {
   if (BY_ID.has(rule.id)) throw new Error(`Дубликат правила ${rule.id} в семействах RULES`);
@@ -132,6 +139,8 @@ export const RULES: RuleDef[] = [
   pickRule('SA-STR-054'),
   pickRule('SA-STR-055'),
   pickRule('SA-STR-056'),
+  pickRule('SA-STR-057'),
+  pickRule('SA-STR-058'),
 ];
 if (used.size !== ALL_FAMILY_RULES.length) {
   const missing = ALL_FAMILY_RULES.filter((r) => !used.has(r.id)).map((r) => r.id);

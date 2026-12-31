@@ -1,6 +1,6 @@
 # Aider: конвенция гейта требований SA-Kit.
 # Запускайте вручную перед коммитом/реализацией либо через оболочку:
 #   npx -y sa-kit lint specs
-# Exit 1 — исправить error SA-STR-001…056 или зафиксировать --baseline-update;
+# Exit 1 — исправить error SA-STR-001…058 или зафиксировать --baseline-update;
 # exit 2 — ошибка конфигурации/IO (не «чисто»).
 lint-cmd: "npx -y sa-kit lint specs"

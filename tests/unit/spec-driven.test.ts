@@ -41,7 +41,7 @@ describe('F-59.1: spec-driven конвенции', () => {
       expect(text, c.id).toContain('sa-kit lint');
       expect(text, c.id).toMatch(/exit\s*[`']?[012]/i);
       if (c.id === 'bmad' || c.id === 'agent-os' || c.id === 'claude-code' || c.id === 'aider') {
-        expect(text, c.id).toContain('SA-STR-001…056');
+        expect(text, c.id).toContain('SA-STR-001…058');
       }
     }
     const continueCmd = JSON.parse(readFileSync(join(root, 'continue/commands.json'), 'utf8')) as {

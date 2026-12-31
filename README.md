@@ -15,7 +15,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/DeadSno/sa-kit/ci.yml?label=CI&logo=github)](https://github.com/DeadSno/sa-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/DeadSno/sa-kit?color=3fb950)](LICENSE)
 [![Node >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-5FA04E?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Rules: 56 + 7](https://img.shields.io/badge/rules-56%20SA--STR%20%2B%207%20SA--SEM-1f6feb)](docs/RULES.md)
+[![Rules: 58 + 7](https://img.shields.io/badge/rules-58%20SA--STR%20%2B%207%20SA--SEM-1f6feb)](docs/RULES.md)
 [![MCP: 18 tools](https://img.shields.io/badge/MCP-18%20tools-8957e5)](docs/INTEGRATION.md)
 
 **[Быстрый старт](#быстрый-старт)** ·
@@ -34,7 +34,7 @@
 
 > [!NOTE]
 > **О версиях.** Этот README описывает ветку `dev` — готовящийся релиз **0.0.6**: в ней
-> **56 структурных** и **7 семантических** правил (63 всего) и **18 MCP-инструментов**.
+> **58 структурных** и **7 семантических** правил (65 всего) и **18 MCP-инструментов**.
 > Стабильный релиз в npm — **0.0.5** (ветка `main`, тег [`v0.0.5`](https://github.com/DeadSno/sa-kit/releases/tag/v0.0.5)):
 > 54 правила и 17 инструментов. Базовые `lint` / `init` / `trace` работают в 0.0.5; часть новых
 > команд и правил доступна только при сборке из `dev`.
@@ -95,7 +95,7 @@ npm install --save-dev sa-kit   # или: pnpm add -D sa-kit
 
 ```mermaid
 flowchart LR
-  A["Требования: Markdown / AsciiDoc"] --> C["SA-Kit core<br/>56 SA-STR + 7 SA-SEM · граф · трассировка"]
+  A["Требования: Markdown / AsciiDoc"] --> C["SA-Kit core<br/>58 SA-STR + 7 SA-SEM · граф · трассировка"]
   T["Код и тесты: ID, @covers, JUnit"] --> C
   C -->|"структурно, офлайн"| R["CLI · CI · LSP · редакторы"]
   C -.->|"опционально: SA-SEM"| S["Семантика: модель хоста через MCP или провайдер"]
@@ -131,7 +131,7 @@ sa-kit; переопределить можно переменной `SA_KIT_PRI
 
 | Область | Что умеет SA-Kit | Подробнее |
 |---|---|---|
-| 🧱 **Структурный линт** | 56 правил `SA-STR-*`: ID, frontmatter, триада, AC, туманные слова RU/EN/DE/FR, диаграммы, противоречия | [Каталог правил](docs/RULES.md) |
+| 🧱 **Структурный линт** | 58 правил `SA-STR-*`: ID, frontmatter, триада, AC, туманные слова RU/EN/DE/FR, диаграммы, противоречия | [Каталог правил](docs/RULES.md) |
 | 🧠 **Семантика без ключей** | Ревью моделью хоста через MCP, пакетная семантика, черновики требований, проверка цитат | [MCP](#семантика-и-mcp) · [INTEGRATION](docs/INTEGRATION.md) |
 | 🔗 **Трассировка** | Матрица требование×тест и AC×TC, пробелы покрытия, impact-анализ, JUnit, строгий режим связей | [Трассировка](#трассировка) |
 | 📐 **Диаграммы и нотации** | Mermaid, PlantUML/Graphviz, BPMN, UML sequence/class, ER, DFD, Gherkin, use-case, таблицы решений | [Правила 037–053](docs/RULES.md) |
@@ -144,7 +144,7 @@ sa-kit; переопределить можно переменной `SA_KIT_PRI
 
 ## Что проверяется
 
-Встроенный каталог — это правила `SA-STR-001…056` (структурные) и 7 семантических правил
+Встроенный каталог — это правила `SA-STR-001…058` (структурные) и 7 семантических правил
 `SA-SEM-001…007`. У каждого правила есть описание, конфиг-ключ и проверенные примеры Bad/Good
 в [docs/RULES.md](docs/RULES.md); в терминале — `sa-kit rules` и
 `sa-kit explain SA-STR-021`.
@@ -377,7 +377,7 @@ symbols, completion и CodeLens. Расширение VS Code даёт подм�
 | Документ | О чём |
 |---|---|
 | [docs/README.md](docs/README.md) | **Индекс и карта всей документации** (аудитории, ссылки, соглашения) |
-| [docs/RULES.md](docs/RULES.md) | Полный каталог 63 правил с примерами Bad/Good и конфиг-ключами |
+| [docs/RULES.md](docs/RULES.md) | Полный каталог 65 правил с примерами Bad/Good и конфиг-ключами |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP, LSP, редакторы, CI, импорт/экспорт, трекеры, конфиг |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Устройство core / CLI / MCP / LSP и архитектурные решения (ADR) |
 | [docs/PACKS.md](docs/PACKS.md) | Декларативные rule-паки и каталог готовых паков |

@@ -196,7 +196,7 @@ try {
   );
   check(
     'P2-126.2: SARIF helpUri встроенных правил ведёт в docs/RULES.md с якорем',
-    builtinSarifRules.length === 63 && badHelpUri.length === 0,
+    builtinSarifRules.length === 65 && badHelpUri.length === 0,
     `rules=${builtinSarifRules.length} bad=${badHelpUri.map((r) => r.id).join(',') || 'нет'}`,
   );
 
@@ -3296,9 +3296,9 @@ try {
     const rulesRun = await runCli(['rules', '--format', 'json'], smellProj);
     const allRules = JSON.parse(rulesRun.stdout);
     check(
-      'F-46: SA-STR-055 флагает «использовать Redis»; rules=json — 56 structural + SA-SEM-007',
+      'F-46: SA-STR-055 флагает «использовать Redis»; rules=json — 58 structural + SA-SEM-007',
       smellRep.files[0].diagnostics.some((d) => d.ruleId === 'SA-STR-055') &&
-        allRules.filter((r) => r.layer === 'structural').length === 56 &&
+        allRules.filter((r) => r.layer === 'structural').length === 58 &&
         allRules.some((r) => r.id === 'SA-SEM-007'),
       `055=${smellRep.files[0].diagnostics.filter((d) => d.ruleId === 'SA-STR-055').length} structural=${allRules.filter((r) => r.layer === 'structural').length}`,
     );
@@ -4719,6 +4719,38 @@ try {
     check(`F-67.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-63.1/F-63.2: SA-STR-057 (интервалы кросс-документно) и SA-STR-058 (перцентили).
+  try {
+    const numProj = join(tmp, 'numeric-proj');
+    mkdirSync(join(numProj, 'spec'), { recursive: true });
+    writeFileSync(join(numProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const ndoc = (id, body) =>
+      `---\nid: ${id}\ntype: nfr\ntitle: T\nstatus: draft\n---\n\n# T\n\n## Формулировка\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(numProj, 'spec', 'lo.md'), ndoc('FR-01', 'Система должна отвечать не менее чем за 100 мс.'), 'utf8');
+    writeFileSync(join(numProj, 'spec', 'hi.md'), ndoc('FR-02', 'Система должна отвечать не более чем за 50 мс.'), 'utf8');
+    writeFileSync(join(numProj, 'spec', 'pct.md'), ndoc('NFR-01', 'Время ответа: p50 ≤ 500 мс, p95 ≤ 100 мс, p99 ≤ 50 мс, среднее ≤ 500 мс.'), 'utf8');
+    const numRun = await runCli(['lint', '--format', 'json'], numProj);
+    const numDiags = JSON.parse(numRun.stdout).files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-057' || d.ruleId === 'SA-STR-058').map((d) => d.ruleId),
+    );
+    // Golden-вариант: совместимые границы и монотонные перцентили.
+    writeFileSync(join(numProj, 'spec', 'hi.md'), ndoc('FR-02', 'Система должна отвечать не более чем за 500 мс.'), 'utf8');
+    writeFileSync(join(numProj, 'spec', 'pct.md'), ndoc('NFR-01', 'Время ответа: p50 ≤ 100 мс, p95 ≤ 500 мс, p99 ≤ 1000 мс, среднее ≤ 100 мс.'), 'utf8');
+    const goldRun = await runCli(['lint', '--format', 'json'], numProj);
+    const goldDiags = JSON.parse(goldRun.stdout).files.flatMap((f) =>
+      f.diagnostics.filter((d) => d.ruleId === 'SA-STR-057' || d.ruleId === 'SA-STR-058').map((d) => d.ruleId),
+    );
+    check(
+      'F-63.1/F-63.2: SA-STR-057 и SA-STR-058 ловят инверсию границ/перцентилей, на золотых — чисто',
+      numDiags.includes('SA-STR-057') &&
+        numDiags.includes('SA-STR-058') &&
+        goldDiags.length === 0,
+      `bad=${numDiags.length} gold=${goldDiags.length}`,
+    );
+  } catch (err) {
+    check(`F-63: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-83.2: физический прогон `explain` для каждого правила каталога (текст и JSON).
   try {
     const bad = [];
@@ -4751,7 +4783,7 @@ try {
     }
     check(
       'F-83.2: explain для всех правил каталога отдаёт непустую справку и оба примера',
-      RULE_CATALOG.length === 63 && bad.length === 0,
+      RULE_CATALOG.length === 65 && bad.length === 0,
       `rules=${RULE_CATALOG.length} bad=${bad.join(',') || 'нет'}`,
     );
   } catch (err) {

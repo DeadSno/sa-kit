@@ -15,7 +15,7 @@ offline with no API keys**, while CI output is available as SARIF, JSON and HTML
 [![CI](https://img.shields.io/github/actions/workflow/status/DeadSno/sa-kit/ci.yml?label=CI&logo=github)](https://github.com/DeadSno/sa-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/DeadSno/sa-kit?color=3fb950)](LICENSE)
 [![Node >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-5FA04E?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Rules: 56 + 7](https://img.shields.io/badge/rules-56%20SA--STR%20%2B%207%20SA--SEM-1f6feb)](docs/RULES.md)
+[![Rules: 58 + 7](https://img.shields.io/badge/rules-58%20SA--STR%20%2B%207%20SA--SEM-1f6feb)](docs/RULES.md)
 [![MCP: 18 tools](https://img.shields.io/badge/MCP-18%20tools-8957e5)](docs/INTEGRATION.md)
 
 **[Quick start](#quick-start)** ·
@@ -34,7 +34,7 @@ offline with no API keys**, while CI output is available as SARIF, JSON and HTML
 
 > [!NOTE]
 > **Versions.** This README tracks the `dev` branch — the upcoming **0.0.6** release with
-> **56 structural** and **7 semantic** rules (63 total) and **18 MCP tools**. The stable npm
+> **58 structural** and **7 semantic** rules (65 total) and **18 MCP tools**. The stable npm
 > release is **0.0.5** (`main` branch, tag [`v0.0.5`](https://github.com/DeadSno/sa-kit/releases/tag/v0.0.5)):
 > 54 rules and 17 tools. The core `lint` / `init` / `trace` commands work in 0.0.5; some newer
 > commands and rules are only available when building from `dev`.
@@ -96,7 +96,7 @@ npm install --save-dev sa-kit   # or: pnpm add -D sa-kit
 
 ```mermaid
 flowchart LR
-  A["Requirements: Markdown / AsciiDoc"] --> C["SA-Kit core<br/>56 SA-STR + 7 SA-SEM · graph · trace"]
+  A["Requirements: Markdown / AsciiDoc"] --> C["SA-Kit core<br/>58 SA-STR + 7 SA-SEM · graph · trace"]
   T["Code and tests: IDs, @covers, JUnit"] --> C
   C -->|"structural, offline"| R["CLI · CI · LSP · editors"]
   C -.->|"optional: SA-SEM"| S["Semantics: host model via MCP or a provider"]
@@ -131,7 +131,7 @@ override with `SA_KIT_PRIVACY=standard`. External-provider keys are supplied onl
 
 | Area | What it does | Details |
 |---|---|---|
-| 🧱 **Structural lint** | 56 `SA-STR-*` rules: IDs, frontmatter, triad, ACs, vague words in RU/EN/DE/FR, diagrams, contradictions | [Rules catalog](docs/RULES.md) |
+| 🧱 **Structural lint** | 58 `SA-STR-*` rules: IDs, frontmatter, triad, ACs, vague words in RU/EN/DE/FR, diagrams, contradictions | [Rules catalog](docs/RULES.md) |
 | 🧠 **Keyless semantics** | Host-model review over MCP, batch semantics, requirement drafts, quote validation | [MCP](#semantics-and-mcp) · [INTEGRATION](docs/INTEGRATION.md) |
 | 🔗 **Traceability** | Requirement×test and AC×TC matrices, coverage gaps, impact analysis, JUnit, strict-link mode | [Traceability](#traceability) |
 | 📐 **Diagrams & notations** | Mermaid, PlantUML/Graphviz, BPMN, UML sequence/class, ER, DFD, Gherkin, use cases, decision tables | [Rules 037–053](docs/RULES.md) |
@@ -144,7 +144,7 @@ override with `SA_KIT_PRIVACY=standard`. External-provider keys are supplied onl
 
 ## What is checked
 
-The built-in catalog contains rules `SA-STR-001…056` (structural) and 7 semantic rules
+The built-in catalog contains rules `SA-STR-001…058` (structural) and 7 semantic rules
 `SA-SEM-001…007`. Every rule has a description, config keys and verified Bad/Good examples in
 [docs/RULES.md](docs/RULES.md); in the terminal use `sa-kit rules` and
 `sa-kit explain SA-STR-021`.
@@ -380,7 +380,7 @@ across all channels; see [ARCHITECTURE](docs/ARCHITECTURE.md) and
 | Document | Contents |
 |---|---|
 | [docs/README.md](docs/README.md) | **Documentation hub and map** (audiences, links, conventions) |
-| [docs/RULES.md](docs/RULES.md) | Full catalog of 63 rules with Bad/Good examples and config keys |
+| [docs/RULES.md](docs/RULES.md) | Full catalog of 65 rules with Bad/Good examples and config keys |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP, LSP, editors, CI, import/export, trackers, configuration |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | core / CLI / MCP / LSP architecture and ADRs |
 | [docs/PACKS.md](docs/PACKS.md) | Declarative rule packs and the ready-pack catalog |

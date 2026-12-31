@@ -55,7 +55,7 @@ describe('F-57.1: браузерное ядро и шиммы node:*', () => {
     expect(browser.files[0]?.diagnostics.map((d) => d.ruleId)).toEqual(
       node.files[0]?.diagnostics.map((d) => d.ruleId),
     );
-    expect(RULES).toHaveLength(56);
+    expect(RULES).toHaveLength(58);
     expect(version).toBe('0.0.5');
   });
 });

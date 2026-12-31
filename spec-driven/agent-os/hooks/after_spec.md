@@ -8,4 +8,4 @@ optional: true
 npx -y sa-kit lint specs
 ```
 
-Exit `1` блокирует переход к tasks до исправления `error` (`SA-STR-001…056`); exit `2` — ошибка конфигурации.
+Exit `1` блокирует переход к tasks до исправления `error` (`SA-STR-001…058`); exit `2` — ошибка конфигурации.

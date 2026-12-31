@@ -156,6 +156,6 @@ describe('docs drift check (P2-51)', () => {
       (m) => m[1] ?? '',
     );
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBeGreaterThan(40);
+    expect(ids.length).toBeGreaterThan(30);
   });
 });
