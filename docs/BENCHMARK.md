@@ -318,6 +318,8 @@ CLI: фразы нормализуются по пробелам и провер
 | `incrementalUnchangedMs` | 0,62 мс | 0,47…0,78 мс |
 | `incrementalOneChangedMs` | 3,76 мс | 2,82…4,70 мс |
 
+Для CI (`ubuntu-latest`, Node 22) в `perf-baseline.json` зафиксирована отдельная база `envBaselines["linux|22"]` (хост runner заметно медленнее win32/Node 26): `fullMs` 58,27 мс (допуск 43,70…72,84), `incrementalUnchangedMs` 0,62 мс (0,47…0,78), `incrementalOneChangedMs` 4,57 мс (3,43…5,71). Гейт выбирает базу по ключу `<platform>|<major Node>`; `--update-baseline` сохраняет чужие записи `envBaselines`.
+
 Baseline пересчитан в проходе 190 (явным коммитом) после добавления SA-STR-057/058; при первой реализации 057 без кэша по индексу (`WeakMap` в `families/numeric.ts`) полный прогон деградировал до 185 мс из-за O(N²) пересчёта интервалов для каждого документа, после кэширования — 46,17 мс. Холодный однократный замер того же корпуса (`scripts/benchmark-incremental.mjs`): full 170,4 мс, incremental-first 60,8 мс, unchanged 1,1 мс, one-changed 5,6 мс — прогретый гейт измеряет минимум прогретой серии без шума загрузки parse-кэша.
 
 ## Скоринг коллекций: file vs per-requirement (F-85.1, 2026-12-30)

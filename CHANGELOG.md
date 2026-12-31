@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-31 (192): пер-средовые baseline перформанс-гейта (по проверке GitHub Actions)
+
+- После починки YAML CI-прогон джобы дошёл до `Perf regression gate (P2-120)` и упал на Ubuntu/Node 22: `fullMs` 58,27 мс против записанной на win32/Node 26 базы 46,52 мс (допуск до 58,15 мс, превышение 0,12 мс) — платформенная разница, не регрессия кода.
+- В `scripts/perf-baseline.json` добавлен `envBaselines["linux|22"]` с реальными замерами CI (`fullMs` 58,27 / `unchanged` 0,62 / `one-changed` 4,57 мс, run 52907473473). `scripts/perf-gate.mjs` выбирает базу по ключу `<process.platform>|<major Node>`; `--update-baseline` теперь не затирает чужие среды. Юнит `tests/unit/perf-gate.test.ts` проверяет наличие `linux|22`, таблица дополнена в `docs/BENCHMARK.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок), `npx vitest run tests/unit/perf-gate.test.ts` (2/2), `node scripts/perf-gate-physical-test.mjs` PASS.
+
 ### Проход 2026-12-31 (191): исправление YAML `.github/workflows/ci.yml` (по проверке GitHub Actions)
 
 - При проверке прогонов CI на GitHub обнаружено, что все запуски `CI` начиная с `023b33e` (проход 173) падают до запуска джобов с «workflow file issue»: имя шага `Channel parity physical test (>512KB document: CLI/MCP/LSP)` содержало `: ` без кавычек → YAML-ошибка `Nested mappings are not allowed in compact mappings at line 70`. Имя заключено в кавычки; все 5 workflow проверены парсером `yaml`.

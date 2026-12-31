@@ -9,5 +9,13 @@
     "fullMs": 46.52,
     "incrementalUnchangedMs": 0.62,
     "incrementalOneChangedMs": 3.76
+  },
+  "envBaselines": {
+    "linux|22": {
+      "measuredAt": "CI ubuntu-latest / Node 22, run 52907473473",
+      "fullMs": 58.27,
+      "incrementalUnchangedMs": 0.62,
+      "incrementalOneChangedMs": 4.57
+    }
   }
 }

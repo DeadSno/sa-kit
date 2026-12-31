@@ -12,6 +12,7 @@ describe('P2-120.1: perf gate baseline', () => {
       runs: number;
       tolerancePercent: number;
       metrics: Record<string, number>;
+      envBaselines?: Record<string, Record<string, number>>;
     };
     expect(b.schemaVersion).toBe(1);
     expect(b.files).toBe(120);
@@ -19,6 +20,8 @@ describe('P2-120.1: perf gate baseline', () => {
     expect(b.runs).toBeGreaterThanOrEqual(5);
     for (const m of ['fullMs', 'incrementalUnchangedMs', 'incrementalOneChangedMs']) {
       expect(b.metrics[m], m).toBeGreaterThan(0);
+      // Отдельная база для CI ubuntu / Node 22 (реальное измерение на runner).
+      expect(b.envBaselines?.['linux|22']?.[m], `linux|22 ${m}`).toBeGreaterThan(0);
     }
   });
 

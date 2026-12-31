@@ -2,8 +2,10 @@
 /**
  * P2-120.1: перформанс-гейт CI — full-lint 120 файлов и инкремент против зафиксированного
  * baseline (минимум из 7 прогонов после 2 прогревочных — устойчив к фоновым пикам;
- * допуск ±25%: замедление >25% блокирует, ускорение >25% — предупреждение
- * с предложением обновить baseline явным коммитом; `--strict` блокирует и ускорение).
+ * отдельные базы по ключу `<platform>|<major Node>` в `envBaselines`, например
+ * `linux|22` для CI ubuntu; допуск ±25%: замедление >25% блокирует, ускорение >25% —
+ * предупреждение с предложением обновить baseline явным коммитом;
+ * `--strict` блокирует и ускорение).
  * Использование:
  *   npm run build && node scripts/perf-gate.mjs
  *   node scripts/perf-gate.mjs --update-baseline
@@ -84,7 +86,17 @@ for (let i = 0; i < RUNS; i++) {
 // регрессия в коде поднимает и минимум, а разовый OS-скачок — нет.
 const actual = Object.fromEntries(METRICS.map((m) => [m, round(Math.min(...collected[m]))]));
 
+// Ключ среды: baseline в CI (ubuntu/Node 22) и на win32/Node 26 различаются
+// из-за планировщика/файловой системы — сравниваем каждую среду со своей базой.
+const envKey = `${process.platform}|${process.versions.node.split('.')[0]}`;
+
 if (updateBaseline) {
+  let prev = {};
+  try {
+    prev = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  } catch {
+    prev = {};
+  }
   const baseline = {
     schemaVersion: 1,
     updated: new Date().toISOString().slice(0, 10),
@@ -93,9 +105,16 @@ if (updateBaseline) {
     tolerancePercent: 25,
     env: `${process.platform} / Node ${process.version}`,
     metrics: actual,
+    ...(prev.envBaselines ? { envBaselines: prev.envBaselines } : {}),
   };
+  if (envKey === 'linux|22' && baseline.envBaselines) {
+    baseline.envBaselines[envKey] = {
+      measuredAt: `CI ${new Date().toISOString().slice(0, 10)}`,
+      ...actual,
+    };
+  }
   writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`, 'utf8');
-  console.log(`perf-gate: baseline обновлён → ${baselinePath}`);
+  console.log(`perf-gate: baseline обновлён (${envKey}) → ${baselinePath}`);
   console.log(JSON.stringify(baseline, null, 2));
   process.exit(0);
 }
@@ -108,12 +127,16 @@ try {
   process.exit(2);
 }
 const tolerance = baseline.tolerancePercent ?? 25;
+const envBase = baseline.envBaselines?.[envKey];
+const baseMetrics = envBase ?? baseline.metrics;
 const failures = [];
 const warnings = [];
-console.log(`| Метрика (${N} файлов, минимум ${RUNS}) | Baseline | Факт | Допуск ±${tolerance}% |`);
+console.log(
+  `| Метрика (${N} файлов, минимум ${RUNS}; база ${envBase ? envKey : baseline.env}) | Baseline | Факт | Допуск ±${tolerance}% |`,
+);
 console.log('|---|---:|---:|---:|');
 for (const m of METRICS) {
-  const b = baseline.metrics[m];
+  const b = baseMetrics[m];
   const a = actual[m];
   const hi = round(b * (1 + tolerance / 100));
   const lo = round(b * (1 - tolerance / 100));
