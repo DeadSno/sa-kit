@@ -20,7 +20,7 @@
 | CLI и отчёты | P2-127.1, F-88, F-92 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-68, F-69, F-70 |
-| Паки, граф, процесс | F-73, F-74, F-75, F-76, F-79, F-80, F-81, F-93 |
+| Паки, граф, процесс | F-73, F-74, F-75, F-76, F-80, F-81, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -174,17 +174,6 @@ FP/FN (`sa-kit fp-fn-report`) есть.
   проверяет владельца/срок; unit статус-машины + расширение registry-clock-теста.
 - **F-76.3**: `validFrom`/`validTo` во frontmatter и `lint --as-of <date>`
   (срез корпуса на дату, просроченные исключены с notice); связано с F-75.
-
-### Задача F-79 (P1): реестры threat/FMEA (STRIDE, FMEA)
-`## Реестр STRIDE` с таблицей без владельца/срока не даёт SA-STR-035;
-`registryKindFromHeading` (`src/core/rules/helpers.ts:135-151`) и whitelist в
-SA-STR-035 (`src/core/rules/families/structure.ts:119-131`) не знают
-`stride`/`fmea`.
-- **F-79.1**: `registryKind stride|fmea`, SA-STR-035 (владелец/срок + связь
-  с требованием), привязка STRIDE-угроз к элементам DFD (049) и FMEA-строк
-  к NFR; шаблоны в `src/core/elicitation/`.
-- **F-79.2**: золотой/анти-кейс реестра в `spec/corpus/labeled.jsonl` +
-  физический CLI-прогон (без владельца → SA-STR-035, с владельцем и связью → чисто).
 
 ### Задача F-80 (F): expression-DSL паков
 `CustomRuleSchema` (`src/core/config/schemas.ts:12-75`) — 12 `kind`, все условия

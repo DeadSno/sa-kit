@@ -433,6 +433,22 @@ const EN_PATTERNS: [RegExp, string][] = [
     'Registry ($1, line $2): entry without a link to requirements',
   ],
   [
+    /^Реестр \(stride\): угроза без связи с требованием или элементом DFD$/,
+    'Registry (stride): threat is not linked to a requirement or a DFD element',
+  ],
+  [
+    /^Реестр \(stride, строка (\d+)\): угроза без связи с требованием или элементом DFD$/,
+    'Registry (stride, line $1): threat is not linked to a requirement or a DFD element',
+  ],
+  [
+    /^Реестр \(fmea\): строка без связи с требованием\/NFR$/,
+    'Registry (fmea): row is not linked to a requirement/NFR',
+  ],
+  [
+    /^Реестр \(fmea, строка (\d+)\): строка без связи с требованием\/NFR$/,
+    'Registry (fmea, line $1): row is not linked to a requirement/NFR',
+  ],
+  [
     /^Реестр \((\w+)\): due должен быть датой ГГГГ-ММ-ДД, получено «(.+)»$/,
     'Registry ($1): due must be a YYYY-MM-DD date, got "$2"',
   ],

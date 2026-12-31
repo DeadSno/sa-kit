@@ -147,6 +147,11 @@ export function registryKindFromHeading(text: string): string | undefined {
   // F-51.1: RACI-матрица и журнал конфликтов.
   if (/^(?:реестр\s+)?(?:raci|матриц[а-я]*\s+(?:raci|ответственност))/.test(t)) return 'raci';
   if (/^(?:журнал\s+|реестр\s+)?конфликт/.test(t)) return 'conflict';
+  // F-79: реестры угроз STRIDE и отказов FMEA.
+  if (/^(?:реестр\s+|таблица\s+)?(?:stride|угроз[а-я]*\s*stride|модел[ь]?\s+угроз)/.test(t))
+    return 'stride';
+  if (/^(?:реестр\s+|таблица\s+)?(?:fmea|анализ\s+видов\s+и\s+последствий\s+отказ)/.test(t))
+    return 'fmea';
   return undefined;
 }
 
@@ -239,6 +244,19 @@ export const REGISTRY_LIFECYCLES: Record<string, Record<string, string[]>> = {
     lifted: ['снято', 'lifted', 'removed', 'closed', 'закрыто'],
     rejected: ['отклонено', 'rejected'],
   },
+  // F-79: STRIDE-угрозы и FMEA-отказы.
+  stride: {
+    open: ['открыта', 'выявлена', 'new', 'open', 'draft'],
+    mitigating: ['обрабатывается', 'в работе', 'mitigating', 'in progress'],
+    accepted: ['принята', 'accepted', 'risk accepted'],
+    closed: ['закрыта', 'устранена', 'closed', 'resolved', 'done'],
+  },
+  fmea: {
+    open: ['открыт', 'выявлен', 'new', 'open', 'draft'],
+    analyzing: ['анализ', 'analyzing', 'in analysis'],
+    mitigated: ['снижен', 'mitigated', 'controlled'],
+    closed: ['закрыт', 'closed', 'resolved', 'done'],
+  },
 };
 
 /** F-34.1: допустимые переходы канонических статусов (previousStatus → status). */
@@ -281,6 +299,18 @@ export const REGISTRY_TRANSITIONS: Record<string, Record<string, string[]>> = {
     waived: ['active'],
     lifted: ['proposed'],
     rejected: ['proposed'],
+  },
+  stride: {
+    open: ['mitigating', 'accepted', 'closed'],
+    mitigating: ['accepted', 'closed', 'open'],
+    accepted: ['closed', 'open'],
+    closed: ['open'],
+  },
+  fmea: {
+    open: ['analyzing', 'mitigated', 'closed'],
+    analyzing: ['mitigated', 'closed', 'open'],
+    mitigated: ['closed', 'open'],
+    closed: ['open'],
   },
 };
 

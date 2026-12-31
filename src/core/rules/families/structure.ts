@@ -114,6 +114,20 @@ export const STRUCTURE_RULES: RuleDef[] = [
       const push = (msg: string, range: SourceRange): void => {
         countCapped(cap, out, () => diag('SA-STR-035', msg, range));
       };
+      // F-79: привязка STRIDE к требованию/элементу DFD (токен DFD:P1/DFD-1), FMEA — к требованию/NFR.
+      const bindingIssue = (kind: string, text: string): string | undefined => {
+        if (kind === 'stride') {
+          const bound =
+            hasRegistryLink(text, config.ids.prefixes) || /\bDFD[-:]\s*[A-Za-z0-9_]+/i.test(text);
+          return bound ? undefined : 'угроза без связи с требованием или элементом DFD';
+        }
+        if (kind === 'fmea') {
+          return hasRegistryLink(text, config.ids.prefixes)
+            ? undefined
+            : 'строка без связи с требованием/NFR';
+        }
+        return undefined;
+      };
       const fm = doc.frontmatter ?? {};
       const registry = fm.registry;
       if (typeof registry === 'string' && registry.trim() !== '') {
@@ -124,10 +138,29 @@ export const STRUCTURE_RULES: RuleDef[] = [
             kind === 'risk' ||
             kind === 'assumption' ||
             kind === 'conflict' ||
-            kind === 'raci') &&
+            kind === 'raci' ||
+            kind === 'stride' ||
+            kind === 'fmea') &&
           !(typeof owner === 'string' && owner.trim())
         ) {
           push(`Реестр (${kind}): не указан владелец (поле owner)`, topRange());
+        }
+        // F-79: STRIDE-угроза привязывается к требованию или элементу DFD, FMEA-строка — к требованию/NFR.
+        if (kind === 'stride' || kind === 'fmea') {
+          const fmText = doc.segments.map((s) => s.text).join(' ');
+          const bound =
+            kind === 'stride'
+              ? hasRegistryLink(fmText, config.ids.prefixes) ||
+                /\bDFD[-:]\s*[A-Za-z0-9_]+/i.test(fmText)
+              : hasRegistryLink(fmText, config.ids.prefixes);
+          if (!bound) {
+            push(
+              kind === 'stride'
+                ? 'Реестр (stride): угроза без связи с требованием или элементом DFD'
+                : 'Реестр (fmea): строка без связи с требованием/NFR',
+              topRange(),
+            );
+          }
         }
         // F-51.1: RACI-запись обязана назвать роли и вид деятельности;
         // запись журнала конфликтов — связать конфликт с требованиями.
@@ -187,7 +220,12 @@ export const STRUCTURE_RULES: RuleDef[] = [
         if (!kind) continue;
         const next = doc.headings.find((x) => x.line > h.line && x.depth <= h.depth);
         const endLine = Math.min(next ? next.line - 1 : docEnd, docEnd);
-        const needsOwner = kind === 'question' || kind === 'risk' || kind === 'assumption';
+        const needsOwner =
+          kind === 'question' ||
+          kind === 'risk' ||
+          kind === 'assumption' ||
+          kind === 'stride' ||
+          kind === 'fmea';
         let idx = h.line;
         while (idx < endLine) {
           if (!(lines[idx] ?? '').trim().startsWith('|')) {
@@ -242,6 +280,14 @@ export const STRUCTURE_RULES: RuleDef[] = [
                   `Реестр (adr, строка ${row.line}): строка без связи с требованиями`,
                   lineRange(row.line),
                 );
+              }
+            }
+            if (kind === 'stride' || kind === 'fmea') {
+              const rowText =
+                (linkIdx >= 0 ? `${row.cells[linkIdx] ?? ''} ` : '') + row.cells.join(' ');
+              const issue = bindingIssue(kind, rowText);
+              if (issue) {
+                push(`Реестр (${kind}, строка ${row.line}): ${issue}`, lineRange(row.line));
               }
             }
           }
@@ -303,6 +349,10 @@ export const STRUCTURE_RULES: RuleDef[] = [
               lineRange(lineNo),
             );
           }
+          if (kind === 'stride' || kind === 'fmea') {
+            const issue = bindingIssue(kind, bullet);
+            if (issue) push(`Реестр (${kind}, строка ${lineNo}): ${issue}`, lineRange(lineNo));
+          }
         }
         for (const sub of subHeadings) {
           const nextSub = subHeadings.find((x) => x.line > sub.line && x.depth <= sub.depth);
@@ -351,6 +401,12 @@ export const STRUCTURE_RULES: RuleDef[] = [
               `Реестр (adr, строка ${sub.line}): запись без связи с требованиями`,
               lineRange(sub.line),
             );
+          }
+          if (kind === 'stride' || kind === 'fmea') {
+            const issue = bindingIssue(kind, `${sub.text}\n${bodyLines.join('\n')}`);
+            if (issue) {
+              push(`Реестр (${kind}, строка ${sub.line}): ${issue}`, lineRange(sub.line));
+            }
           }
         }
       }

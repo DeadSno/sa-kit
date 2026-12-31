@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-31 (189): закрытие F-79 (реестры STRIDE/FMEA)
+
+- **F-79.1**: `registryKindFromHeading` (`src/core/rules/helpers.ts`) распознаёт `stride`/`fmea` (`Реестр STRIDE`, `Таблица угроз STRIDE`, `Реестр FMEA`, `Анализ видов и последствий отказов`); в `REGISTRY_LIFECYCLES`/`REGISTRY_TRANSITIONS` добавлены статусные машины `stride` (open/mitigating/accepted/closed) и `fmea` (open/analyzing/mitigated/closed). SA-STR-035 (`src/core/rules/families/structure.ts`) теперь во всех четырёх представлениях реестра (frontmatter, таблица, список, подзаголовок) требует владельца (`owner`) и привязку: для `stride` — к требованию или элементу DFD (токен `DFD:P1`/`DFD-1`), для `fmea` — к требованию/NFR; добавлены 5 EN-шаблонов сообщений в `EN_PATTERNS`.
+- **F-79.1**: `src/core/elicitation/index.ts` — новые сценарии `stride` и `fmea` (`ELICITATION_STAGES` → 6 сценариев): шаги с построением DFD/STRIDE-классами и FMEA (S/O/D/RPN), вопросами и ссылкой на SA-STR-035; CLI `elicitation --stage stride|fmea` работает без правок описания опции (список подставляется из `ELICITATION_STAGES`).
+- **F-79.2**: в `spec/corpus/labeled.jsonl` +4 кейса (S437–S440: stride/fmea anti без владельца/связи и golden с владельцем и связью; в golden-used ссылка на собственный ID `US-900`, без дубля `status` во frontmatter) → corpus **471 кейс**, hold-out dev=345/test=126, production `stemmed=true` TP=309 (dev=225/test=84, FP=0, FN=0), 100%/100%; цифры обновлены в `docs/BENCHMARK.md`. Физический прогон в `cli-physical-test.mjs`: `elicitation --stage stride/fmea` + пары anti/golden-таблиц (4 сообщения SA-STR-035 на bad, 0 на good). Юниты `tests/unit/elicitation.test.ts` (+3 кейса: классификатор заголовков, шаблоны, frontmatter/табличные проверки).
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок, 2 warning + 2 info прежние), `npm test` (**645/645**, 63 файла), `npm run build`, все 11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` dev 100%/100%.
+
 ### Проход 2026-12-30 (188): F-81.1 pack authoring kit (`packs test` / `packs new`)
 
 - **F-81.1**: добавлен `packs test <file>` — P/R-гейт rule-пака по golden/anti-корпусу в формате `labeled.jsonl` (по умолчанию `<пак>.labeled.jsonl`, либо `--corpus`): корпус загружается и валидируется (`loadPackCases` с номером строки в ошибке), кейсы собираются в документы как в `scripts/corpus-eval.mjs` (та же `docFor`/поля `fm`/`documents`), прогоняются через `runStructural` с `config.customRules = pack.rules`; TP/FP/FN считаются только по ID правил пака; micro precision/recall, per-rule таблица, список первых 10 расхождений, `--format json`, пороги `--min-precision/--min-recall` (по умолчанию 1) — ниже порога `process.exitCode = 1`. Новый `src/cli/pack-test.ts` (чистые `evaluatePackCorpus`/`loadPackCases`/`buildPackScaffold`/`buildCorpusScaffold`/`defaultCorpusPath`).

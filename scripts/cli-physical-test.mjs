@@ -3900,6 +3900,53 @@ try {
     check(`F-51.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-79: реестры STRIDE/FMEA — elicitation-шаблоны и anti/golden по SA-STR-035.
+  try {
+    const f79Proj = join(tmp, 'f79-proj');
+    mkdirSync(join(f79Proj, 'spec'), { recursive: true });
+    writeFileSync(join(f79Proj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const strideKit = await runCli(['elicitation', '--domain', 'bank', '--stage', 'stride', '--format', 'json'], f79Proj);
+    const fmeaKit = await runCli(['elicitation', '--domain', 'iec62304', '--stage', 'fmea', '--format', 'json'], f79Proj);
+    const doc = (id, body) =>
+      `---\nid: ${id}\ntype: prd\ntitle: T\nstatus: draft\n---\n\n# T\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    const table = (heading, row) =>
+      `## ${heading}\n\n| Угроза/Отказ | Владелец | Связь |\n|---|---|---|\n| ${row} |\n`;
+    writeFileSync(
+      join(f79Proj, 'spec', 'bad.md'),
+      doc('FR-901', `${table('Реестр STRIDE', 'Подделка |  |  ')}\n${table('Реестр FMEA', 'Таймаут |  |  ')}`),
+      'utf8',
+    );
+    writeFileSync(
+      join(f79Proj, 'spec', 'good.md'),
+      doc('FR-902', `${table('Реестр STRIDE', 'Подделка | SecOps | FR-901 DFD:P1')}\n${table('Реестр FMEA', 'Таймаут | QA | NFR-001')}`),
+      'utf8',
+    );
+    writeFileSync(join(f79Proj, 'spec', 'nfr.md'), doc('NFR-001', 'Система должна отвечать за ≤ 2 с.'), 'utf8');
+    const lintRun = await runCli(['lint', '--format', 'json'], f79Proj);
+    const report = JSON.parse(lintRun.stdout);
+    const msgOf = (path) =>
+      report.files
+        .filter((f) => f.path === path)
+        .flatMap((f) => f.diagnostics.filter((d) => d.ruleId === 'SA-STR-035').map((d) => d.message));
+    const bad = msgOf('spec/bad.md');
+    const good = [...msgOf('spec/good.md'), ...msgOf('spec/nfr.md')];
+    check(
+      'F-79.2: STRIDE/FMEA без владельца/связи → SA-STR-035, с владельцем и привязкой → чисто',
+      strideKit.status === 0 &&
+        fmeaKit.status === 0 &&
+        JSON.parse(strideKit.stdout).steps.join(' ').includes('DFD') &&
+        JSON.parse(fmeaKit.stdout).steps.join(' ').includes('NFR') &&
+        bad.some((m) => m.includes('Реестр (stride, строка') && m.includes('не указан владелец')) &&
+        bad.some((m) => m.includes('Реестр (stride, строка') && m.includes('угроза без связи')) &&
+        bad.some((m) => m.includes('Реестр (fmea, строка') && m.includes('не указан владелец')) &&
+        bad.some((m) => m.includes('Реестр (fmea, строка') && m.includes('строка без связи')) &&
+        good.length === 0,
+      `bad=${bad.length} good=${good.length}`,
+    );
+  } catch (err) {
+    check(`F-79: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-58.1: физический прогон Azure task (index.js) и Danger по SARIF.
   try {
     const ciProj = join(tmp, 'ci-artifacts-proj');

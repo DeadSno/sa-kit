@@ -6,7 +6,7 @@ import { DOMAIN_PROFILES, type SaKitDomain } from '../config/index.js';
  * Промпты не пишут файлы и не подменяют решение человека.
  */
 
-export type ElicitationStage = 'workshop' | 'interview' | 'raci' | 'conflict';
+export type ElicitationStage = 'workshop' | 'interview' | 'raci' | 'conflict' | 'stride' | 'fmea';
 
 export interface ElicitationKit {
   domain: string;
@@ -27,6 +27,21 @@ const CONFLICT_BASE_STEPS = [
   'Зафиксировать конфликтующие требования (ID обеих сторон) и источник расхождения.',
   'Указать владельца (`owner`), срок (`due`), статус и предлагаемое разрешение.',
   'Оформить запись как `registry: conflict` со ссылкой на требования (`FR-…`/`US-…`) и проверить `sa-kit lint`.',
+];
+
+// F-79: шаблоны реестров STRIDE-угроз и FMEA-отказов.
+const STRIDE_BASE_STEPS = [
+  'Построить DFD (SA-STR-049: внешние сущности, процессы, хранилища, потоки) и пронумеровать элементы (`P1`, `DS1`, `E1`, `F1`).',
+  'Для каждого элемента перебрать шесть классов STRIDE: Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege.',
+  'Оформить таблицу `## Реестр STRIDE` с колонками `Угроза | Класс | DFD-элемент | Требование | Владелец | Срок | Статус`; каждая строка — владелец и связь (`FR-…`/`NFR-…` или токен `DFD:P1`).',
+  'Проверить `sa-kit lint`: SA-STR-035 требует владельца и привязки угрозы к требованию/элементу DFD.',
+];
+
+const FMEA_BASE_STEPS = [
+  'Собрать функции/отказы компонентов и режимы отказа (отказ, деградация, неверный результат, задержка).',
+  'Для каждого отказа оценить S (тяжесть), O (частоту), D (обнаружение) и RPN = S·O·D; связать строку с NFR (`NFR-…`) или требованием (`FR-…`).',
+  'Оформить таблицу `## Реестр FMEA` с колонками `Отказ | Последствие | NFR/Требование | S | O | D | RPN | Владелец | Срок | Статус`; у каждой строки — владелец и связь с NFR/требованием.',
+  'Проверить `sa-kit lint`: SA-STR-035 требует владельца и связи строки с требованием/NFR.',
 ];
 
 const DOMAIN_SCENARIOS: Record<SaKitDomain, { workshop: string[]; interview: string[] }> = {
@@ -77,6 +92,8 @@ export const ELICITATION_STAGES: readonly ElicitationStage[] = [
   'interview',
   'raci',
   'conflict',
+  'stride',
+  'fmea',
 ] as const;
 
 /** Собрать доменный elicitation kit (шаги + вопросы + правила профиля). */
@@ -111,6 +128,32 @@ export function buildElicitationKit(domain: string, stage: ElicitationStage): El
       questions: [
         'Какие два требования (ID) противоречат друг другу и в чём именно?',
         'Кто разрешает конфликт и к какому сроку?',
+      ],
+      domainRules,
+    };
+  }
+  if (stage === 'stride') {
+    return {
+      domain,
+      stage,
+      description: 'Шаблон реестра угроз STRIDE с привязкой к DFD (F-79)',
+      steps: STRIDE_BASE_STEPS,
+      questions: [
+        'Какие элементы DFD (процессы, хранилища, внешние сущности, потоки) участвуют в угрозе?',
+        'Какое требование/NFR закрывает угрозу и кто владелец риска?',
+      ],
+      domainRules,
+    };
+  }
+  if (stage === 'fmea') {
+    return {
+      domain,
+      stage,
+      description: 'Шаблон FMEA-реестра отказов с привязкой к NFR (F-79)',
+      steps: FMEA_BASE_STEPS,
+      questions: [
+        'Какой режим отказа и последствие для пользователя/системы?',
+        'Какой NFR/требование задаёт порог обнаружения или устойчивости и кто владелец?',
       ],
       domainRules,
     };
