@@ -67,7 +67,7 @@ jobs:
         run: node scripts/rootdir-physical-test.mjs
       - name: Holdout physical test (INCOSE/PROMISE dev/test split)
         run: node scripts/holdout-physical-test.mjs
-      - name: Channel parity physical test (>512KB document: CLI/MCP/LSP)
+      - name: 'Channel parity physical test (>512KB document: CLI/MCP/LSP)'
         run: node scripts/parity-physical-test.mjs
       - name: Sync conflict physical test (MCP sa_sync_jira + loopback stub)
         run: node scripts/sync-conflict-physical-test.mjs

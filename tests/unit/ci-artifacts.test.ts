@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseAllDocuments } from 'yaml';
 
@@ -39,5 +39,18 @@ describe('F-58.1: GitLab component, Azure task, reviewdog/Danger', () => {
     expect(ci('dangerfile.sa-kit.cjs')).toContain('sarif.runs');
     const reviewdogDocs = parseAllDocuments(ci('reviewdog.example.yml'));
     expect(reviewdogDocs[0]?.toJS()).toBeTruthy();
+  });
+
+  it('все workflow в .github/workflows валидны как YAML (регрессия кавычек в name)', () => {
+    const dir = join(process.cwd(), '.github', 'workflows');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const docs = parseAllDocuments(readFileSync(join(dir, f), 'utf8'));
+      expect(
+        docs.some((d) => d.errors.length > 0),
+        f,
+      ).toBe(false);
+    }
   });
 });

@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Проход 2026-12-31 (191): исправление YAML `.github/workflows/ci.yml` (по проверке GitHub Actions)
+
+- При проверке прогонов CI на GitHub обнаружено, что все запуски `CI` начиная с `023b33e` (проход 173) падают до запуска джобов с «workflow file issue»: имя шага `Channel parity physical test (>512KB document: CLI/MCP/LSP)` содержало `: ` без кавычек → YAML-ошибка `Nested mappings are not allowed in compact mappings at line 70`. Имя заключено в кавычки; все 5 workflow проверены парсером `yaml`.
+- Регрессионный тест в `tests/unit/ci-artifacts.test.ts`: все `.github/workflows/*.yml` обязаны парситься без ошибок (защита от неэкранированных `: ` в именах шагов).
+
+Проверено: `npm run lint` (0 ошибок), `npx vitest run tests/unit/ci-artifacts.test.ts` (3/3), парсер `yaml` — все 5 workflow OK.
+
 ### Проход 2026-12-31 (190): F-63.1/F-63.2 (SA-STR-057/058 интервалы и перцентили)
 
 - **F-63.1**: новый `src/core/rules/intervals.ts` — парсинг интервальных ограничений «не менее/≥/от/не более/≤/до/±допуск» через `units.ts` (с границами слов для `до`/`от`, конверсия в базовые единицы, нормализация параметра с `<n>`) и поиск кросс-документной несовместимости `max(lower) > min(upper)`; правило **SA-STR-057** (warn, симметрично в обоих документах) в новом семействе `src/core/rules/families/numeric.ts`, без дублей с SA-STR-043 (043 сравнивает точки/диапазоны одного предиката, 057 — инверсию границ). EN-заголовок и шаблон сообщения в `src/core/reporter/index.ts`.
