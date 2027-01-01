@@ -17,10 +17,7 @@ import {
   buildFixPrompt,
   buildWorkspaceIndex,
   CORE_VERSION,
-  createAgentProvider,
-  createAnthropicProvider,
   createBaseline,
-  createOpenAiCompatibleProvider,
   diagnosticsFromFindings,
   expandCollection,
   FileCache,
@@ -36,7 +33,6 @@ import {
   type ReportFormat,
   runIncremental,
   runStructural,
-  type SaKitConfig,
   type SemanticFinding,
   type SemanticProvider,
   type SuggestionRangeFix,
@@ -49,6 +45,7 @@ import {
 import { changedFilesSinceMergeBase } from '../changed-files.js';
 import type { DocCollector } from '../collect.js';
 import { type CliIo, invalidArgument } from '../io.js';
+import { resolveSemanticProvider } from '../semantic-provider.js';
 import { runWatchLoop } from '../watch.js';
 
 /** P2-70.3: команда `lint` вынесена из cli/index.ts. */
@@ -137,51 +134,6 @@ export function registerLintCommand(
       return v;
     throw new Error(
       `Неизвестный формат "${v}": ожидается text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar`,
-    );
-  }
-
-  async function resolveSemanticProvider(
-    mode: string,
-    config: SaKitConfig,
-    opts: { model?: string; baseUrl?: string; command?: string; agentArgs?: string[] },
-  ): Promise<SemanticProvider | null> {
-    if (mode === 'off') return null;
-    if (mode === 'host') {
-      throw new Error(
-        'Семантика хоста (host) в CLI недоступна: используйте MCP-инструменты sa_semantic_start/submit в Cursor/OpenCode/вашем клиенте',
-      );
-    }
-    if (mode === 'agent') {
-      const command = opts.command ?? config.semantic.command;
-      if (!command)
-        throw new Error(
-          'Для --semantic agent укажите --agent-command <команда>, например opencode',
-        );
-      return createAgentProvider({
-        command,
-        args: opts.agentArgs ?? config.semantic.args,
-        timeoutMs: config.semantic.timeoutMs,
-      });
-    }
-    if (mode === 'direct') {
-      const model = opts.model ?? config.semantic.model ?? process.env.SA_KIT_LLM_MODEL;
-      if (!model)
-        throw new Error('Для --semantic direct укажите --model <модель> или env SA_KIT_LLM_MODEL');
-      const apiKey = process.env[config.semantic.apiKeyEnv];
-      const direct = {
-        provider: config.semantic.provider,
-        baseUrl: opts.baseUrl ?? config.semantic.baseUrl ?? process.env.SA_KIT_LLM_BASE_URL,
-        model,
-        apiKey,
-        timeoutMs: config.semantic.timeoutMs,
-        privacy: config.privacy,
-      };
-      return config.semantic.provider === 'anthropic'
-        ? createAnthropicProvider(direct)
-        : createOpenAiCompatibleProvider(direct);
-    }
-    throw new Error(
-      `Неизвестный режим семантики "${mode}": ожидается off|direct|agent (host — только через MCP)`,
     );
   }
 
@@ -590,7 +542,7 @@ export function registerLintCommand(
                 const result = await assessDocument(
                   effectiveProvider,
                   { id: fileReports[0]?.id ?? null, path: realPath, source: input.source },
-                  { cache },
+                  { cache, samples: config.semantic.samples },
                 );
                 return { realPath, fileReports, input, result, budgetSkipped: false as const };
               } catch (err) {

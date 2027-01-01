@@ -41,6 +41,9 @@
 - Форматы CLI `--format text|json|sarif|html|badge|csv|gitlab-codequality|codeclimate|sonar`
   (последние три — аддитивные issue-форматы для CI); в `json`/`sarif` сообщения
   диагностик локализуются по `locale`, структура полей от локали не зависит.
+- Семантический `confidence` (F-68.1, self-consistency `semantic.samples: 2|3`) — аддитивное
+  необязательное поле `Diagnostic`/`SemanticFinding` и SARIF-property `sa-kit/confidence`;
+  без сэмплов поле отсутствует, `schemaVersion` не изменяется.
 - В SARIF (`src/core/reporter/index.ts`, `formatSarif`) `tool.driver.rules` содержит
   встроенные правила с `helpUri` на якорь `docs/RULES.md`; кастомные `SA-CUS-*`
   ссылаются на корень README. `partialFingerprints['sa-kit/v2']` детерминированы

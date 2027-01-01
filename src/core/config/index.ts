@@ -338,6 +338,8 @@ export const SaKitConfigSchema = z.strictObject({
       concurrency: z.number().int().positive().max(32).default(1),
       budgetMs: z.number().int().positive().optional(),
       maxCalls: z.number().int().positive().optional(),
+      // F-68.1: opt-in self-consistency — число независимых прогонов модели на документ.
+      samples: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
     })
     .default(() => ({
       mode: 'off' as const,
@@ -346,6 +348,7 @@ export const SaKitConfigSchema = z.strictObject({
       args: [],
       timeoutMs: 60000,
       concurrency: 1,
+      samples: 1 as const,
     })),
   privacy: z.enum(['local-only', 'standard']).default('local-only'),
   cache: z

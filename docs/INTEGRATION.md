@@ -204,6 +204,7 @@ AC (ячейки таблиц извлекаются в порядке доку�
 | `export-tests` | Экспорт AC/TC в TestIT / Allure TestOps |
 | `interview` / `elicitation` | Вопросы аналитика и elicitation-киты (воркшоп / RACI / журнал конфликтов) |
 | `semantic-diff` | Снимок семантики и сравнение (`--save` / `--against`) |
+| `semantic-calibrate` | Калибровка confidence (`semantic.samples: 2\|3`, F-68.1) против FP/FN-очереди: бакеты vs фактические FP/FN, informational (F-68.2) |
 | `draft-apply` | Применить подтверждённые черновики (`--yes`) |
 | `nfr-report` | Пробелы NFR по атрибутам качества |
 | `volatility` | Churn/volatility требований из git и дефекты на требование |

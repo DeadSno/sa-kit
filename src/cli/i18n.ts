@@ -576,6 +576,28 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['release-bom: записан', 'release-bom: written'],
   ['ожидается json|md', 'expected json|md'],
 
+  // F-68.2: калибровка confidence по FP/FN-очереди.
+  [
+    'Калибровка confidence семантики по FP/FN-очереди: бакеты vs фактические FP/FN (F-68.2)',
+    'Semantic confidence calibration against the FP/FN queue: buckets vs actual FP/FN (F-68.2)',
+  ],
+  ['файл FP/FN-очереди JSONL', 'FP/FN queue JSONL file'],
+  [
+    'direct|agent (по умолчанию — semantic.mode из конфига)',
+    'direct|agent (default — semantic.mode from config)',
+  ],
+  ['Очередь FP/FN не найдена:', 'FP/FN queue not found:'],
+  ['(создайте через fp-fn-report)', '(create it with fp-fn-report)'],
+  ['Очередь FP/FN пуста:', 'FP/FN queue is empty:'],
+  [
+    'Для semantic-calibrate нужен провайдер: укажите --semantic direct|agent или semantic.mode в конфиге',
+    'semantic-calibrate needs a provider: pass --semantic direct|agent or set semantic.mode in config',
+  ],
+  [
+    ': нет поля document (и нет text для сборки)',
+    ': missing document field (and no text to build it from)',
+  ],
+
   // F-55.2: импорт диаграмм.
   [
     'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',

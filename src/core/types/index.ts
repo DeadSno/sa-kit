@@ -27,6 +27,8 @@ export interface Diagnostic {
   source: DiagnosticSource;
   /** Предлагаемая замена проблемного фрагмента (от семантической модели). */
   suggestion?: string;
+  /** F-68.1: доля голосов модели за находку при self-consistency (0..1), аддитивное поле. */
+  confidence?: number;
 }
 
 export interface Frontmatter {
@@ -184,6 +186,8 @@ export interface SemanticFinding {
   evidenceQuote: string;
   /** Предлагаемая замена для evidenceQuote (необязательно). */
   replacement?: string;
+  /** F-68.1: доля голосов модели за находку при self-consistency (0..1). */
+  confidence?: number;
 }
 
 /** P2-54: статус тест-кейса по JUnit-прогону; у ссылок сканирования кода статуса нет. */

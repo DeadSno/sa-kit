@@ -156,6 +156,7 @@ describe('docs drift check (P2-51)', () => {
       (m) => m[1] ?? '',
     );
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBeGreaterThan(30);
+    // Санитарный порог от случайной обрезки роадмапа (после закрытия F-68/F-74/F-76/F-81/F-92 открыто 30 подзадач).
+    expect(ids.length).toBeGreaterThan(25);
   });
 });

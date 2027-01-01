@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 200;
-после `ffc6dbe`): `npm test` 693/693, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 13 `scripts/*-physical-test.mjs` PASS (включая `release-notes-physical-test.mjs`
-по закрытой F-74) + `scripts/pack-domain-smoke.mjs` (закрытая F-81), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 201;
+после `5e82bad`): `npm test` 701/701, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 13 `scripts/*-physical-test.mjs` PASS (включая `semantic-physical-test.mjs`
+с F-68.1/F-68.2) + `scripts/pack-domain-smoke.mjs` (закрытая F-81), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -20,7 +20,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 |---|---|
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
-| Семантика, MCP/LSP | F-68, F-69, F-70 |
+| Семантика, MCP/LSP | F-69, F-70 |
 | Паки, граф, процесс | F-73, F-75, F-80, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
@@ -75,17 +75,6 @@ SA-STR-057 (интервальные границы кросс-документ�
   после добора TC = 100).
 
 ## Деталь: Семантика, MCP и LSP
-
-### Задача F-68 (P1): self-consistency и калибровка семантики
-`validateFindings` (`src/core/semantic/index.ts:99-146`) — один проход, без поля
-`confidence` и голосования; бюджет `semantic.budget`/`maxCalls` и локальная очередь
-FP/FN (`sa-kit fp-fn-report`) есть.
-- **F-68.1**: opt-in `semantic.samples: 2|3` в рамках существующего бюджета:
-  находка принимается при ≥2 голосах, поле `confidence` в finding (bump
-  `schemaVersion`, SARIF property), детерминированный порядок слияния.
-- **F-68.2**: `sa-kit semantic-calibrate` против `fp-fn-queue.jsonl` —
-  confidence-бакеты vs фактические FP/FN, informational; unit с фейковой моделью
-  + расширение `semantic-physical-test.mjs`.
 
 ### Задача F-69 (F): MCP sampling и elicitation API
 В `src/mcp/` нет вызовов `sampling/createMessage` и `elicitation/create`

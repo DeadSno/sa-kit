@@ -7,6 +7,14 @@ import type { Diagnostic, SemanticFinding, Severity } from '../types/index.js';
 import { buildSemanticPrompt, PROMPTS_VERSION, SEMANTIC_RULES } from './prompts.js';
 
 export {
+  buildSemanticCalibration,
+  type CalibrationBucket,
+  type CalibrationCase,
+  type CalibrationMiss,
+  formatCalibrationText,
+  type SemanticCalibration,
+} from './calibrate.js';
+export {
   BATCH_FINDINGS_JSON_SCHEMA,
   buildFixPrompt,
   buildSemanticBatchPrompt,
@@ -188,6 +196,7 @@ export function diagnosticsFromFindings(
       range: { start: pos, end: endPos },
       source: 'semantic' as const,
       ...(f.replacement ? { suggestion: f.replacement } : {}),
+      ...(f.confidence !== undefined ? { confidence: f.confidence } : {}),
     };
   });
 }
@@ -790,6 +799,52 @@ export async function reviewWithHostModel(
 export interface AssessOptions {
   cache?: FileCache;
   allowErrorSeverity?: boolean;
+  /** F-68.1: opt-in число независимых прогонов (2|3); при 1 поведение прежнее. */
+  samples?: 1 | 2 | 3;
+}
+
+export interface MergeOptions {
+  allowErrorSeverity?: boolean;
+  /** Минимум голосов за находку (по умолчанию 2). */
+  minVotes?: number;
+}
+
+/**
+ * F-68.1: self-consistency — детерминированное слияние независимых ответов модели.
+ * Каждый прогон проходит обычный `validateFindings`; находка принимается при
+ * ≥`minVotes` голосах (по умолчанию 2), порядок — по первому появлению в прогонах,
+ * `confidence` = votes / число прогонов (округлённо до 2 знаков).
+ */
+export function mergeSampleFindings(
+  rawSamples: unknown[],
+  sourceText: string,
+  opts: MergeOptions = {},
+): ValidateResult {
+  const minVotes = opts.minVotes ?? 2;
+  const votes = new Map<string, { finding: SemanticFinding; count: number }>();
+  let dropped = 0;
+  for (const raw of rawSamples) {
+    const validated = validateFindings(raw, sourceText, opts);
+    dropped += validated.dropped;
+    for (const f of validated.findings) {
+      const key = `${f.ruleId}|${f.evidenceQuote}|${f.message}|${f.replacement ?? ''}`;
+      const existing = votes.get(key);
+      if (existing) existing.count++;
+      else votes.set(key, { finding: f, count: 1 });
+    }
+  }
+  const findings: SemanticFinding[] = [];
+  for (const { finding, count } of votes.values()) {
+    if (count < minVotes) {
+      dropped++;
+      continue;
+    }
+    findings.push({
+      ...finding,
+      confidence: Math.round((count / Math.max(1, rawSamples.length)) * 100) / 100,
+    });
+  }
+  return { findings, dropped };
 }
 
 export async function assessDocument(
@@ -798,6 +853,7 @@ export async function assessDocument(
   opts: AssessOptions = {},
 ): Promise<ValidateResult> {
   const prompt = buildSemanticPrompt(doc);
+  const samples = opts.samples ?? 1;
   const cache = opts.cache;
   const key = cache
     ? semanticCacheKey({
@@ -805,17 +861,32 @@ export async function assessDocument(
         model: provider.model,
         promptVersion: PROMPTS_VERSION,
         content: doc.source,
+        ...(samples > 1 ? { samples } : {}),
       })
     : null;
   if (cache && key) {
     const hit = cache.get(key);
     if (hit) {
       try {
-        return validateFindings(JSON.parse(hit) as unknown, doc.source, opts);
+        const parsed = JSON.parse(hit) as unknown;
+        if (samples > 1) {
+          if (Array.isArray(parsed)) return mergeSampleFindings(parsed, doc.source, opts);
+        } else {
+          return validateFindings(parsed, doc.source, opts);
+        }
       } catch {
         // Битый файл кэша считаем промахом: ниже перезапишем валидным ответом.
       }
     }
+  }
+  if (samples > 1) {
+    // Каждый вызов идёт через тот же provider (бюджет maxCalls/budgetMs считает все sampлы).
+    const rawSamples: unknown[] = [];
+    for (let i = 0; i < samples; i++) {
+      rawSamples.push(await provider.assessRaw(prompt));
+    }
+    if (cache && key) cache.set(key, JSON.stringify(rawSamples));
+    return mergeSampleFindings(rawSamples, doc.source, opts);
   }
   const raw = await provider.assessRaw(prompt);
   if (cache && key) cache.set(key, JSON.stringify(raw));

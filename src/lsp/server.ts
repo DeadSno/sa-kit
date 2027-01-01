@@ -711,11 +711,15 @@ export function createLspServer() {
         fieldMap: cfg.frontmatterFieldMap,
         prefixes: cfg.ids.prefixes,
       });
-      const result = await assessDocument(resolved.provider, {
-        id: parsed.frontmatter?.id ? String(parsed.frontmatter.id) : undefined,
-        path: rel,
-        source,
-      });
+      const result = await assessDocument(
+        resolved.provider,
+        {
+          id: parsed.frontmatter?.id ? String(parsed.frontmatter.id) : undefined,
+          path: rel,
+          source,
+        },
+        { samples: cfg.semantic.samples },
+      );
       const semanticDiags = diagnosticsFromFindings(result.findings, source);
       semanticDiagsByUri.set(doc.uri, semanticDiags);
       const byPath = computeDiagnosticsByPath(allInputs(), cfg, rootPath);

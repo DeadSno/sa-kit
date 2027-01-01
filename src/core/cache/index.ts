@@ -17,11 +17,15 @@ export interface CacheKeyParts {
   model: string;
   promptVersion: string;
   content: string;
+  /** F-68.1: число прогонов self-consistency — изолирует кэш разных режимов. */
+  samples?: number;
 }
 
 export function semanticCacheKey(parts: CacheKeyParts): string {
   return createHash('sha256')
-    .update(`${parts.provider}|${parts.model}|${parts.promptVersion}|${parts.content}`)
+    .update(
+      `${parts.provider}|${parts.model}|${parts.promptVersion}|${parts.samples ?? 1}|${parts.content}`,
+    )
     .digest('hex');
 }
 

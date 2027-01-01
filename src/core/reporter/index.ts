@@ -867,6 +867,10 @@ export function formatSarif(report: Report, config?: SaKitConfig): unknown {
         level: d.severity === 'error' ? 'error' : d.severity === 'warn' ? 'warning' : 'note',
         message: { text: translateMessage(d.message, locale) },
         partialFingerprints: { 'sa-kit/v2': fingerprintOf(f.path, d.ruleId, d.message) },
+        // F-68.1: аддитивное свойство confidence при self-consistency (≥2 голоса).
+        ...(d.confidence !== undefined
+          ? { properties: { 'sa-kit/confidence': d.confidence } }
+          : {}),
         ...(d.suggestion
           ? {
               fixes: [

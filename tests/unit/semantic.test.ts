@@ -3,9 +3,11 @@ import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileCache, semanticCacheKey } from '../../src/core/cache/index.js';
+import { formatSarif } from '../../src/core/reporter/index.js';
 import {
   assertEgressAllowed,
   assessDocument,
+  buildSemanticCalibration,
   clearOidcTokenCache,
   createAgentProvider,
   createAnthropicProvider,
@@ -15,6 +17,8 @@ import {
   fetchJsonGuarded,
   fetchOidcAccessToken,
   findQuoteOccurrences,
+  formatCalibrationText,
+  mergeSampleFindings,
   oidcConfigured,
   PROMPTS_VERSION,
   retryDelayMs,
@@ -27,6 +31,7 @@ import {
   buildSemanticBatchPrompt,
   buildSemanticPrompt,
 } from '../../src/core/semantic/prompts.js';
+import type { Report, SemanticFinding } from '../../src/core/types/index.js';
 
 const SOURCE = '# T\n\nСистема должна работать быстро и надёжно.\n';
 
@@ -738,5 +743,152 @@ describe('extractJson', () => {
 
   it('P2-119: парсит массив с прозой вокруг', () => {
     expect(extractJson('Список {тут} [{"a": 1}] конец {тут}')).toEqual([{ a: 1 }]);
+  });
+});
+
+describe('F-68.1: self-consistency (голосование и confidence)', () => {
+  const source = 'Система должна работать быстро.\n';
+  const findingA: SemanticFinding = {
+    ruleId: 'SA-SEM-003',
+    severity: 'warn',
+    message: '«быстро» нельзя проверить',
+    evidenceQuote: 'быстро',
+  };
+  const findingB: SemanticFinding = {
+    ruleId: 'SA-SEM-001',
+    severity: 'warn',
+    message: 'другая находка',
+    evidenceQuote: 'Система',
+  };
+
+  it('принимает находку при ≥2 голосах, вычисляет confidence и сохраняет порядок', () => {
+    const res = mergeSampleFindings(
+      [{ findings: [findingA, findingB] }, { findings: [findingA] }, { findings: [findingA] }],
+      source,
+    );
+    expect(res.findings).toHaveLength(1);
+    expect(res.findings[0]).toMatchObject({ ...findingA, confidence: 1 });
+    expect(res.dropped).toBe(1); // findingB — один голос
+  });
+
+  it('при 2 голосах из 3 confidence = 0,67; при 1 голосе — отказ', () => {
+    const res = mergeSampleFindings(
+      [{ findings: [findingA] }, { findings: [findingA] }, { findings: [] }],
+      source,
+    );
+    expect(res.findings).toHaveLength(1);
+    expect(res.findings[0]?.confidence).toBe(0.67);
+    expect(
+      mergeSampleFindings([{ findings: [findingA] }, { findings: [] }], source).findings,
+    ).toEqual([]);
+  });
+
+  it('assessDocument делает ровно samples вызовов и не добавляет confidence при samples=1', async () => {
+    let calls = 0;
+    const provider = {
+      name: 'fake',
+      model: 'stub',
+      assessRaw: async () => {
+        calls++;
+        return calls <= 2 ? { findings: [findingA] } : { findings: [] };
+      },
+    };
+    const doc = { path: 'a.md', source };
+    const single = await assessDocument(provider, doc, { samples: 1 });
+    expect(calls).toBe(1);
+    expect(single.findings).toHaveLength(1);
+    expect(single.findings[0]?.confidence).toBeUndefined();
+
+    calls = 0;
+    const multi = await assessDocument(provider, doc, { samples: 3 });
+    expect(calls).toBe(3);
+    expect(multi.findings).toHaveLength(1);
+    expect(multi.findings[0]?.confidence).toBe(0.67);
+  });
+
+  it('confidence доходит до Diagnostic и SARIF properties (additive)', () => {
+    const diags = diagnosticsFromFindings([{ ...findingA, confidence: 0.67 }], source);
+    expect(diags[0]?.confidence).toBe(0.67);
+    const report: Report = {
+      schemaVersion: 1,
+      files: [{ path: 'a.md', id: 'US-001', score: 100, diagnostics: diags }],
+      summary: {
+        errors: 0,
+        warnings: 1,
+        infos: 0,
+        score: 100,
+      },
+      exitCode: 0,
+    };
+    const sarif = formatSarif(report) as {
+      runs: { results: { properties?: Record<string, number> }[] }[];
+    };
+    expect(sarif.runs[0]?.results[0]?.properties?.['sa-kit/confidence']).toBe(0.67);
+  });
+
+  it('semanticCacheKey разделяет кэш для разных samples', () => {
+    const base = { provider: 'p', model: 'm', promptVersion: '1', content: source };
+    expect(semanticCacheKey(base)).not.toBe(semanticCacheKey({ ...base, samples: 2 }));
+    expect(semanticCacheKey({ ...base, samples: 2 })).not.toBe(
+      semanticCacheKey({ ...base, samples: 3 }),
+    );
+  });
+});
+
+describe('F-68.2: калибровка confidence по FP/FN-очереди', () => {
+  const f = (ruleId: string, confidence?: number): SemanticFinding => ({
+    ruleId,
+    severity: 'warn',
+    message: 'm',
+    evidenceQuote: 'q',
+    ...(confidence !== undefined ? { confidence } : {}),
+  });
+
+  it('считает TP/FP/FN по бакетам и misses', () => {
+    const cal = buildSemanticCalibration(
+      [
+        { id: 'C1', document: 'd1', expect: ['SA-SEM-003'] },
+        { id: 'C2', document: 'd2', expect: null },
+        { id: 'C3', document: 'd3', expect: ['SA-SEM-001'] },
+      ],
+      [[f('SA-SEM-003', 1)], [f('SA-SEM-003', 0.67)], []],
+    );
+    expect(cal).toMatchObject({
+      cases: 3,
+      predicted: 2,
+      tp: 1,
+      fp: 1,
+      fn: 1,
+      precision: 0.5,
+      recall: 0.5,
+    });
+    expect(cal.buckets).toEqual([
+      { label: '0.50–<0.75', predicted: 1, tp: 0, fp: 1, precision: 0 },
+      { label: '1.00', predicted: 1, tp: 1, fp: 0, precision: 1 },
+    ]);
+    expect(cal.misses).toEqual([
+      { id: 'C2', kind: 'fp', ruleId: 'SA-SEM-003' },
+      { id: 'C3', kind: 'fn', ruleId: 'SA-SEM-001' },
+    ]);
+    const text = formatCalibrationText(cal);
+    expect(text).toContain('precision 50%, recall 50%');
+    expect(text).toContain('- 1.00: 1 / 1 / 0 / 100%');
+  });
+
+  it('без confidence (samples=1) — один бакет «н/д», precision/recall на уровне правил', () => {
+    const cal = buildSemanticCalibration(
+      [{ id: 'C1', document: 'd', expect: ['SA-SEM-003'] }],
+      [[f('SA-SEM-003')]],
+    );
+    expect(cal.buckets).toEqual([
+      { label: 'н/д (samples=1)', predicted: 1, tp: 1, fp: 0, precision: 1 },
+    ]);
+    expect(cal).toMatchObject({ precision: 1, recall: 1 });
+  });
+
+  it('пустая очередь → нули и n/a без делений на ноль', () => {
+    const cal = buildSemanticCalibration([], []);
+    expect(cal).toMatchObject({ cases: 0, predicted: 0, precision: null, recall: null });
+    expect(formatCalibrationText(cal)).toContain('precision n/a');
   });
 });
