@@ -1,3 +1,4 @@
+import { parseExpression } from './expression.js';
 import type { CustomRuleConfig } from './schemas.js';
 
 /** P2-117.2: ReDoS-гард паттернов и валидация кастомных правил. */
@@ -237,11 +238,24 @@ export function validateCustomRules(rules: CustomRuleConfig[], sourcePath: strin
       rule.kind !== 'cross-doc' &&
       rule.kind !== 'graph-policy' &&
       rule.kind !== 'required-tokens' &&
+      rule.kind !== 'expression' &&
       !rule.pattern
     ) {
       throw new Error(
         `Правило ${rule.id} в ${sourcePath}: pattern обязателен для kind=${rule.kind}`,
       );
+    }
+    // F-80.1: выражение разбирается ограниченным парсером (без eval/Function),
+    // лимиты длины/узлов/глубины/токенов проверяются на этапе загрузки пака.
+    if (rule.kind === 'expression') {
+      try {
+        parseExpression(rule.pattern);
+      } catch (err) {
+        throw new Error(
+          `Правило ${rule.id} в ${sourcePath}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      continue;
     }
     if (rule.kind === 'section-order') {
       const parts = rule.pattern

@@ -41,6 +41,9 @@ Rule-пак — JSON-файл `{ name?, version?, coreVersion?, rules: [...] }` 
 | `field-pattern` (P2-95) | поле frontmatter `field` обязано соответствовать регулярке `pattern`; `{field}`/`{pattern}` в сообщении |
 | `value-range` (P2-95/P1-63) | числовые значения именно в единице `unit` (обязательна) обязаны лежать в диапазоне `pattern: "min..max"` в этой единице; чужая размерность игнорируется, своя конвертируется (мс↔с, КБ↔ГБ…); `{match}`/`{range}`/`{unit}`/`{value}` в сообщении |
 | `required-relation` (P2-95/P1-62) | документ обязан объявить связь с целью по регулярке `pattern` в frontmatter `relations`; упоминание ID в прозе засчитывается только при явном `allowTextMentions: true`, собственные ID документа (frontmatter `id`, ID в заголовках) целью не бывают; `{pattern}` в сообщении |
+| `expression` (F-80.1) | безопасный mini-expression DSL по frontmatter/датам в `pattern`: `priority >= 3 and due < today() + 30d`, `status == "approved" or (version >= 2 and not expired)`; операторы `>= <= > < == !=`, `and`/`or`/`not`, скобки, `today()` с `±Nd`, строковые/числовые литералы; без `eval`/циклов/IO, гард ограничивает длину (300), токены (64), узлы (32), глубину (6); отсутствующее поле не даёт ложной находки; `{pattern}` в сообщении |
+
+Миграционные примеры замены доменных regex-правил на `expression` (с проверяемыми кейсами): `spec/packs/expression-migration-examples.json`.
 
 Доменные профили добавляют содержательные проверки: `bank` — SA-CUS-912 (валюты/лимиты),
 SA-CUS-913 (идемпотентность и 2FA/SCA), SA-CUS-914 (негативные сценарии платежей: отказ/оспаривание);

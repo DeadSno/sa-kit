@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 203;
-после `28d2271`): `npm test` 711/711, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 14 `scripts/*-physical-test.mjs` PASS (включая `evidence-physical-test.mjs`
-по закрытой F-75) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 204;
+после `3918c7a`): `npm test` 734/734, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 14 `scripts/*-physical-test.mjs` PASS (включая сценарий F-80 в `cli-physical`)
++ `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -21,7 +21,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-69 |
-| Паки, граф, процесс | F-73, F-80, F-93 |
+| Паки, граф, процесс | F-73, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -98,16 +98,6 @@ SA-STR-057 (интервальные границы кросс-документ�
 - **F-73.2**: CLI `sa-kit risk [--since] [--top] [--format text|json|html]` +
   секция в dashboard; физический прогон на git-фикстуре с churn+gaps+центральностью,
   детерминизм при равных входах.
-
-### Задача F-80 (F): expression-DSL паков
-`CustomRuleSchema` (`src/core/config/schemas.ts:12-75`) — 12 `kind`, все условия
-на regex/графе/диапазоне; произвольных сравнений frontmatter-полей, дат и
-логических комбинаций нет.
-- **F-80.1**: безопасный mini-expression язык (`priority >= 3 and due < today() + 30d`):
-  без циклов/рекурсии/IO, лимиты длины/узлов по образцу `pattern-guard.ts`,
-  новый `kind` в `PackFileSchema` и `validateCustomRules`.
-- **F-80.2**: 3 миграционных примера из regex-правил доменов, `docs/PACKS.md`,
-  fuzz-тест гарда на враждебных выражениях + физический CLI на банке.
 
 ### Задача F-93 (P2): пакеты agent-конвенций и repair-loop
 `spec-driven/claude-code/` уже есть; контракт `docs/AGENT-STEWARD-GATE.md` и

@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (204): закрытие F-80 (expression-DSL паков)
+
+- **F-80.1**: новый `src/core/config/expression.ts` — безопасный mini-expression язык для кастомных правил (`kind=expression` в `CustomRuleSchema`, 13-й вид): `priority >= 3 and due < today() + 30d`, `status == "approved" or (version >= 2 and not expired)`; сравнения `>= <= > < == !=`, `and`/`or`/`not`, скобки, скалярные поля frontmatter, числа, строки в кавычках, `today()` с `±Nd`. Ограниченный рекурсивный парсер (без `eval`/`Function`/IO/циклов), гард длины/токенов/узлов/глубины (300/64/32/6) подключён к `validateCustomRules` с сообщением `Правило <id> в <файле>`; отсутствующее поле не вызывает ложной находки. Исполнение в `customRuleDiagnostics` с часами `ctx.now`; перегенерирована JSON-схема.
+- **F-80.2**: `spec/packs/expression-migration-examples.json` — 3 проверяемых миграции из regex-правил доменов (bank/insurance/gost) на `expression` с ожидаемыми совпадениями; `docs/PACKS.md` дополнен таблицей видов и описанием DSL. `tests/unit/expression-dsl.test.ts` (23 кейса: вычисление, приоритет операций, неизвестные поля, 16 враждебных выражений, fuzz 200 строк, валидация миграций, интеграция с `PackFileSchema`/`validateCustomRules`/`runStructural`). Физический сценарий в `cli-physical-test.mjs` на `init --domain-template bank --full`: expression-пак срабатывает на `priority="4"`, не срабатывает на `priority="1"`, битое выражение при `packs install` → exit 2 с ID правила.
+- Задача **F-80 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**734/734**, 73 файла), `npm run build`, `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (203): закрытие F-75 (compliance evidence bundle)
 
 - **F-75.1**: новый `src/core/evidence/index.ts` — `buildEvidenceBundle(input)` собирает детерминированный набор артефактов: `traceability.csv` (`formatTraceCsv`), `approvals.json` (approval + DoR/DoD + опционально комментарии ревью), `baseline-diff.json` (suppressed/newViolations/resolvedBaseline по отпечаткам), `dor-dod.json`, `rules-provenance.json` (каталог правил, доменные правила профиля и опциональный корпус `buildRuleProvenance`), `index.html` (оглавление со ссылками и сводкой) и `manifest.json` (SHA256/байты каждого артефакта, кроме самого manifest, без временных меток). CLI `sa-kit evidence --domain gost|aspice|iec62304 [--since <ref>] [--out bundle.zip] [--baseline <path>] [--review <path>] [--provenance <path>]` (`src/cli/commands/evidence.ts`) применяет доменный профиль, считает `runStructural`/`traceRequirements({includeDocs: true})` и пишет ZIP через собственный `writeZipEntries`; EN-фразы в `i18n.ts`, строка в `docs/INTEGRATION.md`.

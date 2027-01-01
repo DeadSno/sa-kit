@@ -610,7 +610,8 @@
               "required-relation",
               "cross-doc",
               "graph-policy",
-              "required-tokens"
+              "required-tokens",
+              "expression"
             ]
           },
           "pattern": {

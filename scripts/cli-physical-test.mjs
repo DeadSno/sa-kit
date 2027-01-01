@@ -1083,6 +1083,86 @@ try {
     collLint.status !== 2 && !collLint.stderr.includes('frontmatter'),
     `status=${collLint.status}`,
   );
+  // F-80.2: mini-expression DSL на банковском доменном комплекте.
+  try {
+    const exprProj = join(tmp, 'expression-proj');
+    mkdirSync(exprProj, { recursive: true });
+    const initBank = await runCli(['init', '--domain-template', 'bank', '--full'], exprProj);
+    const nearDue = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    const caseDoc = (prio) =>
+      `---\nid: FR-900\ntype: prd\ntitle: Высокий приоритет\nstatus: draft\npriority: "${prio}"\ndue: ${nearDue}\n---\n\n# Высокий приоритет\n\nСистема должна обрабатывать заявку за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: Ответ за 2 секунды.\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+    writeFileSync(join(exprProj, 'spec', 'expr-case.md'), caseDoc('4'), 'utf8');
+    writeFileSync(
+      join(exprProj, 'expr.json'),
+      JSON.stringify({
+        name: 'expression-demo',
+        rules: [
+          {
+            id: 'SA-CUS-810',
+            title: 'Высокий приоритет с близким сроком',
+            kind: 'expression',
+            pattern: 'priority >= 3 and due < today() + 30d',
+            message: 'Высокий приоритет с близким сроком: {pattern}',
+            severity: 'warn',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(exprProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], domain: 'bank', packs: ['expr.json'] }),
+      'utf8',
+    );
+    const hit = await runCli(['lint', '--format', 'json'], exprProj);
+    let hitJson = null;
+    try {
+      hitJson = JSON.parse(hit.stdout);
+    } catch {
+      hitJson = null;
+    }
+    const has810 = (j) =>
+      (j?.files ?? []).some((f) =>
+        (f.diagnostics ?? []).some((d) => d.ruleId === 'SA-CUS-810'),
+      );
+    writeFileSync(join(exprProj, 'spec', 'expr-case.md'), caseDoc('1'), 'utf8');
+    const miss = await runCli(['lint', '--format', 'json'], exprProj);
+    let missJson = null;
+    try {
+      missJson = JSON.parse(miss.stdout);
+    } catch {
+      missJson = null;
+    }
+    // Враждебное выражение в паке → exit 2 с понятной ошибкой гарда.
+    writeFileSync(
+      join(exprProj, 'bad-expr.json'),
+      JSON.stringify({
+        rules: [
+          {
+            id: 'SA-CUS-899',
+            title: 'Bad',
+            kind: 'expression',
+            pattern: 'process.exit(1)',
+            message: 'm',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const badExpr = await runCli(['packs', 'install', 'bad-expr.json'], exprProj);
+    check(
+      'F-80.1/F-80.2: expression-пак на банке срабатывает на priority>=3, не срабатывает на priority=1; битое выражение → exit 2',
+      initBank.status === 0 &&
+        has810(hitJson) &&
+        !has810(missJson) &&
+        badExpr.status === 2 &&
+        /SA-CUS-899/.test(badExpr.stderr),
+      `hit=${has810(hitJson)} miss=${has810(missJson)} bad=${badExpr.status}`,
+    );
+  } catch (err) {
+    check(`F-80.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // F-19.2/P2-91: locale=en — справка ВСЕХ команд, ошибки, doctor, rules без кириллицы
   const cliEnProj = join(tmp, 'cli-en-proj');
   mkdirSync(cliEnProj, { recursive: true });

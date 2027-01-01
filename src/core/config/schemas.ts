@@ -29,6 +29,8 @@ export const CustomRuleSchema = z.strictObject({
       'cross-doc',
       'graph-policy',
       'required-tokens',
+      // F-80.1: безопасный mini-expression язык по frontmatter/датам.
+      'expression',
     ])
     .default('pattern'),
   pattern: z.string().default(''),

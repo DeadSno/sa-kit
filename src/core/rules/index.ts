@@ -1,4 +1,4 @@
-import type { CustomRuleConfig } from '../config/index.js';
+import { type CustomRuleConfig, expressionRuleMatches } from '../config/index.js';
 import {
   buildRequirementGraph,
   findGraphCycles,
@@ -277,6 +277,19 @@ function customRuleDiagnostics(rule: CustomRuleConfig, ctx: RuleContext): Diagno
     return hasHeading(doc, new RegExp(rule.pattern, 'iu'))
       ? []
       : [diag(rule.id, rule.message, topRange(), rule.severity)];
+  }
+  // F-80.1: mini-expression по frontmatter/датам — без regex, без eval.
+  if (rule.kind === 'expression') {
+    return expressionRuleMatches(doc, rule.pattern, ctx.now)
+      ? [
+          diag(
+            rule.id,
+            rule.message.replaceAll('{match}', rule.pattern).replaceAll('{pattern}', rule.pattern),
+            topRange(),
+            rule.severity,
+          ),
+        ]
+      : [];
   }
   // F-31.5: обязательное frontmatter-поле (реквизит доменного/регуляторного профиля).
   if (rule.kind === 'required-field') {

@@ -13,6 +13,7 @@ import { CustomRuleSchema, PackFileSchema, RuleSeverityOverride, SemanticMode } 
 
 export * from './domains.js';
 // P2-117.2: публичный API config/index.ts сохранён реэкспортами по швам.
+export * from './expression.js';
 export * from './schemas.js';
 export { assertSafePattern, validateCustomRules };
 

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "description": "F-80.2: миграция regex-правил доменов на безопасный kind=expression (mini-expression DSL)",
+  "examples": [
+    {
+      "domain": "bank",
+      "title": "Высокий приоритет с близким сроком",
+      "before": {
+        "kind": "pattern",
+        "pattern": "priority:\\s*[3-5]|приоритет:\\s*(критический|высокий)",
+        "message": "Высокий приоритет требует уточнить срок"
+      },
+      "after": {
+        "id": "SA-CUS-810",
+        "title": "Высокий приоритет с близким сроком",
+        "kind": "expression",
+        "pattern": "priority >= 3 and due < today() + 30d",
+        "message": "Высокий приоритет (priority >= 3) с сроком ближе 30 дней: проверьте план работ",
+        "severity": "warn"
+      },
+      "cases": [
+        { "fm": { "priority": "4", "due": "2026-07-01" }, "now": "2026-06-15", "match": true },
+        { "fm": { "priority": "4", "due": "2026-12-01" }, "now": "2026-06-15", "match": false },
+        { "fm": { "priority": "2", "due": "2026-07-01" }, "now": "2026-06-15", "match": false }
+      ]
+    },
+    {
+      "domain": "insurance",
+      "title": "Просроченная запись на ревью",
+      "before": {
+        "kind": "pattern",
+        "pattern": "status:\\s*(in-review|на\\s+проверке).*due:\\s*202\\d-\\d\\d-\\d\\d",
+        "message": "Запись на проверке просрочена"
+      },
+      "after": {
+        "id": "SA-CUS-811",
+        "title": "Просроченная запись на ревью",
+        "kind": "expression",
+        "pattern": "status == \"in-review\" and due < today()",
+        "message": "Статус in-review при просроченном due: обновите срок или статус",
+        "severity": "warn"
+      },
+      "cases": [
+        { "fm": { "status": "in-review", "due": "2026-06-14" }, "now": "2026-06-15", "match": true },
+        { "fm": { "status": "in-review", "due": "2026-06-15" }, "now": "2026-06-15", "match": false },
+        { "fm": { "status": "approved", "due": "2026-06-14" }, "now": "2026-06-15", "match": false }
+      ]
+    },
+    {
+      "domain": "gost",
+      "title": "Утверждённая версия ниже актуальной",
+      "before": {
+        "kind": "pattern",
+        "pattern": "version:\\s*[01]\\b.*status:\\s*approved",
+        "message": "Утверждена устаревшая версия требования"
+      },
+      "after": {
+        "id": "SA-CUS-812",
+        "title": "Утверждённая версия ниже актуальной",
+        "kind": "expression",
+        "pattern": "version < 2 and status == \"approved\"",
+        "message": "Требование утверждено в версии < 2: перепроверьте актуальность",
+        "severity": "warn"
+      },
+      "cases": [
+        { "fm": { "version": 1, "status": "approved" }, "now": "2026-06-15", "match": true },
+        { "fm": { "version": 2, "status": "approved" }, "now": "2026-06-15", "match": false },
+        { "fm": { "version": 1, "status": "draft" }, "now": "2026-06-15", "match": false }
+      ]
+    }
+  ]
+}
