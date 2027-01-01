@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
-  computeApprovalState,
+  evaluateApprovalFreshness,
   evaluateGatePolicy,
   evaluateWorkflowGates,
   hasBusinessGoal,
+  normalizeReviewPath,
   parseReviewComments,
   runStructural,
   validateGatePolicy,
@@ -52,10 +54,32 @@ export function registerReviewStatusCommand(
           return;
         }
         const comments = parseReviewComments(readFileSync(reviewPath, 'utf8'));
-        const approval = computeApprovalState(comments, requiredApprovals);
         const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
         const docs = collector.collectDocs(paths, config, cwd);
         const report = runStructural(docs, config);
+        // F-76.1: хэши текущих версий документов (по собранным docs — тот же source, что линтится).
+        const currentHashes = new Map<string, string>();
+        for (const doc of docs) {
+          currentHashes.set(
+            normalizeReviewPath(doc.path),
+            createHash('sha256').update(doc.source, 'utf8').digest('hex'),
+          );
+        }
+        // Маркер может ссылаться на файл вне lint-путей — дочитываем его с диска.
+        for (const comment of comments) {
+          if (!comment.targetPath || currentHashes.has(normalizeReviewPath(comment.targetPath))) {
+            continue;
+          }
+          const abs = resolve(cwd, comment.targetPath);
+          if (existsSync(abs)) {
+            currentHashes.set(
+              normalizeReviewPath(comment.targetPath),
+              createHash('sha256').update(readFileSync(abs, 'utf8'), 'utf8').digest('hex'),
+            );
+          }
+        }
+        const freshness = evaluateApprovalFreshness(comments, currentHashes, requiredApprovals);
+        const approval = freshness.approval;
         const gates = evaluateWorkflowGates(report, approval, {
           requiredApprovals,
           hasBusinessGoal: docs.every((d) => hasBusinessGoal(d)),
@@ -83,7 +107,21 @@ export function registerReviewStatusCommand(
         if (format === 'json') {
           io.log(
             JSON.stringify(
-              { comments, approval, gates, ...(gateEval ? { gate: gateEval } : {}), passed },
+              {
+                comments,
+                approval,
+                // F-76.1: решения, привязанные к другой версии документа, и пометки.
+                staleComments: freshness.stale.map((c) => ({
+                  reviewer: c.reviewer,
+                  decision: c.decision,
+                  targetPath: c.targetPath ?? null,
+                  reason: c.reason,
+                })),
+                notes: freshness.notes,
+                gates,
+                ...(gateEval ? { gate: gateEval } : {}),
+                passed,
+              },
               null,
               2,
             ),
@@ -92,6 +130,7 @@ export function registerReviewStatusCommand(
           io.log(
             [
               `Ревью: ${approval.status}; approvals: ${approval.approvals.join(', ') || '(нет)'}; changes: ${approval.changeRequests.join(', ') || '(нет)'}; blocks: ${approval.blockers.join(', ') || '(нет)'}`,
+              ...freshness.notes.map((note) => `Внимание: ${note}`),
               `DoR: ${gates.definitionOfReady ? 'готово' : `не готово (${gates.reasons.dor.join('; ')})`}`,
               `DoD: ${gates.definitionOfDone ? 'готово' : `не готово (${gates.reasons.dod.join('; ')})`}`,
               ...(gateEval

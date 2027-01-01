@@ -96,6 +96,16 @@ Host/Origin-валидация транспорта защищает тольк�
 - **DoD** — lint gate пройден и approval подтверждён нужным числом ревьюеров.
 В gate-политике доступны поля `minApprovals`, `requireReady`, `requireDone`.
 
+### Привязка approval к версии документа (F-76.1)
+
+Решение можно привязать к `docHash` конкретного файла требования:
+`sa-kit review-approve <review.md> <requirement.md> --reviewer alice [--decision approve|changes|block] [--note …]`
+добавляет комментарий с маркером `<!-- sa-kit:review path="…" hash="<sha256>" -->`.
+`review-status` сверяет хэш с текущим файлом: правка после approve делает решение
+устаревшим, исключает его из подсчёта и переводит approval в `pending` с пометкой
+«одобрена другая версия» (поля `staleComments`/`notes` в `--format json`); повторный
+`review-approve` фиксирует новую версию. Комментарии без hash остаются legacy-решениями.
+
 ## RU-трекеры и экспорт тест-кейсов (F-54.1/F-54.2)
 
 `sa_sync_jira` (MCP) поддерживает `tracker: yandex|yandex-tracker|kaiten`:
@@ -199,7 +209,7 @@ AC (ячейки таблиц извлекаются в порядке доку�
 | `volatility` | Churn/volatility требований из git и дефекты на требование |
 | `showcase` | Страница Confluence/Notion или SVG-бейдж со score |
 | `openapi-drift` | Расхождение OpenAPI-спецификации и требований |
-| `review-status` / `review-notify` | Approval/DoR/DoD и тексты уведомлений Telegram / GitHub PR / SARIF |
+| `review-status` / `review-approve` / `review-notify` | Approval/DoR/DoD, привязка решения к docHash (F-76.1), тексты уведомлений Telegram / GitHub PR / SARIF |
 | `kata` | Тренажёр требований: испорченные документы для поиска нарушений |
 | `fp-fn-report` | Локальная очередь FP/FN для разметки корпуса |
 | `ears-compile` | Компиляция EARS-формулировок в таблицу решений и тест-кейсы |

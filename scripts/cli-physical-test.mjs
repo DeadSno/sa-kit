@@ -1127,6 +1127,7 @@ try {
     await runCli(['rules', '--pack-init', '--help'], cliEnProj),
     await runCli(['elicitation', '--help'], cliEnProj),
     await runCli(['review-status', '--help'], cliEnProj),
+    await runCli(['review-approve', '--help'], cliEnProj),
     await runCli(['review-notify', '--help'], cliEnProj),
     await runCli(['ears-compile', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),
@@ -4025,6 +4026,71 @@ try {
     );
   } catch (err) {
     check(`F-51.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-76.1: approval привязывается к docHash — approve → правка → pending с пометкой.
+  try {
+    const hashProj = join(tmp, 'review-hash-proj');
+    mkdirSync(join(hashProj, 'spec'), { recursive: true });
+    writeFileSync(join(hashProj, 'sa-kit.config.json'), JSON.stringify({ include: ['spec/**/*.md'] }), 'utf8');
+    const hashReq = join(hashProj, 'spec', 'a.md');
+    const hashDoc =
+      '---\nid: US-001\ntype: user-story\ntitle: T\nstatus: draft\nbusinessGoal: рост конверсии\n---\n\n# T\n\nКак пользователь, я хочу вход, чтобы видеть заказы.\n\n## Критерии приёмки\n\n- AC1: Отвечает за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n';
+    writeFileSync(hashReq, hashDoc, 'utf8');
+    const hashReview = join(hashProj, 'review.md');
+
+    const approve = await runCli(
+      ['review-approve', 'review.md', 'spec/a.md', '--reviewer', 'alice', '--note', 'ок'],
+      hashProj,
+    );
+    const reviewOnDisk = existsSync(hashReview) ? readFileSync(hashReview, 'utf8') : '';
+    const hashOnDisk = /hash="[0-9a-f]{64}"/.test(reviewOnDisk);
+
+    const approved = await runCli(
+      ['review-status', 'review.md', '--format', 'json', '--fail-on-pending'],
+      hashProj,
+    );
+    const approvedJson = JSON.parse(approved.stdout);
+
+    // Правка требования после approval меняет docHash.
+    writeFileSync(hashReq, hashDoc.replace('Отвечает за 2 с.', 'Отвечает за 1 с.'), 'utf8');
+    const stale = await runCli(
+      ['review-status', 'review.md', '--format', 'json', '--fail-on-pending'],
+      hashProj,
+    );
+    const staleJson = JSON.parse(stale.stdout);
+    const staleText = await runCli(['review-status', 'review.md'], hashProj);
+
+    // Повторный approve фиксирует новую версию и возвращает approved.
+    const reApprove = await runCli(
+      ['review-approve', 'review.md', 'spec/a.md', '--reviewer', 'alice'],
+      hashProj,
+    );
+    const reApproved = await runCli(
+      ['review-status', 'review.md', '--format', 'json', '--fail-on-pending'],
+      hashProj,
+    );
+    const reJson = JSON.parse(reApproved.stdout);
+
+    check(
+      'F-76.1: review-approve пишет docHash; совпадение → approved; правка → pending «другая версия»; re-approve → approved',
+      approve.status === 0 &&
+        hashOnDisk &&
+        approved.status === 0 &&
+        approvedJson.approval.status === 'approved' &&
+        stale.status === 1 &&
+        staleJson.approval.status === 'pending' &&
+        Array.isArray(staleJson.staleComments) &&
+        staleJson.staleComments.length === 1 &&
+        JSON.stringify(staleJson.notes).includes('одобрена другая версия') &&
+        staleText.stdout.includes('одобрена другая версия') &&
+        reApprove.status === 0 &&
+        reApproved.status === 0 &&
+        reJson.approval.status === 'approved',
+      `approve=${approve.status} hash=${hashOnDisk} before=${approved.status}/${approvedJson.approval?.status} after=${stale.status}/${staleJson.approval?.status} stale=${staleJson.staleComments?.length} re=${reApproved.status}/${reJson.approval?.status}`,
+    );
+  } catch (err) {
+    check(`F-76.1: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
   // F-55.1: import HTML / Confluence storage → markdown-документы с проверкой lint.

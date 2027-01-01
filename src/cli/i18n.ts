@@ -517,6 +517,31 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['пройдена', 'passed'],
   ['нарушений', 'violations'],
 
+  // F-76.1: approval, привязанный к docHash (review-approve / review-status).
+  [
+    'Записать approval/changes/block ревью с привязкой к docHash версии требования (F-76.1)',
+    'Record a review approval/changes/block bound to the requirement version docHash (F-76.1)',
+  ],
+  ['Markdown-файл ревью с комментариями ревьюеров', 'Markdown review file with reviewer comments'],
+  ['Файл требования, версия которого одобряется', 'Requirement file whose version is approved'],
+  ['имя ревьюера (как в @login)', 'reviewer name (as in @login)'],
+  ['текст комментария (в одну строку)', 'comment text (single line)'],
+  [
+    '--reviewer обязателен: укажите имя ревьюера, например --reviewer alice',
+    '--reviewer is required: provide a reviewer name, e.g. --reviewer alice',
+  ],
+  ['Неверный --reviewer', 'Invalid --reviewer'],
+  [
+    ': допустимы латинские буквы, цифры и символы . _ -',
+    ': allowed characters are latin letters, digits and . _ -',
+  ],
+  ['Неизвестное решение', 'Unknown decision'],
+  ['ожидается approve|changes|block', 'expected approve|changes|block'],
+  ['Файл требования не найден или это не файл:', 'Requirement file not found or not a file:'],
+  ['review-approve: добавлено', 'review-approve: added'],
+  ['одобрена другая версия документа', 'a different document version was approved'],
+  ['Внимание:', 'Note:'],
+
   // F-55.2: импорт диаграмм.
   [
     'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',

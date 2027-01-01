@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 194;
-базовый коммит `36421e2`): `npm test` 661/661, `npm run typecheck`, `npm run lint` (0 ошибок),
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 195;
+после `9f1c95f`): `npm test` 668/668, `npm run typecheck`, `npm run lint` (0 ошибок),
 `npm run build`, 12 `scripts/*-physical-test.mjs` PASS (включая `docx-export-physical-test.mjs`
-по закрытой F-92), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+по закрытой F-92 и сценарий F-76.1 в `cli-physical`), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -146,13 +146,11 @@ FP/FN (`sa-kit fp-fn-report`) есть.
   все ссылки манифеста валидны, комплект проходит доменный lint.
 
 ### Задача F-76 (P1): целостность approvals и effective dating
-`computeApprovalState` / `evaluateWorkflowGates` (`src/core/review-workflow/index.ts`)
-работают по тексту комментариев без привязки к версии документа;
+`computeApprovalState` / `evaluateWorkflowGates` (`src/core/review-workflow/index.ts`);
+привязка approval к `docHash`, команда `review-approve` и проверка свежести в
+`review-status` реализованы (F-76.1, проход 195; опциональная git-подпись автора не делалась).
 `registryKindFromHeading` (`src/core/rules/helpers.ts:135-151`) знает 8 видов
 реестров; `validFrom`/`validTo` и `--as-of` в коде отсутствуют.
-- **F-76.1**: approval привязывается к `docHash` (TOCTOU-контур фиксера):
-  правка после approve → `pending` с пометкой «одобрена другая версия»;
-  опционально git-подпись автора; физический сценарий «approve → правка → pending».
 - **F-76.2**: `registryKind cr` (change-request) со статусной машиной
   `proposed→approved→implemented→verified` поверх `review-workflow`; SA-STR-035
   проверяет владельца/срок; unit статус-машины + расширение registry-clock-теста.
