@@ -102,6 +102,19 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'collections mode: multiple requirements in one file (### FR-01 …)',
   ],
   [
+    'срез корпуса на дату ГГГГ-ММ-ДД: исключить документы вне окна validFrom/validTo (F-76.3)',
+    'corpus snapshot at YYYY-MM-DD: exclude documents outside the validFrom/validTo window (F-76.3)',
+  ],
+  ['--as-of должен быть датой ГГГГ-ММ-ДД, получено', '--as-of must be a YYYY-MM-DD date, got'],
+  ['в срезе', 'in the snapshot'],
+  ['вне окна validFrom/validTo', 'outside the validFrom/validTo window'],
+  [
+    'исключено документов вне окна действия validFrom/validTo:',
+    'documents excluded outside the validFrom/validTo window:',
+  ],
+  ['истёк', 'expired'],
+  ['ещё не действителен', 'not yet valid'],
+  [
     'учитывать покрытие тестами (SA-STR-024 «AC без TC»)',
     'account for test coverage (SA-STR-024 "AC without TC")',
   ],

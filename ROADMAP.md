@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 196;
-после `b5ac3ef`): `npm test` 675/675, `npm run typecheck`, `npm run lint` (0 ошибок),
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 197;
+после `df2830c`): `npm test` 679/679, `npm run typecheck`, `npm run lint` (0 ошибок),
 `npm run build`, 12 `scripts/*-physical-test.mjs` PASS (включая `docx-export-physical-test.mjs`
-по закрытой F-92 и сценарии F-76.1/F-76.2 в `cli-physical`), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+по закрытой F-92 и сценарии F-76.1/76.2/76.3 в `cli-physical`), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -21,7 +21,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-68, F-69, F-70 |
-| Паки, граф, процесс | F-73, F-74, F-75, F-76, F-80, F-81, F-93 |
+| Паки, граф, процесс | F-73, F-74, F-75, F-80, F-81, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -144,16 +144,6 @@ FP/FN (`sa-kit fp-fn-report`) есть.
   DoR/DoD, provenance правил, manifest с SHA256 каждого артефакта и HTML-оглавление.
 - **F-75.2**: физический прогон на `init --domain-template aspice --full`:
   все ссылки манифеста валидны, комплект проходит доменный lint.
-
-### Задача F-76 (P1): целостность approvals и effective dating
-`computeApprovalState` / `evaluateWorkflowGates` (`src/core/review-workflow/index.ts`);
-привязка approval к `docHash`, команда `review-approve` и проверка свежести в
-`review-status` реализованы (F-76.1, проход 195; опциональная git-подпись автора не делалась).
-Реестр `cr` (change-request) с машиной `proposed→approved→implemented→verified`,
-проверками владельца/срока SA-STR-035 и тестами реализован (F-76.2, проход 196).
-`validFrom`/`validTo` и `--as-of` в коде отсутствуют.
-- **F-76.3**: `validFrom`/`validTo` во frontmatter и `lint --as-of <date>`
-  (срез корпуса на дату, просроченные исключены с notice); связано с F-75.
 
 ### Задача F-80 (F): expression-DSL паков
 `CustomRuleSchema` (`src/core/config/schemas.ts:12-75`) — 12 `kind`, все условия

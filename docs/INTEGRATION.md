@@ -215,7 +215,9 @@ AC (ячейки таблиц извлекаются в порядке доку�
 | `ears-compile` | Компиляция EARS-формулировок в таблицу решений и тест-кейсы |
 
 Полезные флаги `lint` для CI и локальной работы: `--watch [ms]` (инкрементальный перезапуск),
-`--changed [ref]` (только файлы, изменённые относительно merge-base), `--incremental-state <file>`,
+`--changed [ref]` (только файлы, изменённые относительно merge-base), `--as-of ГГГГ-ММ-ДД`
+(срез корпуса на дату: документы вне окна `validFrom`/`validTo` во frontmatter исключаются
+с notice в отчёте; обе границы включительны, F-76.3), `--incremental-state <file>`,
 `--no-cache`, `--fix-semantic` с `--dry-run`, `--fix-ai` / `--fix-ai-apply`,
 `--agent-command <cmd>` и повторяемый `--agent-arg <arg>`. У `trace`: повторяемый
 `--junit <report.xml>` (реальный прогон тестов), `--fail-under-coverage <n>`, `--include-docs`,

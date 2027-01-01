@@ -31,6 +31,7 @@ import {
   MAX_DOC_BYTES,
   mergeDiagnostics,
   parseDocument,
+  parseIsoDate,
   planFixes,
   type ReportFormat,
   runIncremental,
@@ -41,6 +42,8 @@ import {
   type SuggestionRangeFix,
   saveBaseline,
   traceRequirements,
+  validityExclusion,
+  validityWindowOf,
   workspaceFor,
 } from '../../core/index.js';
 import { changedFilesSinceMergeBase } from '../changed-files.js';
@@ -236,6 +239,10 @@ export function registerLintCommand(
     )
     .option('--no-cache', 'не использовать кэш семантики')
     .option('--collections', 'режим коллекций: несколько требований в одном файле (### FR-01 …)')
+    .option(
+      '--as-of <date>',
+      'срез корпуса на дату ГГГГ-ММ-ДД: исключить документы вне окна validFrom/validTo (F-76.3)',
+    )
     .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
     .option(
       '--preset <name>',
@@ -354,6 +361,40 @@ export function registerLintCommand(
             `Все файлы (${files.length}) превышают лимит ${MAX_DOC_BYTES} байт и пропущены — нечего проверять`,
           );
           return;
+        }
+        // F-76.3: срез корпуса на дату — документы вне окна validFrom/validTo
+        // исключаются из всех контуров прогона (структурный, trace, semantic, fix).
+        let asOfDate: string | undefined;
+        const asOfExcluded: {
+          path: string;
+          reason: 'not-yet-valid' | 'expired';
+          validFrom?: string;
+          validTo?: string;
+        }[] = [];
+        if (typeof opts.asOf === 'string' && opts.asOf.trim()) {
+          asOfDate = parseIsoDate(opts.asOf) ?? undefined;
+          if (!asOfDate) {
+            io.fail(`--as-of должен быть датой ГГГГ-ММ-ДД, получено "${opts.asOf}"`);
+            return;
+          }
+          const keptInputs: { path: string; source: string }[] = [];
+          for (const item of inputs) {
+            const parsed = parseDocument(item.path, item.source, {
+              fieldMap: config.frontmatterFieldMap,
+              prefixes: config.ids.prefixes,
+            });
+            const reason = validityExclusion(parsed.frontmatter, asOfDate);
+            if (reason) {
+              const window = validityWindowOf(parsed.frontmatter);
+              asOfExcluded.push({ path: item.path, reason, ...window });
+            } else {
+              keptInputs.push(item);
+            }
+          }
+          inputs = keptInputs;
+          io.err(
+            `sa-kit: --as-of ${asOfDate}: в срезе ${inputs.length} документов, вне окна validFrom/validTo — ${asOfExcluded.length}`,
+          );
         }
         if (opts.fix) {
           const fixes = planFixes(inputs, config);
@@ -910,6 +951,23 @@ export function registerLintCommand(
             skippedLarge,
             notice: report.notice ? `${report.notice}; ${skippedMsg}` : skippedMsg,
             notices: [...(report.notices ?? []), { code: 'notice', message: skippedMsg }],
+          };
+        }
+        if (asOfDate && asOfExcluded.length > 0) {
+          const details = asOfExcluded
+            .map((e) => {
+              const bound =
+                e.reason === 'expired'
+                  ? `validTo=${e.validTo ?? '?'}`
+                  : `validFrom=${e.validFrom ?? '?'}`;
+              return `${e.path} (${e.reason === 'expired' ? 'истёк' : 'ещё не действителен'}, ${bound})`;
+            })
+            .join(', ');
+          const asOfMsg = `--as-of ${asOfDate}: исключено документов вне окна действия validFrom/validTo: ${asOfExcluded.length} (${details})`;
+          report = {
+            ...report,
+            notice: report.notice ? `${report.notice}; ${asOfMsg}` : asOfMsg,
+            notices: [...(report.notices ?? []), { code: 'notice', message: asOfMsg }],
           };
         }
         io.log(formatReport(report, parseFormat(opts.format as string), config));

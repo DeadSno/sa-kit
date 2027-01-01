@@ -36,5 +36,6 @@ export * from './test-management/index.js';
 export * from './tracer/index.js';
 export * from './types/index.js';
 export * from './validator/index.js';
+export * from './validity/index.js';
 export * from './volatility/index.js';
 export * from './workspace/index.js';

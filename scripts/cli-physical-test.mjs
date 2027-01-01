@@ -2573,6 +2573,59 @@ try {
     check(`F-76.2: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
+  // F-76.3: validFrom/validTo + lint --as-of (срез корпуса на дату с notice)
+  try {
+    const asOfProj = join(tmp, 'as-of-proj');
+    mkdirSync(join(asOfProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(asOfProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const reqDoc = (id, extra) =>
+      `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: draft\n${extra}---\n\n# ${id}\n\nСистема должна обрабатывать запрос за 2 секунды.\n\n## Критерии приёмки\n\n- AC1: Ответ за 2 секунды.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(join(asOfProj, 'spec', 'always.md'), reqDoc('FR-001', ''), 'utf8');
+    writeFileSync(
+      join(asOfProj, 'spec', 'old.md'),
+      reqDoc('FR-002', 'validTo: 2020-01-01\n'),
+      'utf8',
+    );
+    writeFileSync(
+      join(asOfProj, 'spec', 'future.md'),
+      reqDoc('FR-003', 'validFrom: 2030-01-01\n'),
+      'utf8',
+    );
+    writeFileSync(
+      join(asOfProj, 'spec', 'boundary.md'),
+      reqDoc('FR-004', 'validFrom: 2026-06-15\nvalidTo: 2026-06-15\n'),
+      'utf8',
+    );
+    const full = await runCli(['lint', '--format', 'json'], asOfProj);
+    const fullJson = JSON.parse(full.stdout);
+    const sliced = await runCli(['lint', '--as-of', '2026-06-15', '--format', 'json'], asOfProj);
+    const slicedJson = JSON.parse(sliced.stdout);
+    const badDate = await runCli(['lint', '--as-of', '2026-02-31'], asOfProj);
+    const noticeText = String(slicedJson.notice ?? '');
+    check(
+      'F-76.3: lint --as-of отсекает документы вне validFrom/validTo с notice; без флага — все; битая дата → exit 2',
+      full.status === 0 &&
+        fullJson.files.length === 4 &&
+        sliced.status === 0 &&
+        slicedJson.files.length === 2 &&
+        slicedJson.files.every(
+          (f) => f.path === 'spec/always.md' || f.path === 'spec/boundary.md',
+        ) &&
+        Array.isArray(slicedJson.notices) &&
+        slicedJson.notices.some((n) => String(n.message).includes('--as-of 2026-06-15')) &&
+        noticeText.includes('old.md') &&
+        noticeText.includes('future.md') &&
+        badDate.status === 2,
+      `full=${fullJson.files?.length} sliced=${slicedJson.files?.length} notice=${noticeText.slice(0, 100)} bad=${badDate.status}`,
+    );
+  } catch (err) {
+    check(`F-76.3: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // P2-75: draft-apply --yes --json реально пишет документ (F-36.2)
   const draftProj = join(tmp, 'draft-proj');
   mkdirSync(join(draftProj, 'spec'), { recursive: true });

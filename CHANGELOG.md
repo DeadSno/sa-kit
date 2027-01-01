@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (197): F-76.3 (effective dating) — закрытие F-76
+
+- **F-76.3**: новый `src/core/validity/index.ts` — строгий `parseIsoDate` (ГГГГ-ММ-ДД, отсекает несуществующие даты вроде `2026-02-31`), `validityWindowOf` и `validityExclusion` по frontmatter `validFrom`/`validTo` (обе границы включительны, битые значения игнорируются). В `lint` добавлена опция `--as-of <date>`: до `--fix`/trace/структурного прогона корпус режется по окну действия документа, исключённые файлы перечисляются в stderr и в `report.notice`/`report.notices` с причиной (`истёк`/`ещё не действителен`) и границей; без флага поведение неизменно. EN-фразы опции/ошибки/пометок добавлены в `i18n.ts`.
+- **Тесты/физика**: `tests/unit/validity.test.ts` (4 кейса: разбор дат, границы включительно, одна граница/битые значения); в `scripts/cli-physical-test.mjs` — физический сценарий на 4 документах (`always`, `old` validTo=2020, `future` validFrom=2030, `boundary` окно ровно на дату): без флага 4 файла, `--as-of 2026-06-15` → 2 файла + notice с `old.md`/`future.md`, битая дата → exit 2. Документация — `docs/INTEGRATION.md`.
+- Задача **F-76 закрыта целиком** (F-76.1 проход 195, F-76.2 проход 196, F-76.3 проход 197); удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**679/679**, 67 файлов), `npm run build`, `node scripts/cli-physical-test.mjs` (F-76.3 PASS, общий exit 0).
+
 ### Проход 2027-01-01 (196): F-76.2 (реестр change-request `cr`)
 
 - **F-76.2**: `registryKindFromHeading` (`src/core/rules/helpers.ts`) распознаёт CR-заголовки (`Реестр CR`, `Change requests`, `Реестр запросов на изменение`, `Реестр/Журнал изменений`) с защитой от ложного срабатывания на «Историю изменений». Добавлен жизненный цикл `cr`: `proposed→approved→implemented→verified` (RU/EN синонимы) и `REGISTRY_TRANSITIONS.cr` (строгая цепочка + возврат на доработку/reopen); `registryDueIssue` считает `verified/проверен/верифицирован` терминальным статусом. SA-STR-035 (`families/structure.ts`) теперь требует `owner` для `cr` во всех четырёх представлениях (frontmatter/таблица/список/подзаголовок); срок и статус проверяются общим контуром.
