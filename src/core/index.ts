@@ -22,6 +22,7 @@ export * from './nfr/index.js';
 export * from './notifications/index.js';
 export * from './openapi/index.js';
 export * from './parser/index.js';
+export * from './release-notes/index.js';
 export * from './reporter/index.js';
 export * from './review-workflow/index.js';
 export * from './rules/catalog.js';

@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 198;
-после `f8439d7`): `npm test` 682/682, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 12 `scripts/*-physical-test.mjs` PASS + `scripts/pack-domain-smoke.mjs`
-(закрытая F-81.2), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 199;
+после `77646aa`): `npm test` 686/686, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 13 `scripts/*-physical-test.mjs` PASS (включая `release-notes-physical-test.mjs`
+по F-74.1) + `scripts/pack-domain-smoke.mjs` (закрытая F-81.2), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -125,10 +125,8 @@ FP/FN (`sa-kit fp-fn-report`) есть.
 
 ### Задача F-74 (F): Requirements BOM и breaking-change детектор
 `semantic-diff` умеет снапшоты и сравнение, `buildRequirementGraph` и
-`supersedes`-цепочки есть; экспорта «спецификации релиза» и классификации
-разрушающих изменений нет.
-- **F-74.1**: `sa-kit release-notes --since <ref>` — added/removed/superseded/
-  AC-changed по снапшотам `semantic-diff`, вывод md/json.
+`supersedes`-цепочки есть; `sa-kit release-notes --since <ref>` (added/removed/
+superseded/AC-changed, md/json) реализован в проходе 199 на `src/core/release-notes`.
 - **F-74.2**: эвристики breaking: удалён AC, усилена модальность (`should→shall`),
   удалено требование без `supersedes`; ужесточён числовой порог — после F-63.1.
   Предложение `supersedes`/бампа версии через draft-контракт, без автоправки.

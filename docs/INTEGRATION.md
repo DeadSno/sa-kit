@@ -210,6 +210,7 @@ AC (ячейки таблиц извлекаются в порядке доку�
 | `showcase` | Страница Confluence/Notion или SVG-бейдж со score |
 | `openapi-drift` | Расхождение OpenAPI-спецификации и требований |
 | `review-status` / `review-approve` / `review-notify` | Approval/DoR/DoD, привязка решения к docHash (F-76.1), тексты уведомлений Telegram / GitHub PR / SARIF |
+| `release-notes` | Release notes по снапшотам `semantic-diff` между git-ревизией `--since` и воркспейсом: added/removed/superseded/AC-changed, md/json (F-74.1) |
 | `kata` | Тренажёр требований: испорченные документы для поиска нарушений |
 | `fp-fn-report` | Локальная очередь FP/FN для разметки корпуса |
 | `ears-compile` | Компиляция EARS-формулировок в таблицу решений и тест-кейсы |

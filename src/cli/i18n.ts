@@ -555,6 +555,19 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['одобрена другая версия документа', 'a different document version was approved'],
   ['Внимание:', 'Note:'],
 
+  // F-74.1: release-notes по семантическим снапшотам.
+  [
+    'Release notes по семантическим снапшотам: added/removed/superseded/AC-changed (F-74.1)',
+    'Release notes from semantic snapshots: added/removed/superseded/AC-changed (F-74.1)',
+  ],
+  ['git-реф или коммит, с которого строится сравнение', 'git ref or commit to compare against'],
+  [
+    '--since обязателен: укажите git-реф или коммит, например --since HEAD~1',
+    '--since is required: provide a git ref or commit, e.g. --since HEAD~1',
+  ],
+  ['Не удалось разрешить git-реф', 'Cannot resolve git ref'],
+  ['не git-репозиторий', 'not a git repository'],
+
   // F-55.2: импорт диаграмм.
   [
     'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',

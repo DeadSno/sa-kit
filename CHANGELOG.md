@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (199): F-74.1 (`sa-kit release-notes --since <ref>`)
+
+- **F-74.1**: новый `src/core/release-notes/index.ts` — `buildReleaseNotes(before, after, {since, afterDocs|supersededIds})` поверх `diffSemanticSnapshots`: `added`, `removed`, `superseded` (удалённые ID, объявленные в `supersedes` новой ревизии — `collectSupersededIds` читает frontmatter и прозу), `acChanged` (сгруппированные добавленные/удалённые AC) и полный `semantic`-diff; `formatReleaseNotesMd` — детерминированный md-отчёт по четырём разделам.
+- CLI `sa-kit release-notes --since <ref> [--format md|json] [paths...]` (`src/cli/commands/release-notes.ts`): читает документы базовой ревизии через `git show <ref>:<path>` для текущих и удалённых с `--name-status` путей (`:(glob)`-pathspec по `config.include`), сравнивает с воркспейсом через `createSemanticSnapshot`; `--since` обязателен, битые реф/формат → exit 2. EN-фразы в `i18n.ts`, строка в `docs/INTEGRATION.md`.
+- **Тесты/физика**: `tests/unit/release-notes.test.ts` (4 кейса: классификация, удаление без supersedes, сбор `supersedes`, md-формат); `scripts/release-notes-physical-test.mjs` — двухревизионный git-фикстурный прогон (`US-003` добавлен, `FR-002` удалён с `supersedes` в `FR-001`, AC `2 секунды` → `1 секунду`): JSON/md-проверки и exit 2 на ошибках входа; `release-notes --help` добавлен в EN-сканирование `cli-physical`; скрипт подключён в `ci.yml`/`release.yml`.
+- Остаток **F-74.2/F-74.3** — в `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**686/686**, 69 файлов), `npm run build`, `node scripts/release-notes-physical-test.mjs` (3/3 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (198): закрытие F-81.2 (метаданные паков, корпуса, CI-smoke)
 
 - **F-81.2**: `CommunityPackIndexSchema` (`src/cli/commands/packs.ts`) дополнен полями `minCoreVersion` (`X.Y.Z`) и `corpus` (путь к `<пак>.labeled.jsonl`); новая `indexEntryCompatibilityError` учитывает оба ограничения в `packs list` и `packs install --index`. В `spec/packs/community-index.json` для всех 3 встроенных паков добавлены `minCoreVersion`/`corpus`; `docs/PACKS.md` актуализирован.
