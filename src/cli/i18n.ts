@@ -321,10 +321,15 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'overwrite existing imported documents',
   ],
   [
-    'Экспорт требований: reqif|jira (csv — через lint --format csv)',
-    'Export requirements: reqif|jira (csv — via lint --format csv)',
+    'Экспорт требований: reqif|jira|docx (csv — через lint --format csv)',
+    'Export requirements: reqif|jira|docx (csv — via lint --format csv)',
   ],
   ['записать в файл вместо stdout', 'write to a file instead of stdout'],
+  [
+    'записать в файл вместо stdout (для docx — файл .docx, по умолчанию requirements.docx)',
+    'write to a file instead of stdout (for docx — a .docx file, default requirements.docx)',
+  ],
+  ['(docx, документов:', '(docx, documents:'],
   ['Создать шаблон требования', 'Create a requirement template'],
   [
     'каталог назначения (по умолчанию spec, для --target — по фреймворку)',
@@ -945,6 +950,7 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'ожидается openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian',
     'expected openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian',
   ],
+  ['ожидается reqif|jira|docx', 'expected reqif|jira|docx'],
   ['ожидается reqif|jira', 'expected reqif|jira'],
   ['export: записан', 'export: written'],
   ['Неизвестный target', 'Unknown target'],

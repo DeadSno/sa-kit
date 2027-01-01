@@ -67,7 +67,7 @@ ru|en) · `config` (Zod strict-схема, extends с перебазирован
 реестры ролей `ROLE_PROFILES`, lifecycle-гейтов `LIFECYCLE_GATES` и доменных профилей
 `DOMAIN_PROFILES` bank/insurance/telecom/aspice/iec62304/gost/ecommerce) ·
 `workspace` (`WorkspaceContext`: входы по include, кап 512 КБ с нарезкой `.md`/`.adoc` на `#chunk-N` и озвучиванием пропусков, кэш конфига по
-зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira) ·
+зависимостям, индекс, `lintDocument`) · `generate` (pytest/jest шаблоны) · `exporter` (ReqIF/Jira/DOCX, `docx.ts` — собственный OOXML/ZIP-writer) ·
 `importer` (openapi/doorstop/strictdoc/sphinx-needs/reqif/docx/xlsx/pdf/html/rst/org/typ/rtf/odt/obsidian; офисные форматы — в `office.ts`/`pdf.ts`) ·
 `openapi` (импорт операций в use-case) · `graph` (mermaid/dot/json, AC-узлы, diff baseline) ·
 `draft` (черновики AC/TC, PII-редакция, валидация по источнику) · `gate` (декларативные политики) ·

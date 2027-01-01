@@ -54,7 +54,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
-      - name: Physical tests (LSP, semantic, CLI, Action, MCP HTTP, RootDir, holdout, sync-conflict)
+      - name: Physical tests (LSP, semantic, CLI, Action, MCP HTTP, RootDir, holdout, sync-conflict, DOCX)
         run: |
           node scripts/lsp-physical-test.mjs
           node scripts/semantic-physical-test.mjs
@@ -66,6 +66,7 @@ jobs:
           node scripts/holdout-physical-test.mjs
           node scripts/parity-physical-test.mjs
           node scripts/sync-conflict-physical-test.mjs
+          node scripts/docx-export-physical-test.mjs
       - name: Pack smoke
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"

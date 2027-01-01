@@ -135,7 +135,7 @@ sa-kit; переопределить можно переменной `SA_KIT_PRI
 | 🧠 **Семантика без ключей** | Ревью моделью хоста через MCP, пакетная семантика, черновики требований, проверка цитат | [MCP](#семантика-и-mcp) · [INTEGRATION](docs/INTEGRATION.md) |
 | 🔗 **Трассировка** | Матрица требование×тест и AC×TC, пробелы покрытия, impact-анализ, JUnit, строгий режим связей | [Трассировка](#трассировка) |
 | 📐 **Диаграммы и нотации** | Mermaid, PlantUML/Graphviz, BPMN, UML sequence/class, ER, DFD, Gherkin, use-case, таблицы решений | [Правила 037–053](docs/RULES.md) |
-| 📥 **Импорт и экспорт** | Импорт OpenAPI, Doorstop, StrictDoc, Sphinx-needs, ReqIF, DOCX, XLSX, PDF, HTML, RST, Org, Typst, RTF, ODT, Obsidian; экспорт ReqIF/Jira, тест-кейсов в TestIT/Allure | [INTEGRATION](docs/INTEGRATION.md#импорт-docxxlsxpdf-f-352) |
+| 📥 **Импорт и экспорт** | Импорт OpenAPI, Doorstop, StrictDoc, Sphinx-needs, ReqIF, DOCX, XLSX, PDF, HTML, RST, Org, Typst, RTF, ODT, Obsidian; экспорт ReqIF/Jira/DOCX, тест-кейсов в TestIT/Allure | [INTEGRATION](docs/INTEGRATION.md#импорт-docxxlsxpdf-f-352) |
 | 🤖 **AI-агенты** | MCP-сервер (stdio + HTTP), CLI-агент как провайдер, Spec Kit и конвенции для BMAD / Agent OS / Claude Code / Continue / Aider | [spec-driven](spec-driven/README.md) |
 | 🧩 **Расширяемость** | Декларативные rule-паки `SA-CUS-NNN` без кода, пресеты `zooticket` / `speckit` / `openspec` / `gost`, пользовательские профили и префиксы ID | [PACKS](docs/PACKS.md) |
 | 🛠️ **Автофиксы** | Скелеты frontmatter / AC / негативного сценария (`--fix`), AI-кандидаты правок (`--fix-ai`), применение семантических замен (`--fix-semantic`), черновики | [Baseline и автофиксы](docs/INTEGRATION.md#baseline-и-автофиксы-cli) |

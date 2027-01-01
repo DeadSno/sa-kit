@@ -1,6 +1,8 @@
 import { baseId, collectDeclaredIds } from '../ids/index.js';
 import type { ParsedDocument, TraceReport } from '../types/index.js';
 
+export { formatDocx } from './docx.js';
+
 export interface ReqifItem {
   id: string;
   title: string;

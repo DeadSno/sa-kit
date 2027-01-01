@@ -71,6 +71,8 @@ jobs:
         run: node scripts/parity-physical-test.mjs
       - name: Sync conflict physical test (MCP sa_sync_jira + loopback stub)
         run: node scripts/sync-conflict-physical-test.mjs
+      - name: DOCX export round-trip physical test (export→import→lint)
+        run: node scripts/docx-export-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

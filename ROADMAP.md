@@ -3,9 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2026-12-31, `84150eb`):
-`npm test` 655/655, `npm run typecheck`, `npm run lint` (0 ошибок), `npm run build`,
-11 `scripts/*-physical-test.mjs` PASS, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 194;
+базовый коммит `36421e2`): `npm test` 661/661, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 12 `scripts/*-physical-test.mjs` PASS (включая `docx-export-physical-test.mjs`
+по закрытой F-92), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -17,7 +18,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 
 | Область | Открытые задачи |
 |---|---|
-| CLI и отчёты | P2-127.1, F-88, F-92 |
+| CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-68, F-69, F-70 |
 | Паки, граф, процесс | F-73, F-74, F-75, F-76, F-80, F-81, F-93 |
@@ -52,16 +53,6 @@ HTML-репортёр уже есть.
 - **F-88.2**: физически проверить сборку портала для `spec/examples`, валидность
   всех внутренних ссылок и работу через `file://`; живое демо в `docs/site` —
   по решению мейнтейнера.
-
-### Задача F-92 (F): DOCX export round-trip
-Импорт DOCX есть (`src/core/importer/office.ts`, `import --format docx`),
-`export` (`src/cli/commands/exchange.ts`) поддерживает только `reqif|jira`.
-- **F-92.1**: `export --format docx`: заголовки, ID, поля frontmatter и таблицы AC,
-  минимальные OOXML-стили без новых тяжёлых зависимостей (по образцу собственного
-  office-парсера).
-- **F-92.2**: физический round-trip `export→import→lint` на комплекте из 5 типов
-  требований (ID/поля/AC сохранены, exit 0) + юнит на враждебных строках
-  (`<>&"`, кавычки, кириллица).
 
 ## Деталь: Ядро — точность и формальные модели
 

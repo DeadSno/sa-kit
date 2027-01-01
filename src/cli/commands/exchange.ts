@@ -15,6 +15,7 @@ import { parse as parseYaml } from 'yaml';
 import {
   buildTestManagementExport,
   detectImportFormat,
+  formatDocx,
   formatJira,
   formatReqif,
   type ImportFile,
@@ -421,23 +422,36 @@ export function registerExchangeCommand(
 
   program
     .command('export')
-    .description('Экспорт требований: reqif|jira (csv — через lint --format csv)')
+    .description('Экспорт требований: reqif|jira|docx (csv — через lint --format csv)')
     .argument('[paths...]', 'файлы, каталоги или glob-паттерны (по умолчанию — include из конфига)')
     .option('--config <path>', 'путь к sa-kit.config.json')
-    .option('--format <format>', 'reqif|jira', 'reqif')
-    .option('--output <file>', 'записать в файл вместо stdout')
+    .option('--format <format>', 'reqif|jira|docx', 'reqif')
+    .option(
+      '--output <file>',
+      'записать в файл вместо stdout (для docx — файл .docx, по умолчанию requirements.docx)',
+    )
     .option('--collections', 'режим коллекций: виртуальные документы по секциям с ID')
     .action((paths: string[], opts) => {
       try {
         const format = opts.format as string;
-        if (format !== 'reqif' && format !== 'jira') {
-          io.fail(`Неизвестный формат "${format}": ожидается reqif|jira`);
+        if (format !== 'reqif' && format !== 'jira' && format !== 'docx') {
+          io.fail(`Неизвестный формат "${format}": ожидается reqif|jira|docx`);
           return;
         }
         const cwd = process.cwd();
         const config = workspaceFor(cwd, opts.config as string | undefined).getConfig();
         if (opts.collections) config.collections.enabled = true;
         const docs = collectDocs(paths, config, cwd, { warnUnmatched: true });
+        if (format === 'docx') {
+          // F-92.1: DOCX — бинарный ZIP-пакет, в stdout его не выводим: без --output
+          // пишем в requirements.docx (как trace --format xlsx пишет trace.xlsx).
+          const outName = (opts.output as string | undefined) ?? 'requirements.docx';
+          const outputPath = resolve(cwd, outName);
+          mkdirSync(dirname(outputPath), { recursive: true });
+          writeFileSync(outputPath, formatDocx(docs));
+          io.err(`export: записан ${outName} (docx, документов: ${docs.length})`);
+          return;
+        }
         const text = format === 'reqif' ? formatReqif(docs) : formatJira(docs);
         if (opts.output) {
           const outputPath = resolve(cwd, opts.output as string);

@@ -135,7 +135,7 @@ override with `SA_KIT_PRIVACY=standard`. External-provider keys are supplied onl
 | 🧠 **Keyless semantics** | Host-model review over MCP, batch semantics, requirement drafts, quote validation | [MCP](#semantics-and-mcp) · [INTEGRATION](docs/INTEGRATION.md) |
 | 🔗 **Traceability** | Requirement×test and AC×TC matrices, coverage gaps, impact analysis, JUnit, strict-link mode | [Traceability](#traceability) |
 | 📐 **Diagrams & notations** | Mermaid, PlantUML/Graphviz, BPMN, UML sequence/class, ER, DFD, Gherkin, use cases, decision tables | [Rules 037–053](docs/RULES.md) |
-| 📥 **Import & export** | Import OpenAPI, Doorstop, StrictDoc, Sphinx-needs, ReqIF, DOCX, XLSX, PDF, HTML, RST, Org, Typst, RTF, ODT, Obsidian; export ReqIF/Jira and test cases to TestIT/Allure | [INTEGRATION](docs/INTEGRATION.md#импорт-docxxlsxpdf-f-352) |
+| 📥 **Import & export** | Import OpenAPI, Doorstop, StrictDoc, Sphinx-needs, ReqIF, DOCX, XLSX, PDF, HTML, RST, Org, Typst, RTF, ODT, Obsidian; export ReqIF/Jira/DOCX and test cases to TestIT/Allure | [INTEGRATION](docs/INTEGRATION.md#импорт-docxxlsxpdf-f-352) |
 | 🤖 **AI agents** | MCP server (stdio + HTTP), CLI agent as provider, Spec Kit and conventions for BMAD / Agent OS / Claude Code / Continue / Aider | [spec-driven](spec-driven/README.md) |
 | 🧩 **Extensibility** | Declarative `SA-CUS-NNN` rule packs without code, `zooticket` / `speckit` / `openspec` / `gost` presets, custom profiles and ID prefixes | [PACKS](docs/PACKS.md) |
 | 🛠️ **Auto-fixes** | Frontmatter/AC/negative-scenario skeletons (`--fix`), AI fix candidates (`--fix-ai`), applying semantic replacements (`--fix-semantic`), drafts | [Baseline & fixes](docs/INTEGRATION.md#baseline-и-автофиксы-cli) |

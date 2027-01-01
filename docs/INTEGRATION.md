@@ -159,9 +159,15 @@ ordinals нумеруют одинаковые (ruleId, путь, сообщен
 `sa-kit import <file|dir> [--format openapi|doorstop|strictdoc|sphinx-needs|reqif|docx|xlsx|pdf|html|rst|org|typ|rtf|odt|obsidian] [--ocr-cmd <cmd>] [--output <dir>] [--force]`:
 формат определяется по `--format` или расширению; OpenAPI-операции становятся use-case
 документами, Doorstop/StrictDoc/sphinx-needs/ReqIF — markdown-требованиями с сохранением
-ID/статусов и провенанса в теле. Экспорт: `sa-kit export [paths...] --format reqif|jira
+ID/статусов и провенанса в теле. Экспорт: `sa-kit export [paths...] --format reqif|jira|docx
 [--output <file>] [--collections]` (CSV — через `lint --format csv`); ReqIF-экспорт
 трассировки с тест-объектами и обратная связь покрытия описаны ниже в разделе трассировки.
+DOCX-экспорт (F-92) — без внешних зависимостей: один Heading1 на требование (`ID Заголовок`),
+таблица полей frontmatter и таблица критериев приёмки (списки AC и markdown-таблицы AC
+преобразуются в строки Word-таблицы), минимальные OOXML-стили; без `--output` пишется
+`requirements.docx`. Обратный `import --format docx` сохраняет ID, значения полей и тексты
+AC (ячейки таблиц извлекаются в порядке документа), а round-trip `export docx → import docx
+→ lint` физически проверяется `scripts/docx-export-physical-test.mjs`.
 
 Черновики (F-36): MCP `sa_draft_start {kind: ac-from-story|tc-from-ac|gap-questions|meeting-summary}`
 возвращает промпт + JSON-схему (для трёх видов без gap-questions — также детерминированный
