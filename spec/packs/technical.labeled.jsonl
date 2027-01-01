@@ -1,0 +1,4 @@
+{"id":"TECH-POS-1","text":"Система должна быть масштабируемой при росте числа пользователей.","section":"Формулировка","expect":"SA-CUS-010","source":"built-in technical pack golden"}
+{"id":"TECH-POS-2","text":"Высоконагруженный сервис обрабатывает входящие заявки без потерь.","section":"Формулировка","expect":"SA-CUS-010","source":"built-in technical pack golden"}
+{"id":"TECH-NEG-1","text":"Система должна обрабатывать не менее 1000 RPS с p95 отклика не более 200 мс.","section":"Формулировка","expect":null,"source":"built-in technical pack anti"}
+{"id":"TECH-NEG-2","text":"Журнал событий хранится не менее 30 дней при загрузке до 500 запросов в секунду.","section":"Формулировка","expect":null,"source":"built-in technical pack anti"}

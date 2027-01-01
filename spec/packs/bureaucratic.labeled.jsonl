@@ -1,0 +1,5 @@
+{"id":"BUR-POS-1","text":"В рамках обработки заявки система проверяет кредитный лимит.","section":"Формулировка","expect":"SA-CUS-020","source":"built-in bureaucratic pack golden"}
+{"id":"BUR-POS-2","text":"В части отчётности система формирует сводку за месяц до 09:00.","section":"Формулировка","expect":"SA-CUS-020","source":"built-in bureaucratic pack golden"}
+{"id":"BUR-POS-3","text":"Решение принимается по вопросу согласования лимита.","section":"Формулировка","expect":"SA-CUS-020","source":"built-in bureaucratic pack golden"}
+{"id":"BUR-NEG-1","text":"Система проверяет кредитный лимит не более чем за 2 секунды.","section":"Формулировка","expect":null,"source":"built-in bureaucratic pack anti"}
+{"id":"BUR-NEG-2","text":"Сводка за месяц формируется ежедневно до 09:00 по московскому времени.","section":"Формулировка","expect":null,"source":"built-in bureaucratic pack anti"}

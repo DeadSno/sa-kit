@@ -7,6 +7,8 @@
       "name": "technical",
       "version": "1.0.0",
       "coreVersion": ">=0.0.1",
+      "minCoreVersion": "0.0.1",
+      "corpus": "technical.labeled.jsonl",
       "path": "technical.json",
       "description": "Технические туманные формулировки (встроенный пак репозитория)"
     },
@@ -14,6 +16,8 @@
       "name": "bureaucratic",
       "version": "1.0.0",
       "coreVersion": ">=0.0.1",
+      "minCoreVersion": "0.0.1",
+      "corpus": "bureaucratic.labeled.jsonl",
       "path": "bureaucratic.json",
       "description": "Канцеляризмы вместо прямых формулировок (встроенный пак репозитория)"
     },
@@ -21,6 +25,8 @@
       "name": "example",
       "version": "1.0.0",
       "coreVersion": ">=0.0.1",
+      "minCoreVersion": "0.0.1",
+      "corpus": "example.labeled.jsonl",
       "path": "example.json",
       "description": "Пример подключения rule-пака"
     }

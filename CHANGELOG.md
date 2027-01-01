@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (198): закрытие F-81.2 (метаданные паков, корпуса, CI-smoke)
+
+- **F-81.2**: `CommunityPackIndexSchema` (`src/cli/commands/packs.ts`) дополнен полями `minCoreVersion` (`X.Y.Z`) и `corpus` (путь к `<пак>.labeled.jsonl`); новая `indexEntryCompatibilityError` учитывает оба ограничения в `packs list` и `packs install --index`. В `spec/packs/community-index.json` для всех 3 встроенных паков добавлены `minCoreVersion`/`corpus`; `docs/PACKS.md` актуализирован.
+- **Корпуса**: созданы `spec/packs/technical.labeled.jsonl` (4 кейса, SA-CUS-010), `bureaucratic.labeled.jsonl` (5 кейсов, SA-CUS-020), `example.labeled.jsonl` (6 кейсов, SA-CUS-001/002) — golden/anti с P/R 100%/100% через `packs test`.
+- **CI-smoke**: `scripts/pack-domain-smoke.mjs` проверяет совместимость всех записей индекса, гейт `packs test` по каждому `corpus` и связку `init --domain-template <domain> --full` → `lint` (exit 0) для всех 7 встроенных доменов (12/12 PASS); подключён в `.github/workflows/ci.yml` и `release.yml`. Юнит `tests/unit/packs-community-index.test.ts` (3 кейса: схема, совместимость, реальный индекс и корпуса).
+- Задача **F-81 закрыта целиком** (F-81.1 проход 188, F-81.2 проход 198); удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**682/682**, 68 файлов), `npm run build`, `node scripts/pack-domain-smoke.mjs` (12/12 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (197): F-76.3 (effective dating) — закрытие F-76
 
 - **F-76.3**: новый `src/core/validity/index.ts` — строгий `parseIsoDate` (ГГГГ-ММ-ДД, отсекает несуществующие даты вроде `2026-02-31`), `validityWindowOf` и `validityExclusion` по frontmatter `validFrom`/`validTo` (обе границы включительны, битые значения игнорируются). В `lint` добавлена опция `--as-of <date>`: до `--fix`/trace/структурного прогона корпус режется по окну действия документа, исключённые файлы перечисляются в stderr и в `report.notice`/`report.notices` с причиной (`истёк`/`ещё не действителен`) и границей; без флага поведение неизменно. EN-фразы опции/ошибки/пометок добавлены в `i18n.ts`.

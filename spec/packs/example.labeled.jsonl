@@ -1,0 +1,6 @@
+{"id":"EX-POS-1","text":"Заявка обрабатывается в ручном режиме при сбое оплаты.","section":"Формулировка","expect":["SA-CUS-001","SA-CUS-002"],"source":"built-in example pack golden"}
+{"id":"EX-POS-2","text":"Данные передаются вручную оператором при восстановлении после сбоя.","section":"История изменений","expect":"SA-CUS-001","source":"built-in example pack golden"}
+{"id":"EX-POS-3","text":"Ручной ввод данных выполняется при инциденте в течение 5 минут.","section":"Формулировка","expect":["SA-CUS-001","SA-CUS-002"],"source":"built-in example pack golden"}
+{"id":"EX-POS-4","text":"Система автоматически проверяет статус заявки за 1 секунду.","section":"Формулировка","expect":"SA-CUS-002","source":"built-in example pack golden (нет раздела истории)"}
+{"id":"EX-NEG-1","text":"Система автоматически подтверждает заявку не более чем за 2 секунды.","section":"История изменений","expect":null,"source":"built-in example pack anti"}
+{"id":"EX-NEG-2","text":"Оператор получает уведомление о завершении обработки не позднее чем через 10 минут.","section":"Change history","expect":null,"source":"built-in example pack anti"}

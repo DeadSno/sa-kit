@@ -73,6 +73,8 @@ jobs:
         run: node scripts/sync-conflict-physical-test.mjs
       - name: DOCX export round-trip physical test (export→import→lint)
         run: node scripts/docx-export-physical-test.mjs
+      - name: Built-in packs and domains CI-smoke (F-81.2)
+        run: node scripts/pack-domain-smoke.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

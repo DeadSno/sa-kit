@@ -13,11 +13,17 @@ Rule-пак — JSON-файл `{ name?, version?, coreVersion?, rules: [...] }` 
 существующий файл не перезаписывается. Версионирование пака — его собственным полем
 `version`, независимо от релиза sa-kit.
 
-Каталог community-паков (F-50.2): `spec/packs/community-index.json` — index-манифест
-`{schemaVersion: 1, packs: [{name, version, coreVersion?, path, description?}]}`;
-`sa-kit packs list [--index <path>] [--format json]` показывает совместимость с ядром,
-`sa-kit packs install <name[@version]> --index <path>` берёт файл пака из индекса и
-отклоняет несовместимый `coreVersion` до записи.
+Каталог community-паков (F-50.2/F-81.2): `spec/packs/community-index.json` — index-манифест
+`{schemaVersion: 1, packs: [{name, version, coreVersion?, minCoreVersion?, corpus?, path, description?}]}`;
+`minCoreVersion` (`X.Y.Z`) задаёт минимальную версию ядра как `>=X.Y.Z` дополнительно к
+диапазону `coreVersion`, `corpus` — путь к golden/anti-корпусу `<пак>.labeled.jsonl` относительно
+каталога индекса. `sa-kit packs list [--index <path>] [--format json]` показывает совместимость
+с ядром (с учётом `minCoreVersion`), `sa-kit packs install <name[@version]> --index <path>`
+берёт файл пака из индекса и отклоняет несовместимый `coreVersion`/`minCoreVersion` до записи.
+Встроенные паки (`spec/packs/*.json`) поставляются с корпусами `*.labeled.jsonl` и проверяются
+`sa-kit packs test <пак.json> --corpus <пак.labeled.jsonl>` (P/R-гейт 100%/100%); в CI —
+`scripts/pack-domain-smoke.mjs` (все паки индекса + все встроенные доменные шаблоны
+`init --domain-template <domain> --full` → lint).
 
 Виды правил (`kind`):
 

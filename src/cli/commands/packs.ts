@@ -27,6 +27,13 @@ export const CommunityPackIndexSchema = z.strictObject({
       name: z.string().regex(/^[a-z][a-z0-9-]*$/),
       version: z.string().min(1),
       coreVersion: z.string().min(1).optional(),
+      /** F-81.2: минимальная версия ядра (X.Y.Z) — отдельная от диапазона coreVersion. */
+      minCoreVersion: z
+        .string()
+        .regex(/^\d+\.\d+\.\d+$/)
+        .optional(),
+      /** F-81.2: путь к golden/anti-корпусу пака относительно каталога index-файла. */
+      corpus: z.string().min(1).optional(),
       /** Путь к JSON пака относительно каталога index-файла. */
       path: z.string().min(1),
       description: z.string().optional(),
@@ -34,6 +41,28 @@ export const CommunityPackIndexSchema = z.strictObject({
   ),
 });
 export type CommunityPackIndex = z.infer<typeof CommunityPackIndexSchema>;
+export type CommunityPackIndexEntry = CommunityPackIndex['packs'][number];
+
+/**
+ * F-81.2: совместимость записи индекса с ядром: учитываются и диапазон
+ * `coreVersion`, и минимальная версия `minCoreVersion` (как `>=X.Y.Z`).
+ */
+export function indexEntryCompatibilityError(
+  entry: Pick<CommunityPackIndexEntry, 'coreVersion' | 'minCoreVersion'>,
+  coreVersion: string,
+): string | null {
+  const rangeErr = entry.coreVersion
+    ? packCompatibilityError({ rules: [], coreVersion: entry.coreVersion }, coreVersion)
+    : null;
+  if (rangeErr) return rangeErr;
+  if (entry.minCoreVersion) {
+    return packCompatibilityError(
+      { rules: [], coreVersion: `>=${entry.minCoreVersion}` },
+      coreVersion,
+    );
+  }
+  return null;
+}
 
 function loadPackIndex(path: string): CommunityPackIndex {
   let raw: unknown;
@@ -70,11 +99,7 @@ export function registerPacksCommand(program: Command, io: CliIo): void {
         const index = loadPackIndex(resolve(process.cwd(), String(opts.index)));
         const entries = index.packs.map((p) => ({
           ...p,
-          compatible:
-            packCompatibilityError(
-              { rules: [], ...(p.coreVersion ? { coreVersion: p.coreVersion } : {}) },
-              CORE_VERSION,
-            ) === null,
+          compatible: indexEntryCompatibilityError(p, CORE_VERSION) === null,
         }));
         if (opts.format === 'json') {
           io.log(JSON.stringify({ coreVersion: CORE_VERSION, packs: entries }, null, 2));
@@ -117,10 +142,7 @@ export function registerPacksCommand(program: Command, io: CliIo): void {
             io.fail(`Пак «${source}» не найден в индексе ${indexArg}`);
             return;
           }
-          const compatErr = packCompatibilityError(
-            { rules: [], ...(entry.coreVersion ? { coreVersion: entry.coreVersion } : {}) },
-            CORE_VERSION,
-          );
+          const compatErr = indexEntryCompatibilityError(entry, CORE_VERSION);
           if (compatErr) {
             io.fail(
               `Пак ${entry.name}@${entry.version} несовместим с ядром sa-kit ${CORE_VERSION}: ${compatErr}`,
