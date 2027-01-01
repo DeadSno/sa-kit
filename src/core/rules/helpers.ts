@@ -152,6 +152,15 @@ export function registryKindFromHeading(text: string): string | undefined {
     return 'stride';
   if (/^(?:реестр\s+|таблица\s+)?(?:fmea|анализ\s+видов\s+и\s+последствий\s+отказ)/.test(t))
     return 'fmea';
+  // F-76.2: реестр запросов на изменение (change request, CR). Требуем явный маркер
+  // (cr/change request/запрос на изменение/реестр|журнал изменений), чтобы не принять
+  // обычную секцию «История изменений» за реестр.
+  if (
+    /^(?:реестр\s+)?(?:cr|change[\s-]?requests?)\b/.test(t) ||
+    /^(?:реестр\s+)?запрос[а-я]*\s+на\s+изменени/.test(t) ||
+    /^(?:реестр|журнал)\s+изменени/.test(t)
+  )
+    return 'cr';
   return undefined;
 }
 
@@ -187,7 +196,7 @@ export function registryDueIssue(
     return `due должен быть датой ГГГГ-ММ-ДД, получено «${dueText}»`;
   }
   const terminal =
-    /(resolved|closed|accepted|rejected|done|отклон|закрыт|решён|решен|принят[аоы]?)/.test(
+    /(resolved|closed|accepted|rejected|done|verified|отклон|закрыт|решён|решен|принят[аоы]?|верифицирован|проверен[аоы]?)/.test(
       status.toLowerCase(),
     );
   const today = now;
@@ -257,6 +266,56 @@ export const REGISTRY_LIFECYCLES: Record<string, Record<string, string[]>> = {
     mitigated: ['снижен', 'mitigated', 'controlled'],
     closed: ['закрыт', 'closed', 'resolved', 'done'],
   },
+  // F-76.2: change request — предложен → одобрен → реализован → проверен.
+  cr: {
+    proposed: [
+      'proposed',
+      'предложен',
+      'предложена',
+      'предложено',
+      'создан',
+      'создана',
+      'новый',
+      'новая',
+      'open',
+      'draft',
+    ],
+    approved: [
+      'approved',
+      'принят',
+      'принята',
+      'принято',
+      'одобрен',
+      'одобрена',
+      'одобрено',
+      'согласован',
+      'согласована',
+    ],
+    implemented: [
+      'implemented',
+      'реализован',
+      'реализована',
+      'реализовано',
+      'внедрен',
+      'внедрена',
+      'внедрено',
+      'выполнен',
+      'выполнена',
+    ],
+    verified: [
+      'verified',
+      'проверен',
+      'проверена',
+      'проверено',
+      'верифицирован',
+      'верифицирована',
+      'закрыт',
+      'закрыта',
+      'закрыто',
+      'closed',
+      'done',
+    ],
+  },
 };
 
 /** F-34.1: допустимые переходы канонических статусов (previousStatus → status). */
@@ -311,6 +370,14 @@ export const REGISTRY_TRANSITIONS: Record<string, Record<string, string[]>> = {
     analyzing: ['mitigated', 'closed', 'open'],
     mitigated: ['closed', 'open'],
     closed: ['open'],
+  },
+  // F-76.2: строгая цепочка proposed→approved→implemented→verified;
+  // возврат на доработку и reopen после проверки — допустимы.
+  cr: {
+    proposed: ['approved'],
+    approved: ['implemented', 'proposed'],
+    implemented: ['verified', 'approved'],
+    verified: ['proposed'],
   },
 };
 

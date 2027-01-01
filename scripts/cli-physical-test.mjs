@@ -2508,6 +2508,71 @@ try {
     `status=${lcLint.status} rules=${[...new Set(lcDiags.map((d) => d.ruleId))].join(',')}`,
   );
 
+  // F-76.2: реестр CR (change-request): машина proposed→approved→implemented→verified,
+  // владелец/срок SA-STR-035 — frontmatter (переход+просрочка) и таблица (колонка владельца).
+  try {
+    const crProj = join(tmp, 'cr-registry-proj');
+    mkdirSync(join(crProj, 'spec'), { recursive: true });
+    writeFileSync(
+      join(crProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const crDoc = (id, title, fm, body) =>
+      `---\nid: ${id}\ntype: prd\ntitle: ${title}\nstatus: draft\n${fm}---\n\n# ${title}\n\n${body}\n\n## Критерии приёмки\n\n- AC1: за 2 с.\n\n## Негативный сценарий\n\nОшибка.\n`;
+    writeFileSync(
+      join(crProj, 'spec', 'cr-bad.md'),
+      crDoc(
+        'FR-701',
+        'CR bad',
+        'registry: cr\nowner: anna\ndue: 2020-01-01\npreviousStatus: proposed\n',
+        'Текст CR.',
+      ).replace('status: draft', 'status: implemented'),
+      'utf8',
+    );
+    writeFileSync(
+      join(crProj, 'spec', 'cr-good.md'),
+      crDoc(
+        'FR-703',
+        'CR good',
+        'registry: cr\nowner: bob\ndue: 2020-01-01\npreviousStatus: implemented\n',
+        'Текст CR.',
+      ).replace('status: draft', 'status: verified'),
+      'utf8',
+    );
+    writeFileSync(
+      join(crProj, 'spec', 'cr-table.md'),
+      crDoc(
+        'FR-702',
+        'CR table',
+        '',
+        '## Реестр запросов на изменение\n\n| ID | Запрос | Срок | Статус |\n| --- | --- | --- | --- |\n| CR-1 | Обновить API | 2099-01-01 | proposed |\n',
+      ),
+      'utf8',
+    );
+    const crLint = await runCli(['lint', '--format', 'json'], crProj);
+    let crReport = null;
+    try {
+      crReport = JSON.parse(crLint.stdout);
+    } catch {
+      crReport = null;
+    }
+    const cr035 = (crReport?.files ?? [])
+      .flatMap((f) => (f.diagnostics ?? []).map((d) => ({ ...d, file: f.path })))
+      .filter((d) => d.ruleId === 'SA-STR-035');
+    check(
+      'F-76.2: CR-реестр — недопустимый переход proposed→implemented, просрочка и отсутствие владельца в таблице; корректная цепочка чиста',
+      crLint.status === 0 &&
+        cr035.some((d) => d.message.includes('proposed → implemented')) &&
+        cr035.some((d) => d.message.includes('просрочен')) &&
+        cr035.some((d) => d.message.includes('нет колонки владельца')) &&
+        !cr035.some((d) => String(d.file).includes('cr-good')),
+      `status=${crLint.status} msgs=${cr035.map((d) => d.message.slice(0, 48)).join(' | ')}`,
+    );
+  } catch (err) {
+    check(`F-76.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
   // P2-75: draft-apply --yes --json реально пишет документ (F-36.2)
   const draftProj = join(tmp, 'draft-proj');
   mkdirSync(join(draftProj, 'spec'), { recursive: true });

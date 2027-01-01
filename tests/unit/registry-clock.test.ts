@@ -41,6 +41,13 @@ describe('часы реестров (P2-86)', () => {
     expect(registryDueIssue('2026-06-14', 'closed', NOW)).toBeUndefined();
   });
 
+  it('F-76.2: CR — verified терминальный для due, а proposed с прошедшим сроком просрочен', () => {
+    expect(registryDueIssue('2026-06-14', 'proposed', NOW)).toMatch(/просрочен/);
+    expect(registryDueIssue('2026-06-14', 'implemented', NOW)).toMatch(/просрочен/);
+    expect(registryDueIssue('2026-06-14', 'verified', NOW)).toBeUndefined();
+    expect(registryDueIssue('2026-06-14', 'проверено', NOW)).toBeUndefined();
+  });
+
   it('все 4 пути SA-STR-035 (frontmatter, таблица, список, подзаголовок) уважают now', () => {
     const variants: [string, (due: string) => string][] = [
       ['frontmatter', (due) => DOC(`registry: risk\nowner: anna\ndue: ${due}\n`)],

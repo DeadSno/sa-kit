@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (196): F-76.2 (реестр change-request `cr`)
+
+- **F-76.2**: `registryKindFromHeading` (`src/core/rules/helpers.ts`) распознаёт CR-заголовки (`Реестр CR`, `Change requests`, `Реестр запросов на изменение`, `Реестр/Журнал изменений`) с защитой от ложного срабатывания на «Историю изменений». Добавлен жизненный цикл `cr`: `proposed→approved→implemented→verified` (RU/EN синонимы) и `REGISTRY_TRANSITIONS.cr` (строгая цепочка + возврат на доработку/reopen); `registryDueIssue` считает `verified/проверен/верифицирован` терминальным статусом. SA-STR-035 (`families/structure.ts`) теперь требует `owner` для `cr` во всех четырёх представлениях (frontmatter/таблица/список/подзаголовок); срок и статус проверяются общим контуром.
+- **Тесты/физика**: новый `tests/unit/registry-cr.test.ts` (6 кейсов: детекция заголовков и защита от «Истории изменений», синонимы статусов, валидные/недопустимые переходы, owner/переход/просрочка во frontmatter, чистая цепочка, табличный owner); `tests/unit/registry-clock.test.ts` расширен CR-кейсом терминальности `verified`. В `scripts/cli-physical-test.mjs` — физический CR-сценарий на собранном `dist`: плохой CR (переход `proposed→implemented` + просроченный due), CR-таблица без колонки владельца и корректный CR (`verified` после `implemented`, просроченный due не флагится) → exit 0 и ожидаемые SA-STR-035. Документация — `docs/INTEGRATION.md`; пересобран `docs/site/assets/sa-kit-browser.global.js` (новый вид реестра попадает в browser-бандл).
+- Остаток **F-76.3** (`validFrom`/`validTo`, `lint --as-of`) — в `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**675/675**, 66 файлов), `npm run build`, `node scripts/cli-physical-test.mjs` (F-76.2 PASS, общий exit 0).
+
 ### Проход 2027-01-01 (195): F-76.1 (approval привязывается к docHash)
 
 - **F-76.1**: в `src/core/review-workflow/index.ts` комментарии ревью получили опциональные `targetPath`/`docHash` (парсятся из маркера `<!-- sa-kit:review path="…" hash="…" -->` и голых `path=/hash=` атрибутов; `extractReviewBinding`, `normalizeReviewPath`, маркер вырезается из текста). Добавлены `effectiveReviewComments` (последнее решение ревьюера) и `evaluateApprovalFreshness(comments, hashes, required)`: решения с несовпавшим/отсутствующим хэшем исключаются из статусной машины как устаревшие, approval честно становится `pending`, в `notes` — фраза «одобрена другая версия документа»; legacy-комментарии без hash учитываются как раньше.

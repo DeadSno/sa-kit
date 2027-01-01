@@ -140,7 +140,8 @@ export const STRUCTURE_RULES: RuleDef[] = [
             kind === 'conflict' ||
             kind === 'raci' ||
             kind === 'stride' ||
-            kind === 'fmea') &&
+            kind === 'fmea' ||
+            kind === 'cr') &&
           !(typeof owner === 'string' && owner.trim())
         ) {
           push(`Реестр (${kind}): не указан владелец (поле owner)`, topRange());
@@ -225,7 +226,8 @@ export const STRUCTURE_RULES: RuleDef[] = [
           kind === 'risk' ||
           kind === 'assumption' ||
           kind === 'stride' ||
-          kind === 'fmea';
+          kind === 'fmea' ||
+          kind === 'cr';
         let idx = h.line;
         while (idx < endLine) {
           if (!(lines[idx] ?? '').trim().startsWith('|')) {

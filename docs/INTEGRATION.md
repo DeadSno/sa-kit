@@ -461,21 +461,23 @@ EARS (Easy Approach to Requirements Syntax) включается явно: `{ "e
 
 ## Реестры аналитика (SA-STR-035)
 
-Документ реестра помечается frontmatter-полем `registry: assumption|risk|question|adr|stakeholder|constraint`
-(необязательные поля: `owner` — владелец, `due` — срок ГГГГ-ММ-ДД для пересмотра).
-SA-STR-035 предупреждает: нет `owner` у вопроса/риска/допущения; `due` просрочен при
-незакрытом статусе (resolved/closed/accepted/rejected/done/принят/отклонён/закрыт/решён —
+Документ реестра помечается frontmatter-полем `registry: assumption|risk|question|adr|stakeholder|constraint|cr`
+(а также `raci|conflict|stride|fmea`; необязательные поля: `owner` — владелец, `due` — срок ГГГГ-ММ-ДД для пересмотра).
+SA-STR-035 предупреждает: нет `owner` у вопроса/риска/допущения/CR (и у raci/conflict/stride/fmea); `due` просрочен при
+незакрытом статусе (resolved/closed/accepted/rejected/done/verified/принят/отклонён/закрыт/решён/проверен —
 терминальные); ADR без единой ссылки на требования и без frontmatter `relations`.
 Статус записи должен быть из словаря жизненного цикла вида реестра (RU/EN синонимы:
 вопрос — open/answered/deferred/closed, риск — open/mitigating/accepted/occurred/closed,
 допущение — open/under-review/accepted/rejected, ADR — proposed/accepted/rejected/deprecated/superseded,
-стейкхолдер — identified/engaged/blocked/satisfied, ограничение — proposed/active/waived/lifted/rejected);
+стейкхолдер — identified/engaged/blocked/satisfied, ограничение — proposed/active/waived/lifted/rejected,
+CR (запрос на изменение) — proposed/approved/implemented/verified с переходами
+proposed→approved→implemented→verified и возвратом на доработку);
 неизвестный статус — warn. Опциональное поле `previousStatus` (frontmatter) задаёт предыдущий статус:
-недопустимый переход (например, ADR rejected → accepted вместо нового ADR) — warn.
+недопустимый переход (например, ADR rejected → accepted вместо нового ADR или CR proposed → implemented без approved) — warn.
 
 Реестры также поддерживаются **секциями** в обычном документе:
 - таблица под заголовком «Реестр рисков / Реестр допущений / Открытые вопросы / Реестр ADR /
-  Реестр стейкхолдеров / Реестр ограничений»: колонки `Владелец/Owner`, `Срок/Due/Дата`,
+  Реестр стейкхолдеров / Реестр ограничений / Реестр запросов на изменение (CR)»: колонки `Владелец/Owner`, `Срок/Due/Дата`,
   `Статус/Status`, `Ссылка/Требование`; предупреждаются отсутствующая колонка владельца или
   пустая ячейка, неверный формат/просрочка срока при незакрытом статусе, строка ADR без ссылки;
 - section-записи: подзаголовки (`### R-001 …`) с полями `Владелец:`, `Срок:`, `Статус:`
