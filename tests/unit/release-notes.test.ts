@@ -1,6 +1,9 @@
 import {
   buildReleaseNotes,
   collectSupersededIds,
+  createSemanticSnapshot,
+  detectBreakingChanges,
+  formatBreakingMd,
   formatReleaseNotesMd,
   parseDocument,
   type SemanticSnapshot,
@@ -78,5 +81,72 @@ describe('F-74.1: buildReleaseNotes', () => {
     expect(md).toContain('## Заменённые требования (supersedes)\n- FR-002');
     expect(md).toContain('FR-001: − AC1: Ответ за 2 секунды.');
     expect(md).toContain('FR-001: + AC1: Ответ за 1 секунду.');
+  });
+});
+
+describe('F-74.2: breaking-change эвристики и draft-предложения', () => {
+  const req = (id: string, body: string, ac: string, extra = ''): string =>
+    `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: draft\n${extra}---\n\n# ${id}\n\n${body}\n\n## Критерии приёмки\n\n- ${ac}\n\n## Негативный сценарий\n\nОшибка.\n`;
+  const docs = (sources: [string, string][]): ReturnType<typeof parseDocument>[] =>
+    sources.map(([p, s]) => parseDocument(p, s));
+  const build = (beforeSources: [string, string][], afterSources: [string, string][]) => {
+    const before = docs(beforeSources);
+    const after = docs(afterSources);
+    const notes = buildReleaseNotes(createSemanticSnapshot(before), createSemanticSnapshot(after), {
+      since: 'HEAD~1',
+      afterDocs: after,
+    });
+    return { notes, breaking: detectBreakingChanges(notes, before, after), after };
+  };
+
+  it('находит удалённый AC и удалённое требование без supersedes + draft-цитаты', () => {
+    const beforeSrc = req('FR-010', 'Система обрабатывает заявку.', 'AC1: за 2 с.');
+    const beforeDel = req('FR-011', 'Старая обработка.', 'AC1: за 3 с.');
+    const afterSrc = req('FR-010', 'Система обрабатывает заявку.', 'AC1: за 1 с.');
+    // FR-011 удалён без supersedes; AC1 у FR-010 переформулирован (старый AC считается удалённым).
+    const { breaking, after } = build(
+      [
+        ['a.md', beforeSrc],
+        ['b.md', beforeDel],
+      ],
+      [['a.md', afterSrc]],
+    );
+    expect(breaking.some((b) => b.kind === 'requirement-removed' && b.id === 'FR-011')).toBe(true);
+    expect(breaking.some((b) => b.kind === 'ac-removed' && b.id === 'FR-010')).toBe(true);
+    const removed = breaking.find((b) => b.kind === 'requirement-removed');
+    expect(removed?.proposal?.evidenceQuote).toBeTruthy();
+    expect(beforeDel.includes(removed?.proposal?.evidenceQuote ?? '')).toBe(true);
+    expect(after[0]?.source.includes('AC1: за 1 с.')).toBe(true);
+  });
+
+  it('находит усиление модальности should→shall, но игнорирует косметику', () => {
+    const before = req('FR-020', 'Система should хранить журнал событий 30 дней.', 'AC1: за 2 с.');
+    const after = req('FR-020', 'Система shall хранить журнал событий 30 дней.', 'AC1: за 2 с.');
+    const tightened = build([['a.md', before]], [['a.md', after]]);
+    expect(tightened.breaking.map((b) => b.kind)).toContain('modality-tightened');
+    expect(after.includes(tightened.breaking[0]?.proposal?.evidenceQuote ?? '')).toBe(true);
+
+    const cosmetic = req('FR-020', 'Система shall хранить журнал событий 30 дней!', 'AC1: за 2 с.');
+    expect(build([['a.md', after]], [['a.md', cosmetic]]).breaking).toEqual([]);
+  });
+
+  it('находит ужесточённый числовой порог (не более 2 с → не более 1 с)', () => {
+    const before = req('FR-030', 'Система должна отвечать не более чем за 2 с.', 'AC1: за 2 с.');
+    const after = req('FR-030', 'Система должна отвечать не более чем за 1 с.', 'AC1: за 1 с.');
+    const result = build([['a.md', before]], [['a.md', after]]);
+    expect(result.breaking.some((b) => b.kind === 'threshold-tightened')).toBe(true);
+    expect(result.breaking.find((b) => b.kind === 'threshold-tightened')?.detail).toMatch(
+      /Ужесточён верхний порог/,
+    );
+  });
+
+  it('formatBreakingMd выводит разрушающие изменения и draft-предложения', () => {
+    const before = req('FR-020', 'Система should хранить журнал 30 дней.', 'AC1: за 2 с.');
+    const after = req('FR-020', 'Система shall хранить журнал 30 дней.', 'AC1: за 2 с.');
+    const { breaking } = build([['a.md', before]], [['a.md', after]]);
+    const md = formatBreakingMd(breaking);
+    expect(md).toContain('## Разрушающие изменения');
+    expect(md).toContain('FR-020 [modality-tightened]');
+    expect(md).toContain('Предложение (draft):');
   });
 });

@@ -1129,6 +1129,7 @@ try {
     await runCli(['review-status', '--help'], cliEnProj),
     await runCli(['review-approve', '--help'], cliEnProj),
     await runCli(['release-notes', '--help'], cliEnProj),
+    await runCli(['release-bom', '--help'], cliEnProj),
     await runCli(['review-notify', '--help'], cliEnProj),
     await runCli(['ears-compile', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * F-74.1: физический прогон `sa-kit release-notes --since <ref>` на двух
- * git-ревизиях: добавление требования, удаление с `supersedes`, изменение AC.
- * Проверяются exit-коды, JSON-классификация и markdown-отчёт.
- *
+ * F-74.1/F-74.2/F-74.3: физический прогон `sa-kit release-notes --since <ref>`
+ * и `sa-kit release-bom` на двух git-ревизиях:
+ *   - добавление требования, удаление с supersedes, изменение AC и ужесточение порога;
+ *   - breaking-эвристики + draft-предложения, отсутствие ложных на косметике;
+ *   - BOM (версии/статусы/покрытие) до и после ревизии.
  * Использование: npm run build && node scripts/release-notes-physical-test.mjs
  */
-import { spawn } from 'node:child_process';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,25 +43,25 @@ function git(args, cwd) {
   return r.stdout.trim();
 }
 
-const DOC = (id, statement, ac, extraFm = '') =>
-  `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: draft\n${extraFm}---\n\n# ${id}\n\n${statement}\n\n## Критерии приёмки\n\n- ${ac}\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
+const DOC = (id, statement, ac, extraFm = '', version = '1', status = 'draft') =>
+  `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: ${status}\nversion: ${version}\n${extraFm}---\n\n# ${id}\n\n${statement}\n\n## Критерии приёмки\n\n- ${ac}\n\n## Негативный сценарий\n\nОшибка ввода.\n`;
 
 const tmp = mkdtempSync(join(tmpdir(), 'sa-kit-release-notes-'));
 const proj = join(tmp, 'proj');
 try {
-  mkdirSync(join(proj, 'spec'), { recursive: true });
+  mkdirSync(join(proj, 'spec', 'tests'), { recursive: true });
   git(['init'], proj);
   git(['config', 'user.email', 'sa-kit@example.local'], proj);
   git(['config', 'user.name', 'SA-Kit Smoke'], proj);
   writeFileSync(
     join(proj, 'sa-kit.config.json'),
-    JSON.stringify({ include: ['spec/**/*.md'] }, null, 2),
+    JSON.stringify({ include: ['spec/**/*.md'], trace: { strict: true } }, null, 2),
     'utf8',
   );
   // Базовая ревизия.
   writeFileSync(
     join(proj, 'spec', 'FR-001.md'),
-    DOC('FR-001', 'Система обрабатывает заявку.', 'AC1: Ответ за 2 секунды.'),
+    DOC('FR-001', 'Система должна отвечать не более чем за 2 с.', 'AC1: Ответ за 2 секунды.'),
     'utf8',
   );
   writeFileSync(
@@ -74,14 +74,43 @@ try {
     DOC('US-001', 'Как пользователь, я хочу подавать заявку, чтобы получить услугу.', 'AC1: Заявка создаётся за 2 секунды.'),
     'utf8',
   );
+  writeFileSync(
+    join(proj, 'spec', 'tests', 'TC-001.md'),
+    '---\nid: TC-001\ntype: test-case\ntitle: Тест оплаты\nstatus: draft\ncovers: FR-001.AC1\n---\n\n# TC-001\n\ncovers FR-001.AC1\n',
+    'utf8',
+  );
   git(['add', '-A'], proj);
   git(['commit', '-m', 'base'], proj);
   const base = git(['rev-parse', 'HEAD'], proj);
 
-  // Новая ревизия в working tree: FR-001 меняет AC и заменяет FR-002; добавляется US-003.
+  // F-74.3: BOM базовой ревизии (версии/статусы/покрытие).
+  const baseBomRun = await runCli(['release-bom', '--format', 'json'], proj);
+  let baseBom = null;
+  try {
+    baseBom = JSON.parse(baseBomRun.stdout);
+  } catch {
+    baseBom = null;
+  }
+  check(
+    'F-74.3: release-bom базовой ревизии содержит версии/статусы/покрытие AC',
+    baseBomRun.status === 0 &&
+      baseBom?.summary?.requirements === 3 &&
+      baseBom?.entries?.find((e) => e.id === 'FR-001')?.version === '1' &&
+      baseBom?.entries?.find((e) => e.id === 'FR-001')?.ac?.covered === 1,
+    `status=${baseBomRun.status} reqs=${baseBom?.summary?.requirements} covered=${baseBom?.entries?.find((e) => e.id === 'FR-001')?.ac?.covered}`,
+  );
+
+  // Новая ревизия: FR-001 ужесточает порог и AC, заменяет FR-002, поднимает версию/статус; добавлен US-003.
   writeFileSync(
     join(proj, 'spec', 'FR-001.md'),
-    DOC('FR-001', 'Система обрабатывает заявку.', 'AC1: Ответ за 1 секунду.', 'supersedes: FR-002\n'),
+    DOC(
+      'FR-001',
+      'Система должна отвечать не более чем за 1 с.',
+      'AC1: Ответ за 1 секунду.',
+      'supersedes: FR-002\n',
+      '2',
+      'approved',
+    ),
     'utf8',
   );
   rmSync(join(proj, 'spec', 'FR-002.md'), { force: true });
@@ -127,13 +156,92 @@ try {
     `status=${mdRun.status}`,
   );
 
+  // F-74.2: breaking-эвристики + draft-предложения; superseded не даёт ложного requirement-removed.
+  const kinds = (notes?.breaking ?? []).map((b) => `${b.id}:${b.kind}`);
+  const proposalsValid =
+    Array.isArray(notes?.breaking) &&
+    notes.breaking.length > 0 &&
+    notes.breaking.every(
+      (b) =>
+        !b.proposal ||
+        (typeof b.proposal.text === 'string' &&
+          b.proposal.text.length > 0 &&
+          typeof b.proposal.evidenceQuote === 'string' &&
+          b.proposal.evidenceQuote.length > 0),
+    );
+  check(
+    'F-74.2: breaking находит ac-removed и threshold-tightened, не флагает superseded, идеи через draft-контракт',
+    jsonRun.status === 0 &&
+      kinds.includes('FR-001:ac-removed') &&
+      kinds.includes('FR-001:threshold-tightened') &&
+      !kinds.some((k) => k.endsWith(':requirement-removed')) &&
+      proposalsValid &&
+      md.includes('## Разрушающие изменения') &&
+      md.includes('Предложение (draft):'),
+    `kinds=${kinds.join(',')} proposals=${proposalsValid}`,
+  );
+
+  // F-74.3: BOM новой ревизии (md + json) — версии/статусы/новое требование/покрытие.
+  const bomRun = await runCli(['release-bom', '--format', 'json'], proj);
+  const bomMdRun = await runCli(['release-bom', '--format', 'md'], proj);
+  let bom = null;
+  try {
+    bom = JSON.parse(bomRun.stdout);
+  } catch {
+    bom = null;
+  }
+  const fr1 = bom?.entries?.find((e) => e.id === 'FR-001');
+  check(
+    'F-74.3: release-bom-reflecting версии/статусы/покрытие и md-таблица',
+    bomRun.status === 0 &&
+      bomMdRun.status === 0 &&
+      bom?.summary?.requirements === 3 &&
+      fr1?.version === '2' &&
+      fr1?.status === 'approved' &&
+      fr1?.ac?.covered === 1 &&
+      bom.entries.some((e) => e.id === 'US-003') &&
+      !bom.entries.some((e) => e.id === 'FR-002') &&
+      bomMdRun.stdout.includes('# Спецификация релиза (BOM)') &&
+      bomMdRun.stdout.includes('| FR-001 | prd | FR-001 | approved | 2 |'),
+    `status=${bomRun.status}/${bomMdRun.status} reqs=${bom?.summary?.requirements} fr1=${fr1?.version}/${fr1?.status}/ac=${fr1?.ac?.covered}`,
+  );
+
+  // Косметическая правка после коммита новой ревизии → ни breaking, ни смысловых изменений.
+  git(['add', '-A'], proj);
+  git(['commit', '-m', 'after'], proj);
+  const after = git(['rev-parse', 'HEAD'], proj);
+  const us1Path = join(proj, 'spec', 'US-001.md');
+  writeFileSync(us1Path, `${readFileSync(us1Path, 'utf8')}  \n`, 'utf8');
+  const cosmetic = await runCli(['release-notes', '--since', after, '--format', 'json'], proj);
+  let cosmeticJson = null;
+  try {
+    cosmeticJson = JSON.parse(cosmetic.stdout);
+  } catch {
+    cosmeticJson = null;
+  }
+  check(
+    'F-74.2/F-74.3: ложных breaking/изменений на косметике нет',
+    cosmetic.status === 0 &&
+      Array.isArray(cosmeticJson?.breaking) &&
+      cosmeticJson.breaking.length === 0 &&
+      (cosmeticJson?.added ?? []).length === 0 &&
+      (cosmeticJson?.removed ?? []).length === 0 &&
+      (cosmeticJson?.superseded ?? []).length === 0 &&
+      (cosmeticJson?.acChanged ?? []).length === 0,
+    `status=${cosmetic.status} breaking=${cosmeticJson?.breaking?.length} added=${cosmeticJson?.added?.length}`,
+  );
+
   const noSince = await runCli(['release-notes'], proj);
   const badRef = await runCli(['release-notes', '--since', 'no-such-ref'], proj);
   const badFormat = await runCli(['release-notes', '--since', base, '--format', 'xml'], proj);
+  const badBomFormat = await runCli(['release-bom', '--format', 'xml'], proj);
   check(
-    'F-74.1: ошибки входа (без --since / битый реф / битый формат) → exit 2',
-    noSince.status === 2 && badRef.status === 2 && badFormat.status === 2,
-    `noSince=${noSince.status} badRef=${badRef.status} badFormat=${badFormat.status}`,
+    'ошибки входа (без --since / битый реф / битый формат) → exit 2',
+    noSince.status === 2 &&
+      badRef.status === 2 &&
+      badFormat.status === 2 &&
+      badBomFormat.status === 2,
+    `noSince=${noSince.status} badRef=${badRef.status} badFormat=${badFormat.status} badBom=${badBomFormat.status}`,
   );
 } catch (err) {
   check(

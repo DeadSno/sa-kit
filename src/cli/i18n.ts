@@ -568,6 +568,14 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Не удалось разрешить git-реф', 'Cannot resolve git ref'],
   ['не git-репозиторий', 'not a git repository'],
 
+  // F-74.2/F-74.3: breaking-эвристики и BOM «спецификация релиза».
+  [
+    'BOM «спецификация релиза»: требования, версии, статусы и покрытие (F-74.3)',
+    'Release BOM: requirements, versions, statuses and coverage (F-74.3)',
+  ],
+  ['release-bom: записан', 'release-bom: written'],
+  ['ожидается json|md', 'expected json|md'],
+
   // F-55.2: импорт диаграмм.
   [
     'импорт диаграммы (BPMN/draw.io/Structurizr/IDEF) как узлов графа, повторяемая (F-55.2)',

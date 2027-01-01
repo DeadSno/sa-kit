@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 199;
-после `77646aa`): `npm test` 686/686, `npm run typecheck`, `npm run lint` (0 ошибок),
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 200;
+после `ffc6dbe`): `npm test` 693/693, `npm run typecheck`, `npm run lint` (0 ошибок),
 `npm run build`, 13 `scripts/*-physical-test.mjs` PASS (включая `release-notes-physical-test.mjs`
-по F-74.1) + `scripts/pack-domain-smoke.mjs` (закрытая F-81.2), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+по закрытой F-74) + `scripts/pack-domain-smoke.mjs` (закрытая F-81), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -21,7 +21,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-68, F-69, F-70 |
-| Паки, граф, процесс | F-73, F-74, F-75, F-80, F-93 |
+| Паки, граф, процесс | F-73, F-75, F-80, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -122,17 +122,6 @@ FP/FN (`sa-kit fp-fn-report`) есть.
 - **F-73.2**: CLI `sa-kit risk [--since] [--top] [--format text|json|html]` +
   секция в dashboard; физический прогон на git-фикстуре с churn+gaps+центральностью,
   детерминизм при равных входах.
-
-### Задача F-74 (F): Requirements BOM и breaking-change детектор
-`semantic-diff` умеет снапшоты и сравнение, `buildRequirementGraph` и
-`supersedes`-цепочки есть; `sa-kit release-notes --since <ref>` (added/removed/
-superseded/AC-changed, md/json) реализован в проходе 199 на `src/core/release-notes`.
-- **F-74.2**: эвристики breaking: удалён AC, усилена модальность (`should→shall`),
-  удалено требование без `supersedes`; ужесточён числовой порог — после F-63.1.
-  Предложение `supersedes`/бампа версии через draft-контракт, без автоправки.
-- **F-74.3**: BOM-экспорт «спецификация релиза» (требования + версии + статусы +
-  покрытие, json/md); физический сценарий на двух ревизиях фикстуры, ложных
-  на косметике нет.
 
 ### Задача F-75 (P1): compliance evidence bundle
 Трассировка, approvals/DoR/DoD (`review-status`), baseline и provenance правил

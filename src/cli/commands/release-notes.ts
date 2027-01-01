@@ -4,7 +4,9 @@ import type { Command } from 'commander';
 import {
   buildReleaseNotes,
   createSemanticSnapshot,
+  detectBreakingChanges,
   docsOfInputs,
+  formatBreakingMd,
   formatReleaseNotesMd,
   workspaceFor,
 } from '../../core/index.js';
@@ -107,7 +109,10 @@ export function registerReleaseNotesCommand(
           createSemanticSnapshot(afterDocs),
           { since, afterDocs },
         );
-        io.log(format === 'json' ? JSON.stringify(notes, null, 2) : formatReleaseNotesMd(notes));
+        // F-74.2: эвристики breaking + draft-предложения (без автоправки файлов).
+        const breaking = detectBreakingChanges(notes, beforeDocs, afterDocs);
+        const md = `${formatReleaseNotesMd(notes)}\n${formatBreakingMd(breaking)}`.trimEnd();
+        io.log(format === 'json' ? JSON.stringify({ ...notes, breaking }, null, 2) : `${md}\n`);
       } catch (err) {
         io.fail(err instanceof Error ? err.message : String(err));
       }

@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (200): закрытие F-74 (breaking-эвристики и BOM)
+
+- **F-74.2**: `detectBreakingChanges` в `src/core/release-notes/index.ts` поверх `ReleaseNotes` и пар документов: удалённый AC (`ac-removed`), усиление модальности `should→shall` / `рекомендуется→должен` (`modality-tightened`, по формулировке без frontmatter и секций), удалённое требование без `supersedes` (`requirement-removed`), ужесточённый числовой порог (`threshold-tightened`, по `extractIntervalConstraints` из F-63.1 — сравнение `low`/`high` при совпадении нормализованного `key`). Для каждой находки формируется предложение в draft-контракте (`{text, evidenceQuote}` — дословная цитата исходника, ≤300 символов), без автоправки файлов; `formatBreakingMd` добавляет раздел в отчёт. `release-notes` выводит `breaking` в JSON и markdown.
+- **F-74.3**: новый `src/core/release-notes/bom.ts` — `buildReleaseBom(docs, trace?)` (ID/тип/заголовок/статус/версия/приоритет/путь, AC всего·измеримых·покрытых, тесты; TC-документы исключены из requirements) и `formatReleaseBomMd` (таблица с экранированием `|`). Команда `sa-kit release-bom [--format json|md] [--output <file>] [paths...]` подтягивает `traceRequirements({includeDocs: true})` для покрытия AC×TC; EN-фразы и строка в `docs/INTEGRATION.md`.
+- **Тесты/физика**: `tests/unit/release-notes.test.ts` +4 кейса breaking (удалённый AC/требование с draft-цитатой, should→shall и косметика, ужесточённый порог, md), новый `tests/unit/release-bom.test.ts` (3 кейса: поля/покрытие с `mention`-фильтром, без trace, md-экранирование). `scripts/release-notes-physical-test.mjs` расширен до 7 проверок на двух git-ревизиях: BOM до/после (версия 1→2, статус draft→approved, покрытие AC из TC-001 в strict-trace), breaking `ac-removed`+`threshold-tightened` без ложного `requirement-removed` на superseded, отсутствие ложных находок на косметике; `release-bom --help` добавлен в EN-сканирование.
+- Задача **F-74 закрыта целиком** (F-74.1 проход 199, F-74.2/F-74.3 проход 200); удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**693/693**, 70 файлов), `npm run build`, `node scripts/release-notes-physical-test.mjs` (7/7 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (199): F-74.1 (`sa-kit release-notes --since <ref>`)
 
 - **F-74.1**: новый `src/core/release-notes/index.ts` — `buildReleaseNotes(before, after, {since, afterDocs|supersededIds})` поверх `diffSemanticSnapshots`: `added`, `removed`, `superseded` (удалённые ID, объявленные в `supersedes` новой ревизии — `collectSupersededIds` читает frontmatter и прозу), `acChanged` (сгруппированные добавленные/удалённые AC) и полный `semantic`-diff; `formatReleaseNotesMd` — детерминированный md-отчёт по четырём разделам.
