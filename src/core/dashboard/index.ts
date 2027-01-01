@@ -297,6 +297,8 @@ export function renderDashboardHtml(
     report?: Report;
     baselineDiff?: BaselineDiffSummary;
     registry?: RegistryOwnerRow[];
+    /** F-73.2: секция Risk Radar (топ требований по индексу риска). */
+    risk?: import('../risk/index.js').RiskReport;
   } = {},
 ): string {
   const title = opts.title ?? 'SA-Kit — качество требований';
@@ -427,6 +429,17 @@ export function renderDashboardHtml(
     registryBlock = `<h2>Владельцы и сроки реестров</h2><table><thead><tr><th>ID</th><th>Файл</th><th>Реестр</th><th>Владелец</th><th>Срок</th><th>Статус</th><th>Просрочен</th></tr></thead><tbody>${registryRows}</tbody></table>`;
   }
 
+  let riskBlock = '';
+  if (opts.risk && opts.risk.items.length > 0) {
+    const riskRows = opts.risk.top
+      .map(
+        (r) =>
+          `<tr><td>${escapeHtml(r.id)}</td><td>${r.score}</td><td>${r.volatility}</td><td>${r.centrality}</td><td>${r.uncovered}</td><td>${r.semanticChange}</td><td>${escapeHtml(r.reasons.join('; '))}</td></tr>`,
+      )
+      .join('\n');
+    riskBlock = `<h2>Risk Radar${opts.risk.since ? ` (с ${escapeHtml(opts.risk.since)})` : ''}</h2><table><thead><tr><th>ID</th><th>Риск</th><th>Volatility</th><th>Центральность</th><th>Без покрытия</th><th>Семантика</th><th>Факторы</th></tr></thead><tbody>${riskRows}</tbody></table>`;
+  }
+
   return `<!doctype html>
 <html lang="ru">
 <head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
@@ -445,6 +458,7 @@ ${blockersBlock}
 ${registryBlock}
 ${baselineBlock}
 ${worstFiles}
+${riskBlock}
 </body>
 </html>
 `;

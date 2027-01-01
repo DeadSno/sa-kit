@@ -9,6 +9,7 @@ import {
   evaluateGatePolicy,
   loadBaseline,
   parseHistory,
+  type RiskReport,
   renderDashboardHtml,
   type runStructural,
   summarizeHistoryBy,
@@ -32,6 +33,7 @@ export function registerDashboardCommand(
     .option('--out <path>', 'куда писать HTML (по умолчанию dashboard.html)')
     .option('--report <path>', 'JSON-отчёт lint --format json для блока худших файлов')
     .option('--baseline <path>', 'baseline для отчёта baseline↔current (с --report)')
+    .option('--risk <path>', 'JSON-отчёт sa-kit risk --format json для секции Risk Radar (F-73.2)')
     .option('--config <path>', 'путь к sa-kit.config.json (для сводки реестров)')
     .option('--format <format>', 'html|json', 'html')
     .action((history: string, opts) => {
@@ -119,6 +121,11 @@ export function registerDashboardCommand(
             report: currentReport,
             baselineDiff,
             registry: registryRows,
+            ...(typeof opts.risk === 'string' && opts.risk
+              ? {
+                  risk: JSON.parse(readFileSync(resolve(cwd, opts.risk), 'utf8')) as RiskReport,
+                }
+              : {}),
           }),
         );
         io.log(`Дашборд записан: ${outPath} (прогонов: ${entries.length})`);

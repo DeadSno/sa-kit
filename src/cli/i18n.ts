@@ -611,6 +611,20 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ['Неизвестный домен', 'Unknown domain'],
   ['evidence: записан', 'evidence: written'],
   ['артефактов', 'artifacts'],
+  [
+    'Risk Radar: churn × центральность × пробелы покрытия × семантика (F-73.2)',
+    'Risk Radar: churn × centrality × coverage gaps × semantics (F-73.2)',
+  ],
+  [
+    'git-реф для семантического флага изменений и метки среза',
+    'git ref for semantic change flag and snapshot label',
+  ],
+  ['сколько требований показать в тексте/HTML', 'how many requirements to show in text/HTML'],
+  ['Не удалось разрешить --since', 'Cannot resolve --since'],
+  [
+    'JSON-отчёт sa-kit risk --format json для секции Risk Radar (F-73.2)',
+    'JSON report from sa-kit risk --format json for the Risk Radar section (F-73.2)',
+  ],
   ['семантика по изменённым документам', 'semantic review for changed documents'],
   ['остальные из кэша без вызовов провайдера', 'the rest from cache without provider calls'],
   ['Очередь FP/FN не найдена:', 'FP/FN queue not found:'],

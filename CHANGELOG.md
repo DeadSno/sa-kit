@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (205): закрытие F-73 (Risk Radar)
+
+- **F-73.1**: новый `src/core/risk/index.ts` — `computeGraphCentrality` (детерминированный power-iteration PageRank: 20 итераций, затухание 0.85, сортированные узлы/рёбра, нормализация суммы в 1) и `computeRiskRadar`: индекс риска `100 × (0.30·volatilityNorm + 0.30·centralityNorm + 0.25·(1−coverage) + 0.15·semanticChange)` с нормировкой churn по `commitsPer30Days`, PageRank по максимуму, покрытием из `TraceReport` и флагом изменений из `SemanticDiff` (`semanticChangedIds`); веса переопределяются через `weights`; в список не попадают AC/дефекты/TC-узлы.
+- **F-73.2**: CLI `sa-kit risk [--since <ref>] [--top <n>] [--format text|json|html]` (`src/cli/commands/risk.ts`) — git log по файлам (churn), граф, trace и семантический diff между `<ref>` и воркспейсом при `--since`; `renderDashboardHtml` дополнен секцией Risk Radar, а `dashboard --risk <risk.json>` подключает отчёт; EN-фразы в `i18n.ts`, строка в `docs/INTEGRATION.md`.
+- **Тесты/физика**: `tests/unit/risk.test.ts` (4 кейса: детерминизм и сумма PageRank, индекс с churn/покрытием/семантикой, сбор ID diff, секция dashboard); `scripts/risk-physical-test.mjs` (5/5 PASS на git-фикстуре с 3 коммитами churn, графом `derives` и TC: детерминизм двух прогонов, лидерство FR-001, `--since` с семантическим флагом, text/html/`--top`, секция в `dashboard --risk`, exit 2 на битом ref/формате). Скрипт подключён в `ci.yml`/`release.yml`; `risk --help` добавлен в EN-сканирование.
+- Задача **F-73 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**738/738**, 74 файла), `npm run build`, `node scripts/risk-physical-test.mjs` (5/5 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (204): закрытие F-80 (expression-DSL паков)
 
 - **F-80.1**: новый `src/core/config/expression.ts` — безопасный mini-expression язык для кастомных правил (`kind=expression` в `CustomRuleSchema`, 13-й вид): `priority >= 3 and due < today() + 30d`, `status == "approved" or (version >= 2 and not expired)`; сравнения `>= <= > < == !=`, `and`/`or`/`not`, скобки, скалярные поля frontmatter, числа, строки в кавычках, `today()` с `±Nd`. Ограниченный рекурсивный парсер (без `eval`/`Function`/IO/циклов), гард длины/токенов/узлов/глубины (300/64/32/6) подключён к `validateCustomRules` с сообщением `Правило <id> в <файле>`; отсутствующее поле не вызывает ложной находки. Исполнение в `customRuleDiagnostics` с часами `ctx.now`; перегенерирована JSON-схема.

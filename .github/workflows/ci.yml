@@ -79,6 +79,8 @@ jobs:
         run: node scripts/release-notes-physical-test.mjs
       - name: Evidence bundle physical test (F-75, aspice)
         run: node scripts/evidence-physical-test.mjs
+      - name: Risk Radar physical test (F-73, git-фикстура)
+        run: node scripts/risk-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

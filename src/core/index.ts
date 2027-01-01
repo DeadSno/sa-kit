@@ -26,6 +26,7 @@ export * from './parser/index.js';
 export * from './release-notes/index.js';
 export * from './reporter/index.js';
 export * from './review-workflow/index.js';
+export * from './risk/index.js';
 export * from './rules/catalog.js';
 export * from './rules/domain-metrics.js';
 export * from './rules/index.js';
