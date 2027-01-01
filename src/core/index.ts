@@ -8,6 +8,7 @@ export * from './draft/index.js';
 export * from './ears/index.js';
 export * from './elicitation/index.js';
 export * from './embeddings/index.js';
+export * from './evidence/index.js';
 export * from './exporter/index.js';
 export * from './fixer/index.js';
 export * from './gate/index.js';

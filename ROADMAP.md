@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 202;
-после `2b90763`): `npm test` 708/708, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 13 `scripts/*-physical-test.mjs` PASS (включая `semantic-physical-test.mjs`
-с F-68/F-70) + `scripts/pack-domain-smoke.mjs` (закрытая F-81), `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-01, проход 203;
+после `28d2271`): `npm test` 711/711, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 14 `scripts/*-physical-test.mjs` PASS (включая `evidence-physical-test.mjs`
+по закрытой F-75) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -21,7 +21,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | F-63, F-66 |
 | Семантика, MCP/LSP | F-69 |
-| Паки, граф, процесс | F-73, F-75, F-80, F-93 |
+| Паки, граф, процесс | F-73, F-80, F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -98,15 +98,6 @@ SA-STR-057 (интервальные границы кросс-документ�
 - **F-73.2**: CLI `sa-kit risk [--since] [--top] [--format text|json|html]` +
   секция в dashboard; физический прогон на git-фикстуре с churn+gaps+центральностью,
   детерминизм при равных входах.
-
-### Задача F-75 (P1): compliance evidence bundle
-Трассировка, approvals/DoR/DoD (`review-status`), baseline и provenance правил
-есть; упаковщика для аудитора нет.
-- **F-75.1**: CLI `sa-kit evidence --domain gost|aspice|iec62304 [--since]
-  [--out bundle.zip]`: матрица трассировки, approval-состояния, baseline-diff,
-  DoR/DoD, provenance правил, manifest с SHA256 каждого артефакта и HTML-оглавление.
-- **F-75.2**: физический прогон на `init --domain-template aspice --full`:
-  все ссылки манифеста валидны, комплект проходит доменный lint.
 
 ### Задача F-80 (F): expression-DSL паков
 `CustomRuleSchema` (`src/core/config/schemas.ts:12-75`) — 12 `kind`, все условия

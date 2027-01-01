@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (203): закрытие F-75 (compliance evidence bundle)
+
+- **F-75.1**: новый `src/core/evidence/index.ts` — `buildEvidenceBundle(input)` собирает детерминированный набор артефактов: `traceability.csv` (`formatTraceCsv`), `approvals.json` (approval + DoR/DoD + опционально комментарии ревью), `baseline-diff.json` (suppressed/newViolations/resolvedBaseline по отпечаткам), `dor-dod.json`, `rules-provenance.json` (каталог правил, доменные правила профиля и опциональный корпус `buildRuleProvenance`), `index.html` (оглавление со ссылками и сводкой) и `manifest.json` (SHA256/байты каждого артефакта, кроме самого manifest, без временных меток). CLI `sa-kit evidence --domain gost|aspice|iec62304 [--since <ref>] [--out bundle.zip] [--baseline <path>] [--review <path>] [--provenance <path>]` (`src/cli/commands/evidence.ts`) применяет доменный профиль, считает `runStructural`/`traceRequirements({includeDocs: true})` и пишет ZIP через собственный `writeZipEntries`; EN-фразы в `i18n.ts`, строка в `docs/INTEGRATION.md`.
+- **F-75.2**: `scripts/evidence-physical-test.mjs` — `init --domain-template aspice --full` → доменный `lint` (exit 0) → `lint --baseline-update` → `evidence --domain aspice --since v0.0.6 --baseline .sa-kit-baseline.json --out bundle.zip`; проверены чтение ZIP, совпадение SHA256 всех 6 артефактов manifest, валидность ссылок HTML, заполненность артефактов и exit 2 на неизвестном домене (5/5 PASS). Скрипт подключён в `ci.yml`/`release.yml`; `evidence --help` добавлен в EN-сканирование `cli-physical`.
+- **Юниты:** `tests/unit/evidence.test.ts` (3 кейса: состав и SHA256 manifest, HTML-оглавление, ZIP/readZipEntries). Задача **F-75 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**711/711**, 72 файла), `npm run build`, `node scripts/evidence-physical-test.mjs` (5/5 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (202): закрытие F-70 (контекстное host-ревью и diff-aware семантика)
 
 - **F-70.1**: новый `src/core/semantic/context.ts` — `buildSemanticContext(doc, {glossaryTerms, docs, graph, maxContextChars, maxNeighbors})`: встречающиеся термины глоссария (preferred + запрещённые синонимы), граф-соседи `supersedes/refines/derives` в обе стороны и связанные через граф NFR со сниппетами формулировок; детерминированный отбор (приоритет отношений → сортировка по ID) и жёсткий бюджет символов (`semantic.contextMaxChars`, по умолчанию 4000; перегенерирована JSON-схема). `buildSemanticPrompt`/`buildSemanticBatchPrompt` принимают `context` и вставляют его справочным блоком вне документа (`evidenceQuote`-контракт без изменений); `assessDocument` включает контекст в промпт и ключ кэша. Подключено во всех каналах: CLI `lint` (граф строится один раз на прогон), LSP (по всем документам воркспейса), MCP `sa_semantic_start`.

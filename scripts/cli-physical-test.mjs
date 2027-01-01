@@ -1131,6 +1131,7 @@ try {
     await runCli(['release-notes', '--help'], cliEnProj),
     await runCli(['release-bom', '--help'], cliEnProj),
     await runCli(['semantic-calibrate', '--help'], cliEnProj),
+    await runCli(['evidence', '--help'], cliEnProj),
     await runCli(['review-notify', '--help'], cliEnProj),
     await runCli(['ears-compile', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),

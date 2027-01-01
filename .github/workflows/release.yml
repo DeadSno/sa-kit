@@ -69,6 +69,7 @@ jobs:
           node scripts/docx-export-physical-test.mjs
           node scripts/pack-domain-smoke.mjs
           node scripts/release-notes-physical-test.mjs
+          node scripts/evidence-physical-test.mjs
       - name: Pack smoke
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"

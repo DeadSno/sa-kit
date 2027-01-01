@@ -7,6 +7,7 @@ import { registerDoctorCommand } from './commands/doctor.js';
 import { registerDraftCommand } from './commands/draft.js';
 import { registerEarsCompileCommand } from './commands/ears-compile.js';
 import { registerElicitationCommand } from './commands/elicitation.js';
+import { registerEvidenceCommand } from './commands/evidence.js';
 import { registerExchangeCommand, registerTestManagementCommand } from './commands/exchange.js';
 import { registerExplainCommand } from './commands/explain.js';
 import { registerGraphCommand } from './commands/graph.js';
@@ -87,5 +88,6 @@ registerReleaseBomCommand(program, cliIo, collector);
 registerReviewNotifyCommand(program, cliIo, collector);
 registerKataCommand(program, cliIo);
 registerEarsCompileCommand(program, cliIo, collector);
+registerEvidenceCommand(program, cliIo, collector);
 
 await program.parseAsync(process.argv);
