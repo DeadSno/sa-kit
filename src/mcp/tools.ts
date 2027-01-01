@@ -46,6 +46,7 @@ import {
   type SaKitConfig,
   SEMANTIC_RULES,
   saveBaseline,
+  semanticContextForDoc,
   TARGET_TEMPLATES,
   TEMPLATES,
   traceRequirements,
@@ -296,13 +297,24 @@ export async function callTool(
         fieldMap: config.frontmatterFieldMap,
         prefixes: config.ids.prefixes,
       });
+      // F-70.1: справочный контекст (глоссарий/соседи/NFR) по воркспейсу.
+      const wsDocs = docsOfInputs(workspaceFor(root).listInputs(), config);
+      const allDocs = wsDocs.some((d) => d.path === parsed.path) ? wsDocs : [...wsDocs, parsed];
+      const context = semanticContextForDoc(parsed, allDocs, config.glossary.terms, {
+        ...(config.semantic.contextMaxChars !== undefined
+          ? { maxContextChars: config.semantic.contextMaxChars }
+          : {}),
+      });
       return {
         docHash: createHash('sha256').update(doc.source).digest('hex'),
-        prompt: buildSemanticPrompt({
-          id: parsed.frontmatter?.id ?? null,
-          path: doc.path,
-          source: doc.source,
-        }),
+        prompt: buildSemanticPrompt(
+          {
+            id: parsed.frontmatter?.id ?? null,
+            path: doc.path,
+            source: doc.source,
+          },
+          context ? { context } : {},
+        ),
         outputSchema: FINDINGS_JSON_SCHEMA,
         privacyNote:
           'sa-kit не отправляет документ в сеть в этом режиме; решает модель вашего MCP-клиента.',

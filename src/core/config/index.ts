@@ -340,6 +340,8 @@ export const SaKitConfigSchema = z.strictObject({
       maxCalls: z.number().int().positive().optional(),
       // F-68.1: opt-in self-consistency — число независимых прогонов модели на документ.
       samples: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
+      // F-70.1: бюджет справочного контекста промпта (глоссарий/соседи/NFR), символов.
+      contextMaxChars: z.number().int().positive().optional(),
     })
     .default(() => ({
       mode: 'off' as const,

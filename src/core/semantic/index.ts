@@ -15,6 +15,14 @@ export {
   type SemanticCalibration,
 } from './calibrate.js';
 export {
+  buildSemanticContext,
+  DEFAULT_CONTEXT_CHARS,
+  DEFAULT_MAX_NEIGHBORS,
+  type GlossaryTermLike,
+  type SemanticContextOptions,
+  semanticContextForDoc,
+} from './context.js';
+export {
   BATCH_FINDINGS_JSON_SCHEMA,
   buildFixPrompt,
   buildSemanticBatchPrompt,
@@ -785,8 +793,9 @@ export function createAgentProvider(opts: AgentOptions): SemanticProvider {
 export async function reviewWithHostModel(
   doc: { id?: string | null; path: string; source: string },
   sendPrompt: (prompt: string) => Promise<string>,
+  opts: { context?: string } = {},
 ): Promise<{ diagnostics: Diagnostic[]; accepted: number; dropped: number }> {
-  const prompt = buildSemanticPrompt(doc);
+  const prompt = buildSemanticPrompt(doc, opts.context ? { context: opts.context } : {});
   const text = await sendPrompt(prompt);
   const validated = validateFindings(extractJson(text), doc.source);
   return {
@@ -801,6 +810,13 @@ export interface AssessOptions {
   allowErrorSeverity?: boolean;
   /** F-68.1: opt-in число независимых прогонов (2|3); при 1 поведение прежнее. */
   samples?: 1 | 2 | 3;
+  /** F-70.1: справочный контекст (глоссарий/соседи/NFR) — включается в промпт и ключ кэша. */
+  context?: string;
+  /**
+   * F-70.2: diff-aware семантика — для неизменённых документов результат берётся
+   * только из кэша; при промахе кэша провайдер НЕ вызывается (пустой результат).
+   */
+  cacheOnly?: boolean;
 }
 
 export interface MergeOptions {
@@ -852,7 +868,8 @@ export async function assessDocument(
   doc: { id?: string | null; path: string; source: string },
   opts: AssessOptions = {},
 ): Promise<ValidateResult> {
-  const prompt = buildSemanticPrompt(doc);
+  const contextText = opts.context?.trim() ? opts.context.trim() : undefined;
+  const prompt = buildSemanticPrompt(doc, contextText ? { context: contextText } : {});
   const samples = opts.samples ?? 1;
   const cache = opts.cache;
   const key = cache
@@ -860,7 +877,7 @@ export async function assessDocument(
         provider: provider.name,
         model: provider.model,
         promptVersion: PROMPTS_VERSION,
-        content: doc.source,
+        content: contextText ? `${doc.source}\n@@context@@\n${contextText}` : doc.source,
         ...(samples > 1 ? { samples } : {}),
       })
     : null;
@@ -879,8 +896,12 @@ export async function assessDocument(
       }
     }
   }
+  if (opts.cacheOnly) {
+    // F-70.2: неизменённый документ без записи кэша — без вызовов провайдера.
+    return { findings: [], dropped: 0 };
+  }
   if (samples > 1) {
-    // Каждый вызов идёт через тот же provider (бюджет maxCalls/budgetMs считает все sampлы).
+    // Каждый вызов идёт через тот же provider (бюджет maxCalls/budgetMs считает все прогоны).
     const rawSamples: unknown[] = [];
     for (let i = 0; i < samples; i++) {
       rawSamples.push(await provider.assessRaw(prompt));

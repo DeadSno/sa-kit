@@ -55,6 +55,7 @@ import {
   runStructural,
   type SaKitConfig,
   type SemanticProvider,
+  semanticContextForDoc,
   splitLargeDocument,
   tokenAtLine,
   traceRequirements,
@@ -711,6 +712,18 @@ export function createLspServer() {
         fieldMap: cfg.frontmatterFieldMap,
         prefixes: cfg.ids.prefixes,
       });
+      // F-70.1: справочный контекст по всем открытым/воркспейс-документам.
+      const allParsed = allInputs().map((i) =>
+        parseDocument(i.path, i.source, {
+          fieldMap: cfg.frontmatterFieldMap,
+          prefixes: cfg.ids.prefixes,
+        }),
+      );
+      const context = semanticContextForDoc(parsed, allParsed, cfg.glossary.terms, {
+        ...(cfg.semantic.contextMaxChars !== undefined
+          ? { maxContextChars: cfg.semantic.contextMaxChars }
+          : {}),
+      });
       const result = await assessDocument(
         resolved.provider,
         {
@@ -718,7 +731,7 @@ export function createLspServer() {
           path: rel,
           source,
         },
-        { samples: cfg.semantic.samples },
+        { samples: cfg.semantic.samples, ...(context ? { context } : {}) },
       );
       const semanticDiags = diagnosticsFromFindings(result.findings, source);
       semanticDiagsByUri.set(doc.uri, semanticDiags);

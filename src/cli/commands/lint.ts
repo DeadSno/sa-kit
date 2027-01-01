@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
   applyBaseline,
@@ -15,6 +15,8 @@ import {
   atomicWriteTextFileSync,
   baseId,
   buildFixPrompt,
+  buildRequirementGraph,
+  buildSemanticContext,
   buildWorkspaceIndex,
   CORE_VERSION,
   createBaseline,
@@ -27,6 +29,7 @@ import {
   loadBaseline,
   MAX_DOC_BYTES,
   mergeDiagnostics,
+  normalizeWorkspacePath,
   parseDocument,
   parseIsoDate,
   planFixes,
@@ -194,6 +197,10 @@ export function registerLintCommand(
     .option(
       '--as-of <date>',
       'срез корпуса на дату ГГГГ-ММ-ДД: исключить документы вне окна validFrom/validTo (F-76.3)',
+    )
+    .option(
+      '--since <ref>',
+      'семантика только по изменённым относительно <ref> документам; остальные — из кэша без вызовов провайдера (F-70.2)',
     )
     .option('--with-trace', 'учитывать покрытие тестами (SA-STR-024 «AC без TC»)')
     .option(
@@ -491,6 +498,21 @@ export function registerLintCommand(
           if (opts.dryRun && !opts.fixSemantic) {
             io.err('sa-kit: --dry-run без --fix-semantic игнорируется');
           }
+          // F-70.2: diff-aware семантика — изменённые относительно <ref> документы
+          // получают свежий обзор, остальные берутся из кэша без вызовов провайдера.
+          let sinceChanged: Set<string> | null = null;
+          const sinceArg = typeof opts.since === 'string' ? opts.since.trim() : '';
+          if (sinceArg) {
+            try {
+              const changed = changedFilesSinceMergeBase(cwd, sinceArg);
+              sinceChanged = new Set(
+                changed.paths.map((p) => normalizeWorkspacePath(relative(cwd, p))),
+              );
+            } catch (err) {
+              io.fail(err instanceof Error ? err.message : String(err));
+              return;
+            }
+          }
           const concurrency =
             (opts.semanticConcurrency as number | undefined) ?? config.semantic.concurrency;
           const budgetMs = (opts.semanticBudget as number | undefined) ?? config.semantic.budgetMs;
@@ -512,6 +534,29 @@ export function registerLintCommand(
             dir: resolve(cwd, config.cache.dir),
           });
           const byPath = new Map(inputs.map((i) => [i.path, i]));
+          // F-70.1: граф и контекст (глоссарий/соседи/NFR) строятся один раз на прогон.
+          const parsedAll = inputs.map((i) =>
+            parseDocument(i.path, i.source, {
+              fieldMap: config.frontmatterFieldMap,
+              prefixes: config.ids.prefixes,
+            }),
+          );
+          const semanticGraph = buildRequirementGraph(parsedAll);
+          const parsedByRealPath = new Map(
+            parsedAll.map((d) => [d.path.split('#')[0] ?? d.path, d] as const),
+          );
+          const contextFor = (realPath: string): string => {
+            const pdoc = parsedByRealPath.get(realPath);
+            if (!pdoc) return '';
+            return buildSemanticContext(pdoc, {
+              glossaryTerms: config.glossary.terms,
+              docs: parsedAll,
+              graph: semanticGraph,
+              ...(config.semantic.contextMaxChars !== undefined
+                ? { maxContextChars: config.semantic.contextMaxChars }
+                : {}),
+            });
+          };
           // Виртуальные документы коллекций (fr.md#FR-01) группируем по реальному
           // файлу: семантика гоняется один раз на файл, находки раскладываются
           // по виртуальным документам по строкам цитат.
@@ -531,6 +576,16 @@ export function registerLintCommand(
             );
             return false;
           });
+          if (sinceChanged) {
+            const changedSet = sinceChanged;
+            const changedCount = groupEntries.filter(([rp]) =>
+              changedSet.has(normalizeWorkspacePath(rp)),
+            ).length;
+            const unchangedCount = groupEntries.length - changedCount;
+            const msg = `--since ${sinceArg}: семантика по изменённым документам (${changedCount}), остальные из кэша без вызовов провайдера (${unchangedCount})`;
+            io.err(`sa-kit: ${msg}`);
+            pendingNotice = pendingNotice ? `${pendingNotice}; ${msg}` : msg;
+          }
           // P2-14.1: ограниченный параллелизм; результаты раскладываются в исходном
           // порядке групп, чтобы порядок слияния диагностик не зависел от гонки.
           const groupOutcomes = await mapWithConcurrency(
@@ -539,10 +594,18 @@ export function registerLintCommand(
             async ([realPath, fileReports]) => {
               const input = byPath.get(realPath) as { path: string; source: string };
               try {
+                const context = contextFor(realPath);
+                const isUnchanged =
+                  sinceChanged !== null && !sinceChanged.has(normalizeWorkspacePath(realPath));
                 const result = await assessDocument(
                   effectiveProvider,
                   { id: fileReports[0]?.id ?? null, path: realPath, source: input.source },
-                  { cache, samples: config.semantic.samples },
+                  {
+                    cache,
+                    samples: config.semantic.samples,
+                    ...(context ? { context } : {}),
+                    ...(isUnchanged ? { cacheOnly: true } : {}),
+                  },
                 );
                 return { realPath, fileReports, input, result, budgetSkipped: false as const };
               } catch (err) {

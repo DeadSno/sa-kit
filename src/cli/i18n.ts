@@ -586,6 +586,12 @@ export const CLI_EN_PHRASES: [string, string][] = [
     'direct|agent (по умолчанию — semantic.mode из конфига)',
     'direct|agent (default — semantic.mode from config)',
   ],
+  [
+    'семантика только по изменённым относительно <ref> документам; остальные — из кэша без вызовов провайдера (F-70.2)',
+    'semantic review only for documents changed since <ref>; the rest — from cache without provider calls (F-70.2)',
+  ],
+  ['семантика по изменённым документам', 'semantic review for changed documents'],
+  ['остальные из кэша без вызовов провайдера', 'the rest from cache without provider calls'],
   ['Очередь FP/FN не найдена:', 'FP/FN queue not found:'],
   ['(создайте через fp-fn-report)', '(create it with fp-fn-report)'],
   ['Очередь FP/FN пуста:', 'FP/FN queue is empty:'],

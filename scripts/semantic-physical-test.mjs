@@ -4,7 +4,7 @@
  * OpenAI-compatible API + НАСТОЯЩИЙ процесс dist/cli с --semantic direct --fix-semantic.
  * Использование: pnpm build && node scripts/semantic-physical-test.mjs
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,9 +16,11 @@ const cli = join(repoRoot, 'dist', 'cli', 'index.js');
 const QUOTE = 'система хорошо работала';
 const REPLACEMENT = 'показывает главную страницу не более чем за 2 секунды';
 
+const seenPrompts = [];
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c.toString('utf8')));
+  req.on('end', () => seenPrompts.push(body));
   req.on('end', () => {
     const findings = body.includes(QUOTE)
       ? [
@@ -274,6 +276,187 @@ try {
     'F-68.2: ошибки входа calibrate (нет очереди / битый формат) → exit 2',
     calMissing.status === 2 && calBadFormat.status === 2,
     `missing=${calMissing.status} badFormat=${calBadFormat.status}`,
+  );
+
+  // F-70.1: контекстно-зависимый промпт — глоссарий + граф-сосед + бюджет.
+  const ctxProj = join(tmp, 'context');
+  mkdirSync(join(ctxProj, 'spec'), { recursive: true });
+  writeFileSync(
+    join(ctxProj, 'spec', 'FR-001.md'),
+    '---\nid: FR-001\ntype: prd\ntitle: Оформление\nstatus: draft\n---\n\n# Оформление\n\nсистема хорошо работала над заказом.\n\n## Критерии приёмки\n\n- AC1: Ответ за 2 секунды.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(ctxProj, 'spec', 'FR-002.md'),
+    '---\nid: FR-002\ntype: prd\ntitle: Детализация заказа\nstatus: draft\nrelations:\n  - derives:FR-001\n---\n\n# Детализация заказа\n\nСистема детализирует заказ за 1 секунду.\n\n## Критерии приёмки\n\n- AC1: Виден за 1 секунду.\n\n## Негативный сценарий\n\nОшибка.\n',
+    'utf8',
+  );
+  const runLintCtx = (cfgPath) =>
+    new Promise((resolvePromise) => {
+      const child = spawn(
+        process.execPath,
+        [cli, 'lint', '--config', cfgPath, '--semantic', 'direct', '--format', 'json'],
+        { cwd: ctxProj, env: process.env },
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => (stdout += c.toString('utf8')));
+      child.stderr.on('data', (c) => (stderr += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ status: code, stdout, stderr }));
+    });
+  const ctxConfig = (extra = {}) =>
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      glossary: { terms: [{ preferred: 'заказ', forbidden: ['order'] }] },
+      semantic: {
+        mode: 'direct',
+        provider: 'openai-compatible',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'stub-model',
+        ...extra,
+      },
+      privacy: 'local-only',
+      cache: { enabled: false },
+    });
+  const fullCfg = join(ctxProj, 'sa-kit.config.json');
+  writeFileSync(fullCfg, ctxConfig(), 'utf8');
+  const beforePrompts = seenPrompts.length;
+  const ctxRun = await runLintCtx(fullCfg);
+  const captured = seenPrompts
+    .slice(beforePrompts)
+    .filter((p) => p.includes('Документ (FR-001)'))
+    .join('\n');
+  check(
+    'F-70.1: промпт содержит глоссарий и граф-соседа FR-002 (derives)',
+    ctxRun.status === 0 &&
+      captured.includes('Справочный контекст') &&
+      captured.includes('«заказ» (не использовать: order)') &&
+      captured.includes('FR-002') &&
+      captured.includes('derives'),
+    `status=${ctxRun.status} prompts=${seenPrompts.length - beforePrompts}`,
+  );
+
+  const tinyCfg = join(ctxProj, 'sa-kit-tiny.config.json');
+  writeFileSync(tinyCfg, ctxConfig({ contextMaxChars: 160 }), 'utf8');
+  const beforeTiny = seenPrompts.length;
+  const tinyRun = await runLintCtx(tinyCfg);
+  const capturedTiny = seenPrompts
+    .slice(beforeTiny)
+    .filter((p) => p.includes('Документ (FR-001)'))
+    .join('\n');
+  check(
+    'F-70.1: бюджет contextMaxChars=160 — глоссарий есть, соседи отсечены',
+    tinyRun.status === 0 &&
+      capturedTiny.includes('«заказ»') &&
+      !capturedTiny.includes('FR-002'),
+    `status=${tinyRun.status}`,
+  );
+
+  // F-70.2: lint --since <ref> — семантика только по изменённым, остальные из кэша.
+  const diffProj = join(tmp, 'diffaware');
+  mkdirSync(join(diffProj, 'spec'), { recursive: true });
+  const diffDoc = (id) =>
+    `---\nid: ${id}\ntype: prd\ntitle: ${id}\nstatus: draft\n---\n\n# ${id}\n\nсистема хорошо работала над делом.\n\n## Критерии приёмки\n\n- AC1: Ответ за 2 секунды.\n\n## Негативный сценарий\n\nОшибка.\n`;
+  writeFileSync(join(diffProj, 'spec', 'FR-001.md'), diffDoc('FR-001'), 'utf8');
+  writeFileSync(join(diffProj, 'spec', 'FR-002.md'), diffDoc('FR-002'), 'utf8');
+  const diffConfig = join(diffProj, 'sa-kit.config.json');
+  writeFileSync(
+    diffConfig,
+    JSON.stringify({
+      include: ['spec/**/*.md'],
+      semantic: {
+        mode: 'direct',
+        provider: 'openai-compatible',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'stub-model',
+      },
+      privacy: 'local-only',
+      cache: { enabled: true, dir: '.sa-kit/cache' },
+    }),
+    'utf8',
+  );
+  const gitDiff = (args) => {
+    const r = spawnSync('git', args, { cwd: diffProj, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
+    return r.stdout.trim();
+  };
+  gitDiff(['init']);
+  gitDiff(['config', 'user.email', 'sa-kit@example.local']);
+  gitDiff(['config', 'user.name', 'SA-Kit Smoke']);
+  gitDiff(['add', '-A']);
+  gitDiff(['commit', '-m', 'base']);
+  const runLintDiff = (args) =>
+    new Promise((resolvePromise) => {
+      const child = spawn(process.execPath, [cli, 'lint', ...args], {
+        cwd: diffProj,
+        env: process.env,
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => (stdout += c.toString('utf8')));
+      child.stderr.on('data', (c) => (stderr += c.toString('utf8')));
+      child.on('close', (code) => resolvePromise({ status: code, stdout, stderr }));
+    });
+
+  // Первый полный прогон греет кэш обоих документов.
+  const warm = await runLintDiff(['--config', diffConfig, '--semantic', 'direct', '--format', 'json']);
+  const warmReport = JSON.parse(warm.stdout);
+  const warmHas = (p) =>
+    (warmReport.files ?? []).some(
+      (f) => f.path.endsWith(p) && (f.diagnostics ?? []).some((d) => d.ruleId === 'SA-SEM-003'),
+    );
+  check(
+    'F-70.2: полный прогон греет кэш (находки по обоим документам)',
+    warm.status === 0 && warmHas('FR-001.md') && warmHas('FR-002.md'),
+    `status=${warm.status}`,
+  );
+
+  // Меняем только FR-001 (AC-строка; формулировка-сниппет контекста не меняется).
+  const fr1Path = join(diffProj, 'spec', 'FR-001.md');
+  writeFileSync(fr1Path, readFileSync(fr1Path, 'utf8').replace('Ответ за 2 секунды', 'Ответ за 3 секунды'), 'utf8');
+
+  const beforeSince = seenPrompts.length;
+  const sinceRun = await runLintDiff([
+    '--config',
+    diffConfig,
+    '--semantic',
+    'direct',
+    '--since',
+    'HEAD',
+    '--format',
+    'json',
+  ]);
+  const sinceReport = JSON.parse(sinceRun.stdout);
+  const sincePrompts = seenPrompts.slice(beforeSince);
+  const sinceHas = (p) =>
+    (sinceReport.files ?? []).some(
+      (f) => f.path.endsWith(p) && (f.diagnostics ?? []).some((d) => d.ruleId === 'SA-SEM-003'),
+    );
+  check(
+    'F-70.2: --since HEAD — провайдер вызван только для FR-001, FR-002 из кэша',
+    sinceRun.status === 0 &&
+      sincePrompts.some((p) => p.includes('Документ (FR-001)')) &&
+      !sincePrompts.some((p) => p.includes('Документ (FR-002)')) &&
+      sinceHas('FR-001.md') &&
+      sinceHas('FR-002.md') &&
+      sinceRun.stderr.includes('--since HEAD'),
+    `status=${sinceRun.status} prompts=${sincePrompts.length} fr1=${sinceHas('FR-001.md')} fr2=${sinceHas('FR-002.md')}`,
+  );
+
+  const badSince = await runLintDiff([
+    '--config',
+    diffConfig,
+    '--semantic',
+    'direct',
+    '--since',
+    'no-such-ref',
+    '--format',
+    'json',
+  ]);
+  check(
+    'F-70.2: битый --since ref → exit 2',
+    badSince.status === 2,
+    `status=${badSince.status}`,
   );
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);

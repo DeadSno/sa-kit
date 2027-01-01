@@ -103,6 +103,7 @@ export function buildFixPrompt(input: {
 
 export function buildSemanticBatchPrompt(
   docs: { id?: string | null; path: string; source: string }[],
+  opts: { context?: string } = {},
 ): string {
   const rules = SEMANTIC_RULES.map((r) => `- ${r.id}: ${r.title}`).join('\n');
   const { open, close } = delimiters();
@@ -123,15 +124,25 @@ export function buildSemanticBatchPrompt(
     'Правила:',
     rules,
     '',
+    ...(opts.context?.trim()
+      ? [
+          'Справочный контекст (глоссарий/связанные требования) — только для оценки согласованности; evidenceQuote по-прежнему бери из текста проверяемого документа:',
+          escapeDelimiters(opts.context.trim()),
+          '',
+        ]
+      : []),
     ...parts,
   ].join('\n');
 }
 
-export function buildSemanticPrompt(doc: {
-  id?: string | null;
-  path: string;
-  source: string;
-}): string {
+export function buildSemanticPrompt(
+  doc: {
+    id?: string | null;
+    path: string;
+    source: string;
+  },
+  opts: { context?: string } = {},
+): string {
   const rules = SEMANTIC_RULES.map((r) => `- ${r.id}: ${r.title}`).join('\n');
   const { open, close } = delimiters();
   const label = escapeDelimiters(doc.id ?? doc.path);
@@ -145,6 +156,13 @@ export function buildSemanticPrompt(doc: {
     'Правила:',
     rules,
     '',
+    ...(opts.context?.trim()
+      ? [
+          'Справочный контекст (глоссарий/связанные требования) — только для оценки согласованности; evidenceQuote по-прежнему бери из текста документа ниже:',
+          escapeDelimiters(opts.context.trim()),
+          '',
+        ]
+      : []),
     `Документ (${label}):`,
     open,
     escapeDelimiters(doc.source),

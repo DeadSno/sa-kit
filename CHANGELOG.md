@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-01 (202): закрытие F-70 (контекстное host-ревью и diff-aware семантика)
+
+- **F-70.1**: новый `src/core/semantic/context.ts` — `buildSemanticContext(doc, {glossaryTerms, docs, graph, maxContextChars, maxNeighbors})`: встречающиеся термины глоссария (preferred + запрещённые синонимы), граф-соседи `supersedes/refines/derives` в обе стороны и связанные через граф NFR со сниппетами формулировок; детерминированный отбор (приоритет отношений → сортировка по ID) и жёсткий бюджет символов (`semantic.contextMaxChars`, по умолчанию 4000; перегенерирована JSON-схема). `buildSemanticPrompt`/`buildSemanticBatchPrompt` принимают `context` и вставляют его справочным блоком вне документа (`evidenceQuote`-контракт без изменений); `assessDocument` включает контекст в промпт и ключ кэша. Подключено во всех каналах: CLI `lint` (граф строится один раз на прогон), LSP (по всем документам воркспейса), MCP `sa_semantic_start`.
+- **F-70.2**: `lint --since <ref>` — diff-aware семантика: множество изменённых документов считается через существующий `changedFilesSinceMergeBase` (merge-base + неотслеживаемые); неизменённые группы идут через новый `AssessOptions.cacheOnly` — результат только из кэша, при промахе провайдер не вызывается (бюджет вызовов не расходуется), в stderr/notice — счётчики изменённых/из кэша. Битый ref → exit 2 с понятной ошибкой.
+- **Тесты/физика**: `tests/unit/semantic-context.test.ts` (7 кейсов: глоссарий, соседи/NFR и приоритеты, бюджет и лимит соседей, пустой контекст, промпт, захват промпта провайдером, cacheOnly хит/мисс); в `scripts/semantic-physical-test.mjs` (HTTP-стаб с захватом промптов) — F-70.1: промпт содержит глоссарий и соседа `derives:FR-002`, при `contextMaxChars=160` соседи отсечены; F-70.2 на git-фикстуре: полный прогон греет кэш, после правки FR-001 `--since HEAD` вызывает провайдера только для FR-001, находка FR-002 приходит из кэша, битый ref → exit 2.
+- Задача **F-70 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**708/708**, 71 файл), `npm run build`, `node scripts/semantic-physical-test.mjs` (14/14 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (201): закрытие F-68 (self-consistency и калибровка семантики)
 
 - **F-68.1**: opt-in `semantic.samples: 1|2|3` в Zod-конфиге (перегенерирована `schemas/sa-kit.schema.json`). Новый `mergeSampleFindings` (`src/core/semantic/index.ts`): каждый прогон проходит `validateFindings`, находка принимается при ≥2 голосах, порядок детерминирован по первому появлению, `confidence` = голоса/прогоны (2 знака). `assessDocument(..., {samples})` делает N вызовов провайдера (бюджет `maxCalls`/`budgetMs` в CLI и LSP считает все голоса: `budgetedProvider` не изменён); кэш изолирован по `samples` (`semanticCacheKey`), при `samples=1` поведение и ключи прежние. Поле `confidence` аддитивно добавлено в `SemanticFinding`/`Diagnostic` и SARIF-property `sa-kit/confidence` — `schemaVersion` не бампается (см. `docs/STABILITY.md`).
