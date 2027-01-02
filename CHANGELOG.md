@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (210): закрытие P2-121 (property-based тесты парсера и фиксера)
+
+- **P2-121.1**: devDependency `fast-check@5` (pnpm), глобальный сид 42 и 80 прогонов. `tests/unit/property-parser-fixer.test.ts` — 3 property-сьюта на случайных md (эмодзи, CRLF, BOM, вложенные секции, frontmatter): (1) `--fix`/`planFixes` сохраняет BOM, стиль EOL и исходные строки вне вставок (подпоследовательность); (2) `parse∘serialize` идемпотентен и повторный `--fix` не меняет текст; (3) позиции сегментов/заголовков в границах текста, `positionAtSourceIndex` согласован (BOM: mdast не учитывает BOM — допустимая разница в 1 колонку на строке 1).
+- **Найденный и исправленный баг**: `fixFrontmatter` в `src/core/fixer/index.ts` не различал BOM: строка `\uFEFF---` не считалась YAML-блоком, синтезированный frontmatter дублировал существующий и BOM терялся. Теперь BOM отделяется/возвращается явно в обеих ветках, `insertAfterH1` допускает BOM-префикс заголовка. Регрессия до фикса зафиксирована property-контрпримерами.
+- Задача **P2-121 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**756/756**, 78 файлов; fixer-тесты регрессий не дали), `npm run build`.
+
 ### Проход 2027-01-02 (209): закрытие F-93 (agent-конвенции и repair-loop)
 
 - **F-93.1**: 6 новых конвенций по образцу `spec-driven/*` — AGENTS.md, Cursor rules, Copilot instructions, Windsurf, Cline, Gemini CLI (12 файлов команд и README); `spec-driven/manifest.yml` расширен до 11 конвенций, обновлены `spec-driven/README.md` и unit-валидация `tests/unit/spec-driven.test.ts` (все файлы существуют, команды вызывают `sa-kit lint`, описывают exit 0/1/2 и диапазон `SA-STR-001…059`).

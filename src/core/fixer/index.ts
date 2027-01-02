@@ -224,8 +224,12 @@ function fixFrontmatter(
     fieldMap: config.frontmatterFieldMap,
     prefixes: config.ids.prefixes,
   });
-  const eol = detectEol(file.source);
-  const lines = splitLines(file.source);
+  // P2-121: BOM отделяем/возвращаем явно — иначе lines[0] «\uFEFF---» не считается
+  // YAML-блоком, и синтез frontmatter дублирует существующий.
+  const bom = file.source.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const bodySource = bom ? file.source.slice(1) : file.source;
+  const eol = detectEol(bodySource);
+  const lines = splitLines(bodySource);
   const hasYamlBlock = lines[0]?.trim() === '---';
   let fm: Frontmatter = doc.frontmatter ?? {};
   if (doc.frontmatterError) {
@@ -261,7 +265,7 @@ function fixFrontmatter(
         else linesToInsert.push(line);
       }
       if (linesToInsert.length > 0) lines.splice(closeIdx, 0, ...linesToInsert);
-      return { source: lines.join(eol), changed: true };
+      return { source: `${bom}${lines.join(eol)}`, changed: true };
     }
   }
   // Синтезированный frontmatter (шапка-таблица/ID в заголовке без YAML-блока):
@@ -275,13 +279,13 @@ function fixFrontmatter(
   const uniqueFields = [...fieldMap.entries()];
   const linesToInsert = uniqueFields.map(([k, v]) => `${k}: ${yamlScalar(v)}`);
   const block = ['---', ...linesToInsert, '---', ''].join(eol);
-  return { source: `${block}${eol}${file.source}`, changed: true };
+  return { source: `${bom}${block}${eol}${bodySource}`, changed: true };
 }
 
 function insertAfterH1(source: string, skeleton: string): string {
   const eol = detectEol(source);
   const lines = splitLines(source);
-  const h1Idx = lines.findIndex((l) => /^#\s+/.test(l));
+  const h1Idx = lines.findIndex((l) => /^\uFEFF?#\s+/.test(l));
   if (h1Idx >= 0) {
     lines.splice(h1Idx + 1, 0, '', skeleton);
     return lines.join(eol);

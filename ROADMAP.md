@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 209;
-после `2112b96`): `npm test` 753/753, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 18 `scripts/*-physical-test.mjs` PASS (включая `repair-loop-physical-test.mjs`
-по закрытой F-93) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 210;
+после `554ffee`): `npm test` 756/756, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 18 `scripts/*-physical-test.mjs` PASS + `scripts/pack-domain-smoke.mjs`,
+`corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (66 правил: `SA-STR-001…059`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -22,7 +22,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | Ядро: точность и формальные модели | — |
 | Семантика, MCP/LSP | — |
 | Паки, граф, процесс | — |
-| Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
+| Внешние данные и инструменты | P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
 ---
@@ -59,13 +59,6 @@ HTML-репортёр уже есть.
 # Внешние данные, инструменты и действия мейнтейнера
 
 ## Деталь: Доказательность и инструменты разработки
-
-### Задача P2-121 (P2): property-based тесты парсера и фиксера
-`fast-check` отсутствует в `package.json`, property-сьютов нет.
-- **P2-121.1**: devDependency `fast-check`, фиксированный сид; инварианты —
-  `--fix` сохраняет EOL/BOM и текст вне вставок, `parse∘serialize` идемпотентен,
-  позиции UTF-16 в границах текста на случайных md (эмодзи, CRLF, вложенные
-  секции); 3 property-сьютa в `tests/unit`.
 
 ### Задача P2-122 (P2): mutation adequacy ядра
 Stryker-конфигурации и прогонов нет.
