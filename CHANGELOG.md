@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (211): закрытие P2-122 (mutation adequacy ядра)
+
+- **P2-122.1**: `@stryker-mutator/core@10.3.0` (devDependency, pnpm) + [`stryker.config.json`](../stryker.config.json) на `src/core/rules/**` и `src/core/parser/**` с `command`-testRunner (`npx vitest run`; плагин `@stryker-mutator/vitest-runner` не используется — в pnpm-sandbox worker его не находит, проверено smoke-прогоном), JSON-отчёт `reports/mutation/mutation.json` (каталог в `.gitignore`). Ручной раннер `node scripts/stryker-run.mjs [--incremental]` печатает mutation score и top-10 выживших; CI его не вызывает.
+- **Smoke-замер** (конвейер): временный конфиг на один файл `src/core/rules/compound-units.ts` с одним тест-файлом — 125 мутантов, убито 59, выжило 66, **mutation score 47.20%** (2 мин 39 с); выжившие — преимущественно `ObjectLiteral`/`StringLiteral` в текстах сообщений. Результаты и методика — в [`docs/BENCHMARK.md`](docs/BENCHMARK.md) (раздел «Mutation adequacy ядра»).
+- Задача **P2-122 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck` (без изменений кода ядра), `npm test` (**756/756**, 78 файлов), smoke-прогон Stryker (выше; временный конфиг и `reports/` не коммитятся).
+
 ### Проход 2027-01-02 (210): закрытие P2-121 (property-based тесты парсера и фиксера)
 
 - **P2-121.1**: devDependency `fast-check@5` (pnpm), глобальный сид 42 и 80 прогонов. `tests/unit/property-parser-fixer.test.ts` — 3 property-сьюта на случайных md (эмодзи, CRLF, BOM, вложенные секции, frontmatter): (1) `--fix`/`planFixes` сохраняет BOM, стиль EOL и исходные строки вне вставок (подпоследовательность); (2) `parse∘serialize` идемпотентен и повторный `--fix` не меняет текст; (3) позиции сегментов/заголовков в границах текста, `positionAtSourceIndex` согласован (BOM: mdast не учитывает BOM — допустимая разница в 1 колонку на строке 1).

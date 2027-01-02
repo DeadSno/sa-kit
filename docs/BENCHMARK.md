@@ -332,3 +332,15 @@ Baseline пересчитан в проходе 190 (явным коммитом
 | `per-requirement` | `100 − 21/30` (округление) | 99 | 0 |
 
 `FileReport.requirementCount=30` (по `collectDeclaredIds`), `summary.scoringMode` присутствует в JSON, text-вывод помечается `scoring=per-requirement`. Для обычного документа (`requirementCount=1`) оба режима дают идентичный score. Прогон ZooTicket в обоих режимах из задачи F-85.1 остаётся заблокирован вендорением внешнего корпуса (P2-129); приведённые числа воспроизводятся физическим сценарием `F-85.1` в `scripts/cli-physical-test.mjs`.
+
+## Mutation adequacy ядра (P2-122, 2027-01-02)
+
+Ручной (не блокирующий CI) запуск: `node scripts/stryker-run.mjs [--incremental]` по конфигу [`stryker.config.json`](../stryker.config.json) (`command`-testRunner `npx vitest run`, область `src/core/rules/**` и `src/core/parser/**`, JSON-отчёт `reports/mutation/mutation.json`). Плагин `@stryker-mutator/vitest-runner` не используется: в pnpm-sandbox worker не находит плагин, поэтому тест-раннером выступает прямая команда vitest.
+
+Smoke-прогон конвейера (один файл `src/core/rules/compound-units.ts`, только `tests/unit/compound-units.test.ts`, Node v26, 2027-01-02, 2 мин 39 с):
+
+| Область | Мутантов | Убито | Выжило | Mutation score |
+|---|---:|---:|---:|---:|
+| `compound-units.ts` | 125 | 59 | 66 | 47.20% |
+
+Выжившие концентрируются в сообщениях диагностик (`ObjectLiteral`/`StringLiteral` — замена тела push на `{}` не меняет ruleId/позиции, которые проверяют тесты) и в служебных ветках размерностей. Полный прогон по всем правилам — вручную/ежемесячно (~часы), поэтому в CI он не включён; top-10 выживших раннер печатает в stdout и пишет в JSON-отчёт.
