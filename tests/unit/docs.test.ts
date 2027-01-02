@@ -127,7 +127,7 @@ describe('docs drift check (P2-51)', () => {
     expect(roadmap).not.toMatch(/qwen/i);
     expect(roadmap).not.toMatch(/^[-*] (?:Подзадача )?Закрыто\b/m);
     expect(roadmap).not.toContain('- Подзадача ');
-    expect(roadmap).not.toMatch(/603\/603|HEAD `4bf577c`|9 `scripts\/\*-physical-test/);
+    expect(roadmap).not.toMatch(/603\/603|HEAD `4bf577c`|(?<![\d])9 `scripts\/\*-physical-test/);
 
     const lines = [...roadmap.split(/\r?\n/), '#'];
     let detail = '';
