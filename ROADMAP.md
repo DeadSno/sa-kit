@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 208;
-после `c006964`): `npm test` 753/753, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 17 `scripts/*-physical-test.mjs` PASS (включая сценарий F-63.3 в `cli-physical`)
-+ `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 209;
+после `2112b96`): `npm test` 753/753, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 18 `scripts/*-physical-test.mjs` PASS (включая `repair-loop-physical-test.mjs`
+по закрытой F-93) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (66 правил: `SA-STR-001…059`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -21,7 +21,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | CLI и отчёты | P2-127.1, F-88 |
 | Ядро: точность и формальные модели | — |
 | Семантика, MCP/LSP | — |
-| Паки, граф, процесс | F-93 |
+| Паки, граф, процесс | — |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
 | Действия мейнтейнера / live-прогоны | P2-9.3, F-08.3, F-20.3, F-20.4, F-24.2, F-56.1b, F-57.3, F-61.2 |
 
@@ -55,17 +55,6 @@ HTML-репортёр уже есть.
   по решению мейнтейнера.
 
 ## Деталь: Паки, граф и процесс
-
-### Задача F-93 (P2): пакеты agent-конвенций и repair-loop
-`spec-driven/claude-code/` уже есть; контракт `docs/AGENT-STEWARD-GATE.md` и
-`scripts/agent-steward-gate.mjs` есть; не хватает остальных агентов и
-документированного цикла починки.
-- **F-93.1**: конвенции для AGENTS.md, Cursor rules, Copilot instructions,
-  Windsurf, Cline, Gemini CLI по образцу `spec-driven/*` (manifest.yml, команды
-  вызывают `sa-kit lint/gate`), unit-валидация манифестов.
-- **F-93.2**: эталонный цикл `lint → sa_plan_fixes → sa_apply_fix → re-lint`
-  с бюджетом и objective-gate: физический прогон на bad-фикстуре до exit 0
-  за ≤3 итерации.
 
 ---
 

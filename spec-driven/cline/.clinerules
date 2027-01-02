@@ -1,0 +1,9 @@
+# SA-Kit — Cline rules
+
+Перед завершением правки спецификаций вызови `sa-kit lint <paths>` и `sa-kit gate --report sa-kit-report.json`.
+
+- exit 0 — нет ошибок (`SA-STR-001…059`), гейт пройден.
+- exit 1 — есть error-диагностики или score ниже `--fail-under` (70): исправь требования.
+- exit 2 — конфигурационная ошибка: проверь `sa-kit.config.json` и пути.
+
+Объективный гейт: `node scripts/agent-steward-gate.mjs --path <file>` (exit 0/1/2).

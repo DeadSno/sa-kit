@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (209): закрытие F-93 (agent-конвенции и repair-loop)
+
+- **F-93.1**: 6 новых конвенций по образцу `spec-driven/*` — AGENTS.md, Cursor rules, Copilot instructions, Windsurf, Cline, Gemini CLI (12 файлов команд и README); `spec-driven/manifest.yml` расширен до 11 конвенций, обновлены `spec-driven/README.md` и unit-валидация `tests/unit/spec-driven.test.ts` (все файлы существуют, команды вызывают `sa-kit lint`, описывают exit 0/1/2 и диапазон `SA-STR-001…059`).
+- **F-93.2**: `scripts/repair-loop.mjs` — эталонный цикл `lint → sa_plan_fixes → sa_apply_fix → re-lint` с бюджетом (`--max-iterations 1..3`, `--max-fixes`), настоящим MCP stdio-процессом (`sa_apply_fix` с `docHash`, TOCTOU) и объективным гейтом `scripts/agent-steward-gate.mjs`; exit 0 только при `gate=pass`, JSON-трасса итераций.
+- **Физика**: `scripts/repair-loop-physical-test.mjs` (3/3 PASS) — валидация 11 конвенций manifest.yml, починка bad-фикстуры до exit 0 за 2 итерации + objective-gate pass, честный отказ с соблюдением бюджета на неисправимом дефекте (`id: XX-001`); F-59.1 в `cli-physical-test.mjs` обновлён на 11 конвенций. Скрипт подключён в `ci.yml`/`release.yml`, раздел добавлен в `docs/AGENT-STEWARD-GATE.md`.
+- Задача **F-93 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**753/753**, 77 файлов), `npm run build`, `node scripts/repair-loop-physical-test.mjs` (3/3 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-02 (208): закрытие F-63 (SA-STR-059, размерностный анализ составных единиц)
 
 - **F-63.3**: opt-in правило **SA-STR-059** (`numeric.checkCompoundUnits: true`, по умолчанию выключено) и новый модуль `src/core/rules/compound-units.ts`: `parseCompoundUnit` разлагает составные единицы на числитель/знаменатель с размерностями из `units.ts` («МБ/с» → `bytes/time`, «мс/с» → `time/time`, «мбит/с» → `bytes/time`, «КБ в секунду»); `compoundUnitIssues` флагает вырожденные единицы с сокращающимися размерностями и несоответствие размерности типу NFR-метрики (задержка в МБ/с, пропускная способность в мс). Базовый regex сделан неглобальным (устранено состояние `lastIndex` между вызовами).

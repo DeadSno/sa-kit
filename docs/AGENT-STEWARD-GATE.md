@@ -56,6 +56,16 @@ node scripts/agent-steward-gate.mjs --path spec/us-001.md --config sa-kit.config
 Физический сценарий связки (зелёный и блокирующий кейсы) — в
 `scripts/cli-physical-test.mjs` (F-60.2).
 
+## Эталонный цикл починки (F-93.2)
+
+`node scripts/repair-loop.mjs --path <файл|каталог> [--config <path>] [--max-iterations 3] [--max-fixes 10]`
+повторяет `lint → sa_plan_fixes → sa_apply_fix → re-lint` не более 3 итераций
+(правки идут только через MCP `sa_apply_fix` с `docHash`, TOCTOU-защита) и в конце
+прогоняет объективный гейт `agent-steward-gate.mjs`; exit 0 — только при `gate=pass`.
+Конвенции для AGENTS.md, Cursor, Copilot, Windsurf, Cline и Gemini CLI перечислены в
+[`spec-driven/manifest.yml`](../spec-driven/manifest.yml) (11 конвенций); физический
+прогон цикла и валидация манифеста — `scripts/repair-loop-physical-test.mjs`.
+
 ## Общий формат rule-pack
 
 `PackFileSchema` (`src/core/config/index.ts`) — общий контракт:

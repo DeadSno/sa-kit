@@ -1,0 +1,9 @@
+# SA-Kit — Windsurf rules
+
+После изменения требований выполни `sa-kit lint <paths>` и `sa-kit gate --report sa-kit-report.json`.
+
+- exit 0 — гейт пройден (`SA-STR-001…059` без ошибок).
+- exit 1 — ошибки или score ниже `--fail-under` (по умолчанию 70): исправь и перезапусти.
+- exit 2 — ошибка конфигурации/входа: проверь пути и `sa-kit.config.json`.
+
+Перед завершением шага: `node scripts/agent-steward-gate.mjs --path <file>` (exit 0/1/2).

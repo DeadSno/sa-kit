@@ -16,7 +16,7 @@ describe('F-59.1: spec-driven конвенции', () => {
     }[];
   };
 
-  it('манифест описывает 5 конвенций, все файлы существуют', () => {
+  it('манифест описывает 11 конвенций, все файлы существуют (F-59.1/F-93.1)', () => {
     expect(manifest.schema_version).toBe('1.0');
     expect(manifest.conventions.map((c) => c.id)).toEqual([
       'bmad',
@@ -24,6 +24,12 @@ describe('F-59.1: spec-driven конвенции', () => {
       'claude-code',
       'continue',
       'aider',
+      'agents-md',
+      'cursor',
+      'copilot',
+      'windsurf',
+      'cline',
+      'gemini-cli',
     ]);
     for (const c of manifest.conventions) {
       expect(existsSync(join(root, c.folder, c.command_file)), c.command_file).toBe(true);
@@ -40,7 +46,7 @@ describe('F-59.1: spec-driven конвенции', () => {
       ].join('\n');
       expect(text, c.id).toContain('sa-kit lint');
       expect(text, c.id).toMatch(/exit\s*[`']?[012]/i);
-      if (c.id === 'bmad' || c.id === 'agent-os' || c.id === 'claude-code' || c.id === 'aider') {
+      if (c.id !== 'continue') {
         expect(text, c.id).toContain('SA-STR-001…059');
       }
     }

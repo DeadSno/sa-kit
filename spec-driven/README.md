@@ -6,7 +6,7 @@
 инструменты, которые не входят в экосистему Spec Kit. Везде используется один и тот же контракт:
 exit-коды `0` / `1` / `2` и актуальный диапазон структурных правил `SA-STR-001…059`.
 
-Индекс манифеста — [`manifest.yml`](manifest.yml) (schema `1.0`, 5 конвенций).
+Индекс манифеста — [`manifest.yml`](manifest.yml) (schema `1.0`, 11 конвенций).
 
 ## Конвенции
 
@@ -17,6 +17,12 @@ exit-коды `0` / `1` / `2` и актуальный диапазон стру�
 | **Claude Code** | [`claude-code/skills/sa-kit-lint/SKILL.md`](claude-code/skills/sa-kit-lint/SKILL.md), [`claude-code/hooks/settings.example.json`](claude-code/hooks/settings.example.json) | skill `sa-kit-lint`, хук PostToolUse |
 | **Continue** | [`continue/commands.json`](continue/commands.json), [README](continue/README.md) | команда `sa-kit-lint` |
 | **Aider** | [`aider/.aider.conf.yml`](aider/.aider.conf.yml), [README](aider/README.md) | `lint-cmd` |
+| **AGENTS.md** | [`agents-md/AGENTS.md`](agents-md/AGENTS.md), [README](agents-md/README.md) | инструкции агента |
+| **Cursor** | [`cursor/.cursor/rules/sa-kit.mdc`](cursor/.cursor/rules/sa-kit.mdc), [README](cursor/README.md) | rule `sa-kit` |
+| **GitHub Copilot** | [`copilot/.github/copilot-instructions.md`](copilot/.github/copilot-instructions.md), [README](copilot/README.md) | `copilot-instructions.md` |
+| **Windsurf** | [`windsurf/.windsurfrules`](windsurf/.windsurfrules), [README](windsurf/README.md) | `.windsurfrules` |
+| **Cline** | [`cline/.clinerules`](cline/.clinerules), [README](cline/README.md) | `.clinerules` |
+| **Gemini CLI** | [`gemini-cli/GEMINI.md`](gemini-cli/GEMINI.md), [README](gemini-cli/README.md) | `GEMINI.md` |
 
 ## Общие принципы
 

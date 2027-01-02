@@ -3878,8 +3878,8 @@ try {
     writeFileSync(join(convProj, 'specs', 'spec.md'), cleanDoc.replace('id: US-001', 'id: XX-001'), 'utf8');
     const gate = await runCli(['lint', 'specs', '--format', 'json'], convProj);
     check(
-      'F-59.1: все 5 конвенций линтуют свои каталоги через sa-kit lint; испорченный spec → exit 1',
-      results.length === 5 &&
+      'F-59.1/F-93.1: все 11 конвенций линтуют свои каталоги через sa-kit lint; испорченный spec → exit 1',
+      results.length === 11 &&
         results.every((x) => x.status === 0) &&
         gate.status === 1,
       `results=${results.map((x) => `${x.id}:${x.status}`).join(',')} gate=${gate.status}`,

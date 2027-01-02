@@ -1,0 +1,13 @@
+---
+description: SA-Kit — линт требований перед завершением задачи
+globs: ["**/*.md", "**/*.adoc"]
+alwaysApply: true
+---
+
+# SA-Kit rules (Cursor)
+
+После правки требований вызови `sa-kit lint <paths> --format json` и объективный гейт `node scripts/agent-steward-gate.mjs --path <file>`.
+
+- exit 0 — нет ошибок, гейт пройден.
+- exit 1 — нарушения `SA-STR-001…059` или score ниже `--fail-under`: исправь до exit 0.
+- exit 2 — ошибка конфигурации/путей: проверь `sa-kit.config.json`.
