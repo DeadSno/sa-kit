@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (206): закрытие F-69 (MCP sampling и elicitation API)
+
+- **F-69.1**: новый инструмент `sa_semantic_review` (`src/mcp/host-tools.ts`, `src/mcp/server.ts`) — семантическое ревью в один вызов через `ctx.mcpReq.requestSampling` (`sampling/createMessage`) при наличии capability; ответ извлекается из текстовых блоков (массив или один блок в SDK v2), проходит обычный `validateFindings` (Zod, `evidenceQuote`, дедуп) и `mergeDiagnostics` со структурным отчётом; при отсутствии capability — честный ответ `{supported:false, fallback}` с рекомендацией `sa_semantic_start → sa_semantic_submit`, контракт start/submit не меняется.
+- **F-69.2**: новый инструмент `sa_interview` — вопросы из диагностик (`buildDocumentInterviewQuestions`) → `ctx.mcpReq.elicitInput` (`elicitation/create`, form-схема `{question, answer}`) → черновик через `validateDraftProposal` (обязательная дословная `evidenceQuote` из документа, файлы не пишутся); `decline`/`cancel` возвращают `proposal: null`; без capability — честный отказ. Резолвер capability использует `server.server.getClientCapabilities()`; в stateless legacy HTTP capability не сохраняется между запросами, поэтому там честно возвращается fallback без server→client запроса (иначе таймаут).
+- **Тесты/физика**: `tests/unit/mcp-host-tools.test.ts` (6 кейсов с фейковым `McpHostBridge`: обе ветки capability, валидация цитат, draft-контракт, без записи файлов); `scripts/mcp-host-physical-test.mjs` (3/3 PASS на stateful stdio MCP с mock-клиентами без/с capabilities: sampling → accepted=1/dropped=1, elicitation → вопрос и черновик); `scripts/mcp-http-physical-test.mjs` дополнен проверкой честного fallback; оба скрипта в `ci.yml`/`release.yml`, `docs/INTEGRATION.md` обновлён.
+- Задача **F-69 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**744/744**, 75 файлов), `npm run build`, `node scripts/mcp-host-physical-test.mjs` (3/3 PASS), `node scripts/mcp-http-physical-test.mjs` (PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-01 (205): закрытие F-73 (Risk Radar)
 
 - **F-73.1**: новый `src/core/risk/index.ts` — `computeGraphCentrality` (детерминированный power-iteration PageRank: 20 итераций, затухание 0.85, сортированные узлы/рёбра, нормализация суммы в 1) и `computeRiskRadar`: индекс риска `100 × (0.30·volatilityNorm + 0.30·centralityNorm + 0.25·(1−coverage) + 0.15·semanticChange)` с нормировкой churn по `commitsPer30Days`, PageRank по максимуму, покрытием из `TraceReport` и флагом изменений из `SemanticDiff` (`semanticChangedIds`); веса переопределяются через `weights`; в список не попадают AC/дефекты/TC-узлы.

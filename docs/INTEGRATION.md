@@ -28,7 +28,7 @@ Host/Origin-валидация транспорта защищает тольк�
 Сервер регистрирует **18 инструментов `sa_*`** (полная таблица с описаниями — в
 [README → Семантика и MCP](../README.md#семантика-и-mcp) и в [STABILITY](STABILITY.md)):
 
-- линт и семантика: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`, `sa_semantic_submit_batch`;
+- линт и семантика: `sa_lint_structural`, `sa_semantic_start`, `sa_semantic_submit`, `sa_semantic_start_batch`, `sa_semantic_submit_batch`, `sa_semantic_review` (F-69.1: один вызов через `sampling/createMessage` при capability, иначе честный ответ про start/submit); `sa_interview` (F-69.2: один вызов через `elicitation/create`, вопросы из диагностик → черновик по draft-контракту);
 - черновики: `sa_draft_start`, `sa_draft_submit`; правила: `sa_list_rules`;
 - трассировка и граф: `sa_trace_requirements`, `sa_trace_impact`, `sa_trace_gaps`, `sa_trace_matrix`, `sa_graph_query`;
 - исправления и baseline: `sa_plan_fixes`, `sa_apply_fix`, `sa_baseline`;

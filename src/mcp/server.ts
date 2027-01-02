@@ -10,6 +10,7 @@ import {
   domainResourceContent,
   getDomainPromptMessages,
 } from './domain-prompts.js';
+import { callInterview, callSemanticReview, type McpHostBridge } from './host-tools.js';
 import { callTool, getInterviewMessages, getPromptMessages, readResourceContent } from './tools.js';
 
 export interface McpDeps {
@@ -27,6 +28,26 @@ async function runTool(name: string, args: unknown, root: string) {
   } catch (err) {
     return {
       content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }],
+      isError: true as const,
+    };
+  }
+}
+
+async function runHostTool(fn: () => Promise<Record<string, unknown>>): Promise<{
+  content: { type: 'text'; text: string }[];
+  structuredContent: Record<string, unknown>;
+  isError?: true;
+}> {
+  try {
+    const payload = await fn();
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+    };
+  } catch (err) {
+    return {
+      content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }],
+      structuredContent: { error: err instanceof Error ? err.message : String(err) },
       isError: true as const,
     };
   }
@@ -113,6 +134,66 @@ export function createServer(deps: McpDeps = {}): McpServer {
       }),
     },
     async (args) => runTool('sa_semantic_submit_batch', args, root),
+  );
+
+  server.registerTool(
+    'sa_semantic_review',
+    {
+      description:
+        'F-69.1: семантическое ревью в один вызов через host sampling (sampling/createMessage); без capability — честный ответ про start/submit',
+      inputSchema: z.object({
+        path: z.string().optional(),
+        content: z.string().optional(),
+      }),
+    },
+    async (args, ctx) => {
+      // В stateful stdio / современном HTTP capability берётся из initialize;
+      // в stateless legacy HTTP её нет — честно возвращаем fallback без server→client запроса.
+      const caps = server.server.getClientCapabilities();
+      const bridge: McpHostBridge = {
+        supportsSampling: Boolean(
+          caps?.sampling && typeof ctx.mcpReq?.requestSampling === 'function',
+        ),
+        requestSampling: (params) =>
+          ctx.mcpReq.requestSampling(params as Parameters<typeof ctx.mcpReq.requestSampling>[0]),
+        supportsElicitation: Boolean(
+          caps?.elicitation && typeof ctx.mcpReq?.elicitInput === 'function',
+        ),
+        elicitInput: (params) =>
+          ctx.mcpReq.elicitInput(params as Parameters<typeof ctx.mcpReq.elicitInput>[0]),
+      };
+      return runHostTool(() => callSemanticReview(bridge, args, root));
+    },
+  );
+
+  server.registerTool(
+    'sa_interview',
+    {
+      description:
+        'F-69.2: интервью в один вызов через host elicitation (elicitation/create): вопросы из диагностик → черновик по draft-контракту',
+      inputSchema: z.object({
+        path: z.string().optional(),
+        content: z.string().optional(),
+      }),
+    },
+    async (args, ctx) => {
+      // В stateful stdio / современном HTTP capability берётся из initialize;
+      // в stateless legacy HTTP её нет — честно возвращаем fallback без server→client запроса.
+      const caps = server.server.getClientCapabilities();
+      const bridge: McpHostBridge = {
+        supportsSampling: Boolean(
+          caps?.sampling && typeof ctx.mcpReq?.requestSampling === 'function',
+        ),
+        requestSampling: (params) =>
+          ctx.mcpReq.requestSampling(params as Parameters<typeof ctx.mcpReq.requestSampling>[0]),
+        supportsElicitation: Boolean(
+          caps?.elicitation && typeof ctx.mcpReq?.elicitInput === 'function',
+        ),
+        elicitInput: (params) =>
+          ctx.mcpReq.elicitInput(params as Parameters<typeof ctx.mcpReq.elicitInput>[0]),
+      };
+      return runHostTool(() => callInterview(bridge, args, root));
+    },
   );
 
   server.registerTool(

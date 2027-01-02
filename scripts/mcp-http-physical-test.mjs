@@ -341,6 +341,23 @@ try {
     `hits=${notionHits} pulled=${notionSynced.structuredContent?.pulled}`,
   );
   notionStub.close();
+
+  // F-69: без capability — честный отказ; с capability — sampling и elicitation в один вызов.
+  const noCapReview = await client.callTool({ name: 'sa_semantic_review', arguments: { content: badText } });
+  const noCapInterview = await client.callTool({ name: 'sa_interview', arguments: { content: badText } });
+  check(
+    'F-69.1/F-69.2: без capability sa_semantic_review/sa_interview честно рекомендуют start/submit и ручные вопросы',
+    noCapReview.isError !== true &&
+      noCapReview.structuredContent?.supported === false &&
+      String(noCapReview.structuredContent?.fallback ?? '').includes('sa_semantic_start') &&
+      noCapInterview.isError !== true &&
+      noCapInterview.structuredContent?.supported === false &&
+      String(noCapInterview.structuredContent?.fallback ?? '').includes('elicitation/create'),
+    `review=${noCapReview.structuredContent?.supported} interview=${noCapInterview.structuredContent?.supported}`,
+  );
+
+  // Ветки с capability проверяются на stateful stdio MCP в scripts/mcp-host-physical-test.mjs
+  // (stateless legacy HTTP не сохраняет client capabilities между запросами).
   await client.close();
 } catch (err) {
   console.error(`FAIL  ${err instanceof Error ? err.message : String(err)}`);
