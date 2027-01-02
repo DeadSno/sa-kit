@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (208): закрытие F-63 (SA-STR-059, размерностный анализ составных единиц)
+
+- **F-63.3**: opt-in правило **SA-STR-059** (`numeric.checkCompoundUnits: true`, по умолчанию выключено) и новый модуль `src/core/rules/compound-units.ts`: `parseCompoundUnit` разлагает составные единицы на числитель/знаменатель с размерностями из `units.ts` («МБ/с» → `bytes/time`, «мс/с» → `time/time`, «мбит/с» → `bytes/time`, «КБ в секунду»); `compoundUnitIssues` флагает вырожденные единицы с сокращающимися размерностями и несоответствие размерности типу NFR-метрики (задержка в МБ/с, пропускная способность в мс). Базовый regex сделан неглобальным (устранено состояние `lastIndex` между вызовами).
+- **Каталог/документация**: сгенерированы `docs/RULES.md` и `src/core/rules/catalog-data.ts` — **66 правил** (`SA-STR-001…059`, `SA-SEM-001…007`), CURATED bad/good для SA-STR-059, EN-шаблон в `reporter`, обновлены счётчики/диапазоны в README RU/EN, `docs/README.md`, `docs/ARCHITECTURE.md`, `docs/STABILITY.md`, `docs/site/index.html`, `spec-driven/*`, `spec-kit-extension`, JSON-схема и browser-бандл.
+- **Тесты/физика**: `tests/unit/compound-units.test.ts` (4 кейса: разбор единиц, вырожденность, opt-in в `runStructural`, метрика задержки); физический сценарий в `cli-physical-test.mjs` («мс/с» флагается при opt-in, «МБ/с» чистая, без opt-in правил нет), счётчики физических проверок обновлены на 66 правил / 59 структурных.
+- Задача **F-63 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**753/753**, 77 файлов), `npm run build`, `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-02 (207): закрытие F-66 (mutation score требований)
 
 - **F-66.1**: новый `src/core/mutation/index.ts` — детерминированный мутатор формулировок с сидом (mulberry32 из kata): `number-delta` (число→число+Δ в базовой размерности), `unit-swap` (секунды→минуты, мс→с, RPS↔МБ/с), `modality-negation` (должен→не должен, shall→shall not), `threshold-boundary` (не более→не менее, `<=`→`>=`); `collectAssertions` собирает числовые/модальные ассерты из AC того же документа и связанных TC-документов (`verifies`/`covers` ID). Базовый regex неглобальный — исключено состояние `lastIndex` между вызовами.

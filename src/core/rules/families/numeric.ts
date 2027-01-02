@@ -1,5 +1,7 @@
+import type { SaKitConfig } from '../../config/index.js';
 import { topRange } from '../../parser/index.js';
 import type { Diagnostic } from '../../types/index.js';
+import { compoundUnitIssues } from '../compound-units.js';
 import { countCapped, diag, diagCap, finishDiagCap, type RuleDef } from '../context.js';
 import {
   extractIntervalConstraints,
@@ -76,4 +78,25 @@ export const NUMERIC_RULES: RuleDef[] = [
       return out;
     },
   },
+  {
+    // F-63.3: opt-in размерностный анализ составных единиц NFR (МБ/с, мс/с).
+    id: 'SA-STR-059',
+    title: 'Вырожденная или несоответствующая составная единица NFR',
+    defaultSeverity: 'warn',
+    check: ({ doc, config }) => {
+      if (!isCompoundUnitsEnabled(config)) return [];
+      const cap = diagCap(config);
+      const out: Diagnostic[] = [];
+      for (const issue of compoundUnitIssues(doc)) {
+        countCapped(cap, out, () => diag('SA-STR-059', issue.message, issue.range));
+      }
+      finishDiagCap(cap, out, 'SA-STR-059', topRange());
+      return out;
+    },
+  },
 ];
+
+/** SA-STR-059 включается opt-in через `numeric.checkCompoundUnits` (или явный severity в `rules`). */
+function isCompoundUnitsEnabled(config: SaKitConfig): boolean {
+  return config.numeric.checkCompoundUnits === true || config.rules['SA-STR-059'] !== undefined;
+}

@@ -12,12 +12,12 @@ import {
 } from '../../src/core/index.js';
 
 describe('P2-71: целостность реестра RULES', () => {
-  it('все 58 правил уникальны, определены и имеют корректный defaultSeverity', () => {
-    expect(RULES).toHaveLength(58);
+  it('все 59 правил уникальны, определены и имеют корректный defaultSeverity', () => {
+    expect(RULES).toHaveLength(59);
     const ids = RULES.map((r) => r.id);
-    expect(new Set(ids).size).toBe(58);
+    expect(new Set(ids).size).toBe(59);
     expect(ids[0]).toBe('SA-STR-001');
-    expect(ids[ids.length - 1]).toBe('SA-STR-058');
+    expect(ids[ids.length - 1]).toBe('SA-STR-059');
     for (const r of RULES) {
       expect(typeof r.check, r.id).toBe('function');
       expect(['error', 'warn', 'info'], r.id).toContain(r.defaultSeverity);

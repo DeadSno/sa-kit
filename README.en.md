@@ -144,7 +144,7 @@ override with `SA_KIT_PRIVACY=standard`. External-provider keys are supplied onl
 
 ## What is checked
 
-The built-in catalog contains rules `SA-STR-001…058` (structural) and 7 semantic rules
+The built-in catalog contains rules `SA-STR-001…059` (structural) and 7 semantic rules
 `SA-SEM-001…007`. Every rule has a description, config keys and verified Bad/Good examples in
 [docs/RULES.md](docs/RULES.md); in the terminal use `sa-kit rules` and
 `sa-kit explain SA-STR-021`.

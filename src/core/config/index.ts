@@ -364,6 +364,12 @@ export const SaKitConfigSchema = z.strictObject({
     .strictObject({ enabled: z.boolean().default(false) })
     .default(() => ({ enabled: false })),
   // F-67.1: опции глубокого анализа диаграмм состояний (SA-STR-045).
+  // F-63.3: opt-in размерностный анализ составных единиц NFR (SA-STR-059).
+  numeric: z
+    .strictObject({
+      checkCompoundUnits: z.boolean().default(false),
+    })
+    .default(() => ({ checkCompoundUnits: false })),
   diagrams: z
     .strictObject({
       // Каждое terminal-состояние (переход в [*]) должно иметь error-переход (ошибка/exception/…).

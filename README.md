@@ -144,7 +144,7 @@ sa-kit; переопределить можно переменной `SA_KIT_PRI
 
 ## Что проверяется
 
-Встроенный каталог — это правила `SA-STR-001…058` (структурные) и 7 семантических правил
+Встроенный каталог — это правила `SA-STR-001…059` (структурные) и 7 семантических правил
 `SA-SEM-001…007`. У каждого правила есть описание, конфиг-ключ и проверенные примеры Bad/Good
 в [docs/RULES.md](docs/RULES.md); в терминале — `sa-kit rules` и
 `sa-kit explain SA-STR-021`.
@@ -377,7 +377,7 @@ symbols, completion и CodeLens. Расширение VS Code даёт подм�
 | Документ | О чём |
 |---|---|
 | [docs/README.md](docs/README.md) | **Индекс и карта всей документации** (аудитории, ссылки, соглашения) |
-| [docs/RULES.md](docs/RULES.md) | Полный каталог 65 правил с примерами Bad/Good и конфиг-ключами |
+| [docs/RULES.md](docs/RULES.md) | Полный каталог 66 правил с примерами Bad/Good и конфиг-ключами |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP, LSP, редакторы, CI, импорт/экспорт, трекеры, конфиг |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Устройство core / CLI / MCP / LSP и архитектурные решения (ADR) |
 | [docs/PACKS.md](docs/PACKS.md) | Декларативные rule-паки и каталог готовых паков |

@@ -18,6 +18,6 @@ npx -y sa-kit lint ${ARGUMENTS:-specs}
   к коду, пока нарушения не закрыты или не зафиксированы через `--baseline-update`;
 - exit `2` — ошибка конфига/IO: не трактуйте как «чисто».
 
-Правила `SA-STR-001…058`; семантический слой доступен через MCP
+Правила `SA-STR-001…059`; семантический слой доступен через MCP
 `sa_semantic_start`/`sa_semantic_submit`. Двусторонний контракт с агентом —
 `docs/AGENT-STEWARD-GATE.md`.

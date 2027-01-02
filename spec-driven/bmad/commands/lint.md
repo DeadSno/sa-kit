@@ -20,7 +20,7 @@ npx -y sa-kit lint ${ARGUMENTS:-docs}
 2. Разобрать exit code: `0` — гейт пройден; `1` — есть ошибки или score ниже
    `thresholds.failUnder` (покажите диагностики и предложите правки, при необходимости
    `npx -y sa-kit lint --fix docs`); `2` — ошибка конфига/IO: генерацию останавливаем.
-3. Перед `/bmad-architect`/реализацией закрыть все `error` (`SA-STR-001…058`) или
+3. Перед `/bmad-architect`/реализацией закрыть все `error` (`SA-STR-001…059`) или
    зафиксировать известные нарушения через `--baseline-update`.
 
 Семантическую проверку выполняйте через MCP `sa_semantic_start`/`sa_semantic_submit`.

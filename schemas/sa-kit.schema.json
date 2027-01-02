@@ -536,6 +536,22 @@
       ],
       "additionalProperties": false
     },
+    "numeric": {
+      "default": {
+        "checkCompoundUnits": false
+      },
+      "type": "object",
+      "properties": {
+        "checkCompoundUnits": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "checkCompoundUnits"
+      ],
+      "additionalProperties": false
+    },
     "diagrams": {
       "default": {
         "requireErrorExit": false
@@ -760,6 +776,7 @@
     "privacy",
     "cache",
     "collections",
+    "numeric",
     "diagrams",
     "presets",
     "domainProfiles",

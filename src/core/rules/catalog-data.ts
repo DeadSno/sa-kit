@@ -1254,6 +1254,27 @@ export const RULE_CATALOG_DATA: RuleCatalogEntry[] = [
     },
   },
   {
+    id: 'SA-STR-059',
+    titleRu: 'Вырожденная или несоответствующая составная единица NFR',
+    titleEn: 'Degenerate or dimensionally mismatched compound NFR unit',
+    defaultSeverity: 'warn',
+    layer: 'structural',
+    configKey: 'rules["SA-STR-059"]',
+    relatedKeys: [],
+    descriptionRu: 'Вырожденная или несоответствующая составная единица NFR',
+    descriptionEn: 'Degenerate or dimensionally mismatched compound NFR unit',
+    anchor: 'sa-str-059',
+    helpUri: 'https://github.com/DeadSno/sa-kit/blob/main/docs/RULES.md#sa-str-059',
+    bad: {
+      text: '---\nid: NFR-001\ntype: nfr\ntitle: Заявка\nstatus: draft\n---\n\n# Заявка\n\n## Формулировка\n\nПропускная способность не менее 100 мс/с при нагрузке 1000 RPS.\n\n## Критерии приёмки\n\n- AC1: Пропускная способность не менее 100 мс/с.\n\n## Негативный сценарий\n\nПри ошибке система показывает сообщение об ошибке.',
+      source: 'верифицированный прогон runStructural',
+    },
+    good: {
+      text: '---\nid: NFR-001\ntype: nfr\ntitle: Заявка\nstatus: draft\n---\n\n# Заявка\n\n## Формулировка\n\nПропускная способность не менее 100 МБ/с при нагрузке 1000 RPS.\n\n## Критерии приёмки\n\n- AC1: Пропускная способность не менее 100 МБ/с.\n\n## Негативный сценарий\n\nПри ошибке система показывает сообщение об ошибке.',
+      source: 'верифицированный прогон runStructural',
+    },
+  },
+  {
     id: 'SA-SEM-001',
     titleRu: 'Двусмысленная формулировка, допускающая несколько толкований',
     titleEn: 'Ambiguous wording with multiple interpretations',

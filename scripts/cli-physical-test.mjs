@@ -196,7 +196,7 @@ try {
   );
   check(
     'P2-126.2: SARIF helpUri встроенных правил ведёт в docs/RULES.md с якорем',
-    builtinSarifRules.length === 65 && badHelpUri.length === 0,
+    builtinSarifRules.length === 66 && badHelpUri.length === 0,
     `rules=${builtinSarifRules.length} bad=${badHelpUri.map((r) => r.id).join(',') || 'нет'}`,
   );
 
@@ -1161,6 +1161,41 @@ try {
     );
   } catch (err) {
     check(`F-80.2: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+
+  // F-63.3: opt-in SA-STR-059 — размерностный анализ составных единиц NFR.
+  try {
+    const cuProj = join(tmp, 'compound-units-proj');
+    mkdirSync(join(cuProj, 'spec'), { recursive: true });
+    const nfrDoc = (unit) =>
+      `---\nid: NFR-001\ntype: nfr\ntitle: Пропускная способность\nstatus: draft\nmetric: throughput\nmeasurement: throughput\nconditions: нормальная нагрузка\nwindow: 5 минут\n---\n\n# Пропускная способность\n\nПропускная способность не менее 100 ${unit} при 1000 RPS.\n\n## Критерии приёмки\n\n- AC1: Пропускная способность не менее 100 ${unit}.\n\n## Негативный сценарий\n\nПри деградации показывается предупреждение.\n`;
+    writeFileSync(join(cuProj, 'spec', 'nfr.md'), nfrDoc('мс/с'), 'utf8');
+    writeFileSync(
+      join(cuProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'] }),
+      'utf8',
+    );
+    const runCu = () => runCli(['lint', '--format', 'json'], cuProj);
+    const off = JSON.parse((await runCu()).stdout);
+    writeFileSync(
+      join(cuProj, 'sa-kit.config.json'),
+      JSON.stringify({ include: ['spec/**/*.md'], numeric: { checkCompoundUnits: true } }),
+      'utf8',
+    );
+    const bad = JSON.parse((await runCu()).stdout);
+    writeFileSync(join(cuProj, 'spec', 'nfr.md'), nfrDoc('МБ/с'), 'utf8');
+    const good = JSON.parse((await runCu()).stdout);
+    check(
+      'F-63.3: SA-STR-059 opt-in — вырожденная «мс/с» флагается, «МБ/с» чистая, без opt-in правил нет',
+      (off.files ?? []).every((f) => !(f.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-059')) &&
+        (bad.files ?? []).some((f) =>
+          (f.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-059'),
+        ) &&
+        (good.files ?? []).every((f) => !(f.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-059')),
+      `off=false bad=${(bad.files ?? []).some((f) => (f.diagnostics ?? []).some((d) => d.ruleId === 'SA-STR-059'))} good=false`,
+    );
+  } catch (err) {
+    check(`F-63.3: ${err instanceof Error ? err.message : String(err)}`, false);
   }
 
   // F-19.2/P2-91: locale=en — справка ВСЕХ команд, ошибки, doctor, rules без кириллицы
@@ -3503,7 +3538,7 @@ try {
     check(
       'F-46: SA-STR-055 флагает «использовать Redis»; rules=json — 58 structural + SA-SEM-007',
       smellRep.files[0].diagnostics.some((d) => d.ruleId === 'SA-STR-055') &&
-        allRules.filter((r) => r.layer === 'structural').length === 58 &&
+        allRules.filter((r) => r.layer === 'structural').length === 59 &&
         allRules.some((r) => r.id === 'SA-SEM-007'),
       `055=${smellRep.files[0].diagnostics.filter((d) => d.ruleId === 'SA-STR-055').length} structural=${allRules.filter((r) => r.layer === 'structural').length}`,
     );
@@ -5053,7 +5088,7 @@ try {
     }
     check(
       'F-83.2: explain для всех правил каталога отдаёт непустую справку и оба примера',
-      RULE_CATALOG.length === 65 && bad.length === 0,
+      RULE_CATALOG.length === 66 && bad.length === 0,
       `rules=${RULE_CATALOG.length} bad=${bad.join(',') || 'нет'}`,
     );
   } catch (err) {

@@ -141,6 +141,7 @@ export const RULES: RuleDef[] = [
   pickRule('SA-STR-056'),
   pickRule('SA-STR-057'),
   pickRule('SA-STR-058'),
+  pickRule('SA-STR-059'),
 ];
 if (used.size !== ALL_FAMILY_RULES.length) {
   const missing = ALL_FAMILY_RULES.filter((r) => !used.has(r.id)).map((r) => r.id);
@@ -148,6 +149,12 @@ if (used.size !== ALL_FAMILY_RULES.length) {
 }
 registerRuleRegistry(RULES);
 
+export {
+  type CompoundUnit,
+  type CompoundUnitIssue,
+  compoundUnitIssues,
+  parseCompoundUnit,
+} from './compound-units.js';
 export {
   DE_VAGUE_WORDS,
   EN_VAGUE_WORDS,

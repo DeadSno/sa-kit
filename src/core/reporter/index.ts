@@ -720,6 +720,7 @@ const RULE_TITLE_EN: Record<string, string> = {
   'SA-STR-056': 'Boundary AC without a negative branch or incomplete given/when/then triplet',
   'SA-STR-057': 'Contradictory numeric intervals for the same parameter across documents',
   'SA-STR-058': 'Inconsistent percentile thresholds (p50≤p90≤p95≤p99, mean≤p95)',
+  'SA-STR-059': 'Degenerate or dimensionally mismatched compound NFR unit',
   'SA-SEM-001': 'Ambiguous wording with multiple interpretations',
   'SA-SEM-002': 'Contradiction within the document or with acceptance criteria',
   'SA-SEM-003': 'Unmeasurable criterion (cannot be verified yes/no)',
