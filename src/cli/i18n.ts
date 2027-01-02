@@ -572,6 +572,14 @@ export const CLI_EN_PHRASES: [string, string][] = [
   ],
   ['сид детерминированного мутатора', 'seed for the deterministic mutator'],
   ['Mutation score:', 'Mutation score:'],
+  [
+    'Статичный портал корпуса: страницы требований, trace-матрица, граф, поиск (F-88)',
+    'Static corpus portal: requirement pages, trace matrix, graph, search (F-88)',
+  ],
+  ['каталог выхода портала', 'portal output directory'],
+  ['site: записан портал в', 'site: portal written to'],
+  ['требований:', 'requirements:'],
+  ['файлов:', 'files:'],
   ['Выжившие мутации:', 'Survived mutations:'],
   ['не git-репозиторий', 'not a git repository'],
 

@@ -35,6 +35,7 @@ export * from './rules/provenance.js';
 export * from './rules/units.js';
 export * from './semantic/index.js';
 export * from './showcase/index.js';
+export * from './site/index.js';
 export * from './templates/index.js';
 export * from './test-management/index.js';
 export * from './tracer/index.js';

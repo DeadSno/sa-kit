@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (212): закрытие F-88 (`sa-kit site` — статичный портал корпуса)
+
+- **F-88.1**: новый `src/core/site/index.ts` — `buildSiteBundle({docs, graph, trace, report})`: навигация по ID, страница требования (frontmatter-поля, типизированные связи графа in/out, покрывающие тесты, число диагностик, полный текст с HTML-экранированием), trace-матрица (`buildAcMatrix`), граф (mermaid-блок + таблица рёбер), клиентский фильтр-поиск по JSON-индексу `search-index.json`. CLI `sa-kit site [paths...] [--out <dir>]` записывает один самодостаточный каталог без сети (внешних ссылок нет).
+- **F-88.2**: `scripts/site-physical-test.mjs` (4/4 PASS) — портал для `spec/examples`: 11 требований / 15 файлов, все внутренние `href` разрешаются в файлы пакета, ключевые маркеры страниц/trace/графа присутствуют, `index.html` читается через `file://`. Живое демо в `docs/site` не трогалось (по решению мейнтейнера — маркетинговые страницы остаются как есть). Скрипт в `ci.yml`/`release.yml`, `site --help` в EN-скане, строка в `docs/INTEGRATION.md`.
+- **Юниты:** `tests/unit/site.test.ts` (4 кейса: состав пакета и поиск, валидность всех href, экранирование и поля/связи/покрытие страницы, отсутствие внешних URL). Задача **F-88 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**760/760**, 79 файлов), `npm run build`, `node scripts/site-physical-test.mjs` (4/4 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-02 (211): закрытие P2-122 (mutation adequacy ядра)
 
 - **P2-122.1**: `@stryker-mutator/core@10.3.0` (devDependency, pnpm) + [`stryker.config.json`](../stryker.config.json) на `src/core/rules/**` и `src/core/parser/**` с `command`-testRunner (`npx vitest run`; плагин `@stryker-mutator/vitest-runner` не используется — в pnpm-sandbox worker его не находит, проверено smoke-прогоном), JSON-отчёт `reports/mutation/mutation.json` (каталог в `.gitignore`). Ручной раннер `node scripts/stryker-run.mjs [--incremental]` печатает mutation score и top-10 выживших; CI его не вызывает.
