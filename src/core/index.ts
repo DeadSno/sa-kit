@@ -18,6 +18,7 @@ export * from './ids/index.js';
 export * from './importer/index.js';
 export * from './incremental/index.js';
 export * from './kata/index.js';
+export * from './mutation/index.js';
 export * from './navigation/index.js';
 export * from './nfr/index.js';
 export * from './notifications/index.js';

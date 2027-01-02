@@ -83,6 +83,8 @@ jobs:
         run: node scripts/risk-physical-test.mjs
       - name: MCP host sampling/elicitation physical test (F-69, stdio)
         run: node scripts/mcp-host-physical-test.mjs
+      - name: Mutation score physical test (F-66, bank)
+        run: node scripts/mutation-score-physical-test.mjs
       - name: Pack smoke (установка tarball в чистый каталог, bin + MCP)
         run: |
           pnpm pack --pack-destination "${{ runner.temp }}"

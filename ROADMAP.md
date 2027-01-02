@@ -3,10 +3,10 @@
 Открытые задачи ветки `dev`: только то, что фактически не реализовано в коде или
 не проверено живым прогоном. История проходов — в [`CHANGELOG.md`](CHANGELOG.md); ближайший релиз — `0.0.6`.
 
-Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 206;
-после `d1e8b3a`): `npm test` 744/744, `npm run typecheck`, `npm run lint` (0 ошибок),
-`npm run build`, 16 `scripts/*-physical-test.mjs` PASS (включая `mcp-host-physical-test.mjs`
-по закрытой F-69) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
+Актуальность проверена по коду и прогонам собранного `dist` (2027-01-02, проход 207;
+после `1d155f5`): `npm test` 749/749, `npm run typecheck`, `npm run lint` (0 ошибок),
+`npm run build`, 17 `scripts/*-physical-test.mjs` PASS (включая `mutation-score-physical-test.mjs`
+по закрытой F-66) + `scripts/pack-domain-smoke.mjs`, `corpus-eval` (471 кейс) 100%/100%. Каталог правил:
 `docs/RULES.md` (65 правил: `SA-STR-001…058`, `SA-SEM-001…007`), `sa-kit explain <rule>`,
 per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт CI `scripts/perf-gate.mjs`.
 
@@ -19,7 +19,7 @@ per-rule `helpUri` в SARIF, `docs/STABILITY.md`, перформанс-гейт 
 | Область | Открытые задачи |
 |---|---|
 | CLI и отчёты | P2-127.1, F-88 |
-| Ядро: точность и формальные модели | F-63, F-66 |
+| Ядро: точность и формальные модели | F-63 |
 | Семантика, MCP/LSP | — |
 | Паки, граф, процесс | F-93 |
 | Внешние данные и инструменты | P2-121, P2-122, P2-129, P2-131, F-42.2 |
@@ -62,17 +62,6 @@ SA-STR-057 (интервальные границы кросс-документ�
 и проверены в проходе 190; общий слой единиц — `src/core/rules/units.ts`.
 - **F-63.3** (opt-in): SA-STR-059 размерностный анализ составных единиц NFR
   («МБ/с», «мс/с»); маппинг INCOSE R33 расширять только после P2-129.
-
-### Задача F-66 (F): mutation score требований
-Детерминированный мутатор есть (`generateKataExercises`/`applyMutation`,
-`src/core/kata/index.ts:87-189`), метрики адекватности тестов по требованиям нет;
-зависит от честного strict-trace (P1-68).
-- **F-66.1**: выделить мутации (число→число±, единица→другая, модальность→отрицание,
-  порог→граница) с сидом в отдельный API.
-- **F-66.2**: CLI `sa-kit mutation-score` — мутировать требования, считать «убита»
-  ли мутация связанным TC/AC-ассертом, отчёт killed/survived/equivalent;
-  физический сценарий на `init --domain-template bank --full` (score <100 →
-  после добора TC = 100).
 
 ## Деталь: Паки, граф и процесс
 

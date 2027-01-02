@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Проход 2027-01-02 (207): закрытие F-66 (mutation score требований)
+
+- **F-66.1**: новый `src/core/mutation/index.ts` — детерминированный мутатор формулировок с сидом (mulberry32 из kata): `number-delta` (число→число+Δ в базовой размерности), `unit-swap` (секунды→минуты, мс→с, RPS↔МБ/с), `modality-negation` (должен→не должен, shall→shall not), `threshold-boundary` (не более→не менее, `<=`→`>=`); `collectAssertions` собирает числовые/модальные ассерты из AC того же документа и связанных TC-документов (`verifies`/`covers` ID). Базовый regex неглобальный — исключено состояние `lastIndex` между вызовами.
+- **F-66.2**: `computeMutationScore` классифицирует каждую мутацию как `killed` (противоречит связанному AC/TC-ассерту), `survived` (ассертов нет/не фиксируют изменение) или `equivalent` (инверсия границы без числового ассерта) и считает `score = killed / (killed + survived) × 100`. CLI `sa-kit mutation-score [paths...] [--seed <n>] [--format text|json]` ничего не записывает; подключён EN-фразы и `docs/INTEGRATION.md`.
+- **Тесты/физика**: `tests/unit/mutation.test.ts` (5 кейсов: извлечение формулировки/AC/TC, 4 вида мутаций и детерминизм по seed, score 100 с ассертами, score <100 без TC → 100 после добора TC); `scripts/mutation-score-physical-test.mjs` (4/4 PASS на `init --domain-template bank --full`: базовый score 100, добавление FR-900 без покрытия → 70 / 3 выживших, добор TC-900 → 100, детерминизм по seed, exit 2 на битых опциях). Скрипт в `ci.yml`/`release.yml`, `mutation-score --help` в EN-скане.
+- Задача **F-66 закрыта целиком**; удалена из `ROADMAP.md`.
+
+Проверено: `npm run typecheck`, `npm run lint` (0 ошибок; 2 warning + 2 info прежние), `npm test` (**749/749**, 76 файлов), `npm run build`, `node scripts/mutation-score-physical-test.mjs` (4/4 PASS), `node scripts/cli-physical-test.mjs` (exit 0).
+
 ### Проход 2027-01-02 (206): закрытие F-69 (MCP sampling и elicitation API)
 
 - **F-69.1**: новый инструмент `sa_semantic_review` (`src/mcp/host-tools.ts`, `src/mcp/server.ts`) — семантическое ревью в один вызов через `ctx.mcpReq.requestSampling` (`sampling/createMessage`) при наличии capability; ответ извлекается из текстовых блоков (массив или один блок в SDK v2), проходит обычный `validateFindings` (Zod, `evidenceQuote`, дедуп) и `mergeDiagnostics` со структурным отчётом; при отсутствии capability — честный ответ `{supported:false, fallback}` с рекомендацией `sa_semantic_start → sa_semantic_submit`, контракт start/submit не меняется.

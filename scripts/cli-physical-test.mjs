@@ -1213,6 +1213,7 @@ try {
     await runCli(['semantic-calibrate', '--help'], cliEnProj),
     await runCli(['evidence', '--help'], cliEnProj),
     await runCli(['risk', '--help'], cliEnProj),
+    await runCli(['mutation-score', '--help'], cliEnProj),
     await runCli(['review-notify', '--help'], cliEnProj),
     await runCli(['ears-compile', '--help'], cliEnProj),
     await runCli(['kata', '--help'], cliEnProj),

@@ -72,6 +72,7 @@ jobs:
           node scripts/evidence-physical-test.mjs
           node scripts/risk-physical-test.mjs
           node scripts/mcp-host-physical-test.mjs
+          node scripts/mutation-score-physical-test.mjs
       - name: Pack smoke
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"

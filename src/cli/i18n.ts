@@ -566,6 +566,13 @@ export const CLI_EN_PHRASES: [string, string][] = [
     '--since is required: provide a git ref or commit, e.g. --since HEAD~1',
   ],
   ['Не удалось разрешить git-реф', 'Cannot resolve git ref'],
+  [
+    'Mutation score требований: killed/survived/equivalent по TC/AC-ассертам (F-66.2)',
+    'Requirement mutation score: killed/survived/equivalent against TC/AC assertions (F-66.2)',
+  ],
+  ['сид детерминированного мутатора', 'seed for the deterministic mutator'],
+  ['Mutation score:', 'Mutation score:'],
+  ['Выжившие мутации:', 'Survived mutations:'],
   ['не git-репозиторий', 'not a git repository'],
 
   // F-74.2/F-74.3: breaking-эвристики и BOM «спецификация релиза».

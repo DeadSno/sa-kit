@@ -213,6 +213,7 @@ AC (ячейки таблиц извлекаются в порядке доку�
 | `review-status` / `review-approve` / `review-notify` | Approval/DoR/DoD, привязка решения к docHash (F-76.1), тексты уведомлений Telegram / GitHub PR / SARIF |
 | `release-notes` | Release notes по снапшотам `semantic-diff` между git-ревизией `--since` и воркспейсом: added/removed/superseded/AC-changed, breaking-эвристики (удалённый AC, should→shall, удаление без supersedes, ужесточённый порог) с draft-предложениями без автоправки, md/json (F-74.1/F-74.2) |
 | `release-bom` | BOM «спецификация релиза» (F-74.3): требования + версии + статусы + приоритеты + покрытие AC (`includeDocs` trace), json/md, `--output` |
+| `mutation-score` | Mutation score требований (F-66): детерминированные мутации (`number-delta`, `unit-swap`, `modality-negation`, `threshold-boundary`, `--seed`), адекватность TC/AC-ассертов — killed/survived/equivalent, text/json; требования не изменяются |
 | `risk` | Risk Radar (F-73): `sa-kit risk [--since <ref>] [--top <n>] [--format text\|json\|html]` — индекс риска = churn × центральность PageRank × (1−покрытие) × семантические изменения; секция в `dashboard --risk <risk.json>` |
 | `evidence` | Compliance evidence bundle (F-75): `sa-kit evidence --domain gost\|aspice\|iec62304 [--since <ref>] [--out bundle.zip] [--baseline …] [--review …] [--provenance …]` — ZIP с матрицей трассировки CSV, approvals/DoR/DoD, baseline-diff, provenance правил, manifest с SHA256 и HTML-оглавлением |
 | `kata` | Тренажёр требований: испорченные документы для поиска нарушений |
